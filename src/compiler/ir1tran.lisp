@@ -1260,7 +1260,7 @@
 
 (declaim (start-block process-decls make-new-inlinep
                       find-in-bindings
-                      process-muffle-decls))
+                      process-early-decls))
 
 ;;; Given a list of LAMBDA-VARs and a variable name, return the
 ;;; LAMBDA-VAR for that name, or NIL if it isn't found. We return the
@@ -1805,19 +1805,21 @@ Specifies the return TYPES of the enclosing special form.
 
 See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
 
-(defun process-muffle-decls (decls lexenv)
-  (let (source-form)
+(defun process-early-decls (decls lexenv)
+  (let (source-form lambda-for-defun)
    (flet ((process-it (spec)
             (cond ((atom spec))
                   ((member (car spec) '(muffle-conditions unmuffle-conditions))
                    (setq lexenv
                          (process-1-decl spec lexenv nil nil nil nil)))
                   ((eq (car spec) 'source-form)
-                   (setf source-form (cadr spec))))))
+                   (setf source-form (cadr spec)))
+                  ((eq (car spec) 'lambda-for-defun)
+                   (setf lambda-for-defun (cadr spec))))))
      (dolist (decl decls)
        (dolist (spec (rest decl))
          (process-it spec))))
-    (values lexenv source-form)))
+    (values lexenv source-form lambda-for-defun)))
 
 ;;; Use a list of DECLARE forms to annotate the lists of LAMBDA-VAR
 ;;; and FUNCTIONAL structures which are being bound. In addition to
@@ -1832,7 +1834,8 @@ See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
 ;;; of LOCALLY.
 (defun process-decls (decls vars fvars &key
                       (lexenv *lexenv*) (binding-form-p nil) (context :compile)
-                      (allow-lambda-list nil))
+                      (allow-lambda-list nil)
+                      (allow-lambda-for-defun nil))
   (declare (list decls vars fvars))
   (let ((result-type *wild-type*)
         (allow-values-decl allow-lambda-list)
@@ -1840,6 +1843,8 @@ See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
         (allow-explicit-check allow-lambda-list)
         (lambda-list (if allow-lambda-list :unspecified nil))
         (defined-arg-types nil)
+        (lambda-debug-name)
+        (top-level-form-p)
         (optimize-qualities)
         (local-optimize)
         source-form
@@ -1900,7 +1905,13 @@ See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
                                       it))
                     (setq explicit-check (or (cdr spec) t)
                           allow-explicit-check nil)) ; at most one of this decl
-                   ((equal spec '(top-level-form))) ; ignore
+                   ((equal spec '(top-level-form))
+                    (setq top-level-form-p t))
+                   ((and allow-lambda-for-defun
+                         (typep spec '(cons (eql lambda-debug-name))))
+                    (setq lambda-debug-name (cadr spec)))
+                   ;; Handled by PROCESS-EARLY-DECLS.
+                   ((typep spec '(cons (eql lambda-for-defun))))
                    ((typep spec '(cons (eql source-form)))
                     (setf source-form (cadr spec)))
                    ;; Used only for the current function.
@@ -1928,7 +1939,9 @@ See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
             lambda-list explicit-check source-form
             (when local-optimize
               (process-optimize-decl local-optimize (lexenv-policy lexenv)))
-            defined-arg-types)))
+            defined-arg-types
+            lambda-debug-name
+            top-level-form-p)))
 
 ;;; Return the SPECVAR for NAME to use when we see a local SPECIAL
 ;;; declaration. If there is a global variable of that name, then

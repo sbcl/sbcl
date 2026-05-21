@@ -32,17 +32,10 @@
              ;; To avoid creating a heap->arena pointer we might have to copy it.
              #-system-tlabs expr
              #+system-tlabs
-             (multiple-value-bind (name rest)
-                 (ecase (car expr)
-                   (named-lambda (values (cadr expr) (cddr expr)))
-                   (lambda (values nil (cdr expr))))
-               (destructuring-bind (args . body) rest
-                   (if (strictly-heap-p args)
-                       expr
-                       (let ((args-copy (copy-list args)))
-                         (if name
-                             `(named-lambda ,name ,args-copy . ,body)
-                             `(lambda ,args-copy . ,body))))))))
+             (destructuring-bind (args . body) (cdr expr)
+               (if (strictly-heap-p args)
+                   expr
+                   `(lambda ,(copy-list args) . ,body)))))
     (sb-vm:without-arena "pcl-compile"
      (let* ((base-policy sb-c::*policy*)
             (pcl-policy

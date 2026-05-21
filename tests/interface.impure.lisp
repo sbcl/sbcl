@@ -306,7 +306,7 @@
 
 (with-test (:name (documentation lambda))
   (let ((f (lambda () "aos the zos" t))
-        (g (sb-int:named-lambda fii () "zoot the fruit" t)))
+        (g (sb-int:named-lambda "fii" () "zoot the fruit" t)))
     (dolist (doc-type '(t function))
       (assert-documentation f doc-type "aos the zos")
       (assert-documentation g doc-type "zoot the fruit"))

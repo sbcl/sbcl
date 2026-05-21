@@ -314,7 +314,7 @@
   (when info
     (multiple-value-bind (new key)
         (make-node info)
-      (when (eql (node-name new) 'call-counter)
+      (when (equal (node-name new) "call-counter")
         (return-from lookup-node (values nil nil)))
       (let* ((key (cons (node-name new) key))
              (found (gethash key *name->node*)))

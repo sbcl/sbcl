@@ -39,8 +39,9 @@
   `(the ,type ,expr))
 
 (defmacro named-lambda (name args &body body)
-  (declare (ignore name))
-  `#'(lambda ,args ,@body))
+  `#'(lambda ,args
+       (declare (sb-c::lambda-debug-name ,name))
+       ,@body))
 
 (defmacro define-thread-local (&rest rest) `(defvar ,@rest))
 
@@ -377,6 +378,7 @@
 
 ;;; For macro lambdas that are processed by the host
 (declaim (declaration top-level-form))
+(declaim (declaration lambda-debug-name lambda-for-defun))
 
 ;;; The opposite of *undefined-fun-allowlist* - if certain full calls
 ;;; are seen, it is probably the result of a missed transform and/or
@@ -399,9 +401,7 @@
 ;;;; Stubs for host
 (defun sb-c:compile-in-lexenv (lambda &rest rest)
   (declare (ignore rest))
-  (compile nil (if (eq (car lambda) 'named-lambda)
-                   `(lambda ,@(cddr lambda))
-                   lambda)))
+  (compile nil lambda))
 
 (defun sb-c:eval-with-compile-in-lexenv (lambda &rest rest)
   (declare (ignore rest))

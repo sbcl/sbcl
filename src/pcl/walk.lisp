@@ -449,9 +449,6 @@
 (define-walker-template truly-the (nil quote eval))
 (define-walker-template sb-kernel:the* (nil quote eval))
 (define-walker-template sb-c::with-source-form (nil nil eval))
-;;; FIXME: maybe we don't need this one any more, given that
-;;; NAMED-LAMBDA now expands into (FUNCTION (NAMED-LAMBDA ...))?
-(define-walker-template named-lambda walk-named-lambda)
 (define-walker-template sb-c::jump-table (nil eval repeat (quote repeat eval)))
 (define-walker-template or (nil repeat eval))
 (define-walker-template sb-c::%primitive (nil quote repeat (eval)))
@@ -992,20 +989,6 @@ instead of
              (walk-declarations body #'walk-repeat-eval new-env)))
       (relist* form
                (car form)
-               walked-arglist
-               walked-body))))
-
-(defun walk-named-lambda (form context old-env)
-  (walker-environment-bind (new-env old-env)
-    (let* ((name (second form))
-           (arglist (third form))
-           (body (cdddr form))
-           (walked-arglist (walk-arglist arglist context new-env))
-           (walked-body
-             (walk-declarations body #'walk-repeat-eval new-env)))
-      (relist* form
-               (car form)
-               name
                walked-arglist
                walked-body))))
 

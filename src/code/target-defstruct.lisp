@@ -643,7 +643,8 @@
                         (when (eq (car choice) symbol)
                           (return (cdr choice))))))))
         ;; this resembles the ASSOC transform
-        `(named-lambda ,lambda-name (symbol)
+        `(lambda (symbol)
+           (declare (sb-c::lambda-debug-name ,lambda-name))
            ,optimize-decl
            (let* ((sb-c::val (ldb (byte 32 0) (symbol-hash symbol)))
                   (h (progn ,@body)))

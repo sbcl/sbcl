@@ -632,22 +632,20 @@
     (vector llks req opt rest keys aux)))
 
 (defun make-proto-fn (lambda-expression &optional (silent t))
-  (multiple-value-bind (name lambda-list body)
-      (if (memq (car lambda-expression) '(named-lambda))
-          (with-subforms (name lambda-list . body) (cdr lambda-expression)
-            (values name lambda-list body))
-          (with-subforms (lambda-list . body) (cdr lambda-expression)
-            (values 0 lambda-list body)))
+  (with-subforms (lambda-list . body) (cdr lambda-expression)
     ;; Choke now if the list can't be parsed.
     ;; If lexical environment is NIL, :silent will be passed as NIL,
     ;; and we can warn about "suspicious variables" and such.
     (multiple-value-bind (forms decls docstring) (parse-body body t t)
-      (%make-proto-fn name
-                      (do-decl-spec (spec decls lambda-list)
-                        (when (eq (car spec) 'sb-c::lambda-list)
-                          (return (cadr spec))))
-                      (lambda-list-to-parts lambda-list silent)
-                      decls forms docstring))))
+      (let ((name 0) (pretty-lambda-list lambda-list))
+        (do-decl-spec (spec decls)
+          (case (car spec)
+            (sb-c::lambda-list (setq pretty-lambda-list (cadr spec)))
+            ((sb-c::lambda-debug-name sb-c::lambda-for-defun)
+             (setq name (cadr spec)))))
+        (%make-proto-fn name pretty-lambda-list
+                        (lambda-list-to-parts lambda-list silent)
+                        decls forms docstring)))))
 
 ;; Find function named by FNAME in ENV or an ancestor, returning three values:
 ;;  * KIND = {:MACRO,:FUNCTION}

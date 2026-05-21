@@ -6115,12 +6115,13 @@
 
 (with-test (:name :stp-load-fp-tn)
   (checked-compile-and-assert ()
-      `(sb-int:named-lambda ,(gensym) (a)
-         (max
-          (handler-case
-              (locally (declare (notinline values))
-                (values a a a a a a a a a a a)))
-          1))
+    `(lambda (a)
+       (declare (sb-c::lambda-debug-name ,(string (gensym))))
+       (max
+        (handler-case
+            (locally (declare (notinline values))
+              (values a a a a a a a a a a a)))
+        1))
     ((1) 1)))
 
 #+sb-unicode
@@ -6551,3 +6552,16 @@
                        a))
                    :allow-warnings 'sb-c::type-warning
                    :allow-notes t))
+
+;;; Only DEFUN gives a function a legal function name.
+(with-test (:name (sb-int:named-lambda :legal-function-name))
+  (multiple-value-bind (fun failure-p warnings style-warnings)
+      (checked-compile `(lambda (x)
+                          (sb-int:named-lambda named-lambda-legal-name (y)
+                            (list x y)))
+                       :allow-style-warnings 'sb-ext:early-deprecation-warning)
+    (declare (ignore failure-p warnings))
+    (assert style-warnings)
+    (let ((fun (funcall fun 1)))
+      (assert (equal (funcall fun 2) '(1 2)))
+      (assert (equal (sb-kernel:%fun-name fun) "NAMED-LAMBDA-LEGAL-NAME")))))

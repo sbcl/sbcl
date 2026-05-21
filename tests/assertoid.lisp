@@ -81,13 +81,19 @@
       `(assert
         (test-util:type-specifiers-equal
          (sb-kernel:%simple-fun-type
-          (test-util:checked-compile ',lambda ,@compile-args))
+          (let ((fun (test-util:checked-compile ',lambda ,@compile-args)))
+            (if (symbolp fun)
+                (fdefinition fun)
+                fun)))
          ',type))
       `(assert
         (test-util:type-specifiers-equal
          (caddr
           (sb-kernel:%simple-fun-type
-           (test-util:checked-compile ',lambda ,@compile-args)))
+           (let ((fun (test-util:checked-compile ',lambda ,@compile-args)))
+             (if (symbolp fun)
+                 (fdefinition fun)
+                 fun))))
          ',(if (typep type '(or null (cons (eql values))))
                type
                `(values ,type &optional))))))

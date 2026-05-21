@@ -131,6 +131,13 @@
 (compile 'foo-2002-05-13)
 (foo-2002-05-13) ; (The bug caused UNDEFINED-FUNCTION to be signalled here.)
 
+(with-test (:name (compile :macro-function))
+  (defmacro compile-macro-function () 1)
+  (compile 'compile-macro-function
+           '(lambda (form env) (declare (ignore form env)) 2))
+  (assert (macro-function 'compile-macro-function))
+  (assert (eql (eval '(compile-macro-function)) 2)))
+
 ;;; floating point pain on the PPC.
 ;;;
 ;;; This test case used to fail to compile on most powerpcs prior to
@@ -2808,9 +2815,20 @@
 
 (with-test (:name :ftype-return-type-conflict)
   (proclaim '(ftype (function () fixnum) ftype-return-type-conflict))
-  (checked-compile-and-assert (:optimize :safe :allow-warnings t)
-      `(sb-int:named-lambda ftype-return-type-conflict () nil)
+  (checked-compile-and-assert (:optimize :safe :allow-warnings t
+                               :name 'ftype-return-type-conflict)
+      `(lambda () nil)
     (() (condition 'type-error))))
+
+(with-test (:name (:ftype-return-type-conflict :function-name))
+  (proclaim '(ftype (function () fixnum) ftype-return-type-conflict-name))
+  (let ((*error-output* (make-broadcast-stream))
+        (*evaluator-mode* :compile))
+    (eval '(defun ftype-return-type-conflict-name () nil)))
+  (let ((message (handler-case (ftype-return-type-conflict-name)
+                   (type-error (e) (princ-to-string e)))))
+    (assert (search "FTYPE-RETURN-TYPE-CONFLICT-NAME" message))
+    (assert (not (search "LAMBDA" message)))))
 
 
 (declaim (inline bug-1728074-to-boolean bug-1728074-foo))
@@ -2880,8 +2898,8 @@
     (proclaim `(ftype (function * (values number &optional))
                       ,name))
     (checked-compile-and-assert
-     ()
-     `(sb-int:named-lambda ,name (x fun)
+     (:name name)
+     `(lambda (x fun)
         (block nil
           (labels
               ((snoop ()

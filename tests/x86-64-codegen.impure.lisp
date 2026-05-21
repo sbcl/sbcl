@@ -74,15 +74,17 @@
   ;; This lambda has a name because if it doesn't, then the name
   ;; is something stupid like (lambda () in ...) which pretty-prints
   ;; on a random number of lines.
-  (strip-assem-junk   `(sb-int:named-lambda test ()
-                         (declare (optimize (debug 0) (safety ,safety)
-                                            (sb-c:verify-arg-count 0)))
-                         ,symbol)))
+  (strip-assem-junk `(lambda ()
+                       (declare (optimize (debug 0) (safety ,safety)
+                                          (sb-c:verify-arg-count 0))
+                                (sb-c::lambda-debug-name "test"))
+                       ,symbol)))
 (defun disasm-store (sexpr)
-  (strip-assem-junk   `(sb-int:named-lambda test (x)
+  (strip-assem-junk   `(lambda (x)
                          (declare (ignorable x))
                          (declare (optimize (debug 0)
-                                            (sb-c:verify-arg-count 0)))
+                                            (sb-c:verify-arg-count 0))
+                                  (sb-c::lambda-debug-name "test"))
                          ,sexpr)))
 
 (with-test (:name :symeval-known-thread-local

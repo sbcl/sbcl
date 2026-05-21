@@ -559,10 +559,6 @@
      (error "~@<~S is a function, not a form.~@:>" thing))
     ((not optimize)
      thing)
-    ((typep thing '(cons (eql sb-int:named-lambda)))
-     `(,@(subseq thing 0 3)
-         (declare (optimize ,@optimize))
-         ,@(nthcdr 3 thing)))
     ((typep thing '(cons (eql lambda)))
      `(,(first thing) ,(second thing)
         (declare (optimize ,@optimize))
@@ -570,7 +566,7 @@
     (t
      (error "~@<Cannot splice ~A declaration into forms other than ~
              ~{~S~#[~; and ~:;, ~]~}: ~S.~@:>"
-            'optimize '(lambda sb-int:named-lambda) thing))))
+            'optimize '(lambda) thing))))
 
 (defun compile-capturing-output-and-conditions
     (form &key name condition-transform)

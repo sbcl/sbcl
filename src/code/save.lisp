@@ -88,11 +88,11 @@
 
 (defun start-lisp (toplevel callable-exports)
   (if callable-exports
-      (named-lambda %start-lisp ()
+      (named-lambda "%start-lisp" ()
         (reinit t)
         (dolist (export callable-exports)
           (sb-alien::initialize-alien-callable-symbol export)))
-      (named-lambda %start-lisp ()
+      (named-lambda "%start-lisp" ()
         (handling-end-of-the-world
           (reinit t)
           (funcall toplevel)))))

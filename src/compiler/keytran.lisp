@@ -443,8 +443,9 @@
            (masks (loop for i below nmasks collect (make-symbol (format nil "U~D" i))))
            (key-args (loop for i from 0 below nkeywords
                            collect (make-symbol (format nil "K~D" i)))))
-      `(named-lambda ,specialized-name (,@req-args ,@masks ,@key-args)
-         (declare (notinline ,name) (fixnum ,@masks)
+      `(lambda (,@req-args ,@masks ,@key-args)
+         (declare (sb-c::lambda-for-defun ,specialized-name)
+                  (notinline ,name) (fixnum ,@masks)
                   (muffle-conditions warning compiler-note)
                   (optimize inhibit-warnings))
          (multiple-value-call
@@ -596,8 +597,8 @@
 ;;;   via POISONING-MOVE (a no-op) so the caller doesn't even move a value into
 ;;;   those argument locations; the callee only reads a slot when its mask bit
 ;;;   is 0, and the debugger guards those slots via POISONED-KEYWORD-XEP-VAR-P.
-(defun keyword-to-boa-defun (named-lambda lambda-list-parts specialized-name decls doc forms
-                                          source-form &optional extra-info)
+(defun keyword-to-boa-defun (name lambda-list lambda-list-parts specialized-name decls doc
+                                  forms source-form &optional extra-info)
   (declare (ignorable source-form))
   (destructuring-bind (llks req opt rest keys aux . ignore) lambda-list-parts
     (declare (ignore opt rest ignore))
@@ -615,7 +616,6 @@
            (masks (loop for i below nmask collect (make-symbol (format nil "U~D" i))))
            (bind 'let*)
            (bound-vars nil)
-           (name (cadr named-lambda))
            (declared-ftype (and (eq (info :function :where-from name) :declared)
                                 (global-ftype name)))
            (declared-keys (and (fun-type-p declared-ftype)
@@ -696,30 +696,32 @@
                                ((typep elt '(cons (eql safety) (cons (integer 0 3) null)))
                                 (setq s (second elt)))))))))))
           `(let ((xep
-                  (named-lambda ,specialized-name (,@req ,@masks ,@kwd-params)
+                  (lambda (,@req ,@masks ,@kwd-params)
+                    (declare (sb-c::lambda-for-defun ,specialized-name))
                     ,@lambda-decls
                     ;(declare (sb-c::source-form ,source-form))
                     (,bind (,@(mapcar (lambda (x) `(,x (truly-the fixnum ,x))) masks)
                             ,@defaulting-forms
                             ,@aux)
                       ,@(when var-decls (list var-decls))
-                      (block ,(fun-name-block-name (cadr named-lambda)) ,@forms)))))
+                      (block ,(fun-name-block-name name) ,@forms)))))
              ;; if an FTYPE was proclaimed, this muffle is needed to silence two warnings
              ;; "The definition doesn't have &KEY arguments, but previous declaration does."
              ;; "The definition has &REST argument, but previous declaration doesn't."
              (declare (muffle-conditions style-warning))
              (sb-impl::%defun-specialized-xep
-              ',(cadr named-lambda)
-              (named-lambda ,(cadr named-lambda) (,@req-params &rest rest)
-                ,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
-                ,@(when body-safety `((declare (optimize (safety ,body-safety)))))
-                (declare (sb-c::lambda-list ,(third named-lambda))
-                         (sb-c::defined-arg-types
-                          ,(extract-declared-arg-types decls req allowed-keys kwd-vars allow)))
-                ,@(when doc (list doc))
-                (sb-c:with-parsed-keywords (,masks ,kwd-params ,(coerce allowed-keys 'vector)
-                                            rest ,allow)
-                  (funcall xep ,@req-params ,@masks ,@kwd-params)))
+              ',name
+              #'(lambda (,@req-params &rest rest)
+                  (declare (sb-c::lambda-for-defun ,name))
+                  ,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
+                  ,@(when body-safety `((declare (optimize (safety ,body-safety)))))
+                  (declare (sb-c::lambda-list ,lambda-list)
+                           (sb-c::defined-arg-types
+                            ,(extract-declared-arg-types decls req allowed-keys kwd-vars allow)))
+                  ,@(when doc (list doc))
+                  (sb-c:with-parsed-keywords (,masks ,kwd-params ,(coerce allowed-keys 'vector)
+                                              rest ,allow)
+                    (funcall xep ,@req-params ,@masks ,@kwd-params)))
               xep
               ',(cddr specialized-name)
               ,@(when extra-info `(,extra-info)))))))))

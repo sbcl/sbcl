@@ -68,10 +68,9 @@
   (let* ((proto-fn (fun-proto-fn fun))
          (name (proto-fn-name proto-fn))
          (named-p (neq name 0)))
-    (values (append (if named-p (list 'named-lambda name) '(lambda))
-                    (list (proto-fn-lambda-list proto-fn))
-                    (proto-fn-decls proto-fn)
-                    (proto-fn-forms proto-fn))
+    (values `(lambda ,(proto-fn-lambda-list proto-fn)
+               ,@(proto-fn-decls proto-fn)
+               ,@(proto-fn-forms proto-fn))
             ;; CLHS permits returning T as the safe default,
             ;; but we can return a better value. No function's env is NIL,
             ;; because it needs to capture a policy. If the only elements

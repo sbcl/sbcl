@@ -800,7 +800,8 @@ line break."
                             (write-to-string type-spec :pretty nil :escape nil
                                              :readably nil))))))
         (compile nil
-                 `(named-lambda ,(possibly-base-stringize name) (object)
+                 `(lambda (object)
+                    (declare (sb-c::lambda-debug-name ,(possibly-base-stringize name)))
                     (typep object ',type-spec))))))
 
 (defun copy-pprint-dispatch (&optional (table *print-pprint-dispatch*))

@@ -1149,10 +1149,10 @@
              ;; Drop &WHOLE and &ENVIRONMENT
              (new-ll (make-lambda-list llks nil req opt rest keys aux))
              #-sb-xc-host
-             ((*lexenv* source-form) (process-muffle-decls decls
-                                                           (if (boundp '*lexenv*)
-                                                               *lexenv*
-                                                               (make-null-lexenv))))
+             ((*lexenv* source-form) (process-early-decls decls
+                                                          (if (boundp '*lexenv*)
+                                                              *lexenv*
+                                                              (make-null-lexenv))))
              #-sb-xc-host
              (*current-path* (or (and source-form
                                       (get-source-path source-form))
@@ -1191,18 +1191,11 @@
           (append whole env variables))
     ;; Maybe kill docstring, but only under the cross-compiler.
     #+(and (not sb-doc) sb-xc-host) (setq docstring nil)
-    ;; Note that we *NEVER* declare macro lambdas as a toplevel named lambda.
-    ;; Code such as:
-    ;;  `(setf (symbol-function ',myfun) ,(make-macro-lambda whatever))
-    ;; with the intent to render MYFUN as having status as a known global function
-    ;; ("known" in the sense of existing at all, and preventing an "undefined"
-    ;; warning, _not_ "known" in the sense of 'fndb' knowing about it specially),
-    ;; then that code is misguided.  Macro-like objects can not cause global
-    ;; function names to be defined. Only DEFUN can do that.
-    (values `(,@(if lambda-name `(named-lambda ,lambda-name) '(lambda))
-                (,ll-whole ,@ll-env ,@(and ll-aux (cons '&aux ll-aux)))
+    (values `(lambda (,ll-whole ,@ll-env ,@(and ll-aux (cons '&aux ll-aux)))
               ,@(when (and docstring (eq doc-string-allowed :internal))
                   (prog1 (list docstring) (setq docstring nil)))
+              ,@(when lambda-name
+                  `((declare (lambda-debug-name ,lambda-name))))
               #-sb-xc-host
               ,@(and source-form
                      `((declare (source-form ,source-form))))

@@ -120,3 +120,16 @@
            (sb-ext:gc :full t)
            (sb-sprof:reset))
       (sb-vm:destroy-arena arena))))
+
+;;; The closure that counts calls is left out of call graphs.
+(defun call-counted (x) (1+ x))
+(with-test (:name (:profile-call-counts :hidden-from-graph))
+  (sb-sprof:profile-call-counts 'call-counted)
+  (sb-sprof::enable-call-counting)
+  (unwind-protect
+       (let ((counter (fdefinition 'call-counted)))
+         (assert (sb-kernel:closurep counter))
+         (sb-sprof::with-lookup-tables ()
+           (assert (null (sb-sprof::lookup-node (sb-di::fun-debug-fun counter))))))
+    (sb-sprof::disable-call-counting)
+    (sb-sprof:unprofile-call-counts)))

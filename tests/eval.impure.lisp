@@ -283,12 +283,8 @@
                   (eval `(progn
                            (defun eval-fle-1 (x) (+ x 1))
                            #'eval-fle-1)))
-                 #+interpreter
-                 `(sb-int:named-lambda eval-fle-1 (x)
-                    (block eval-fle-1
-                      (+ x 1)))
-                 #-interpreter
                  `(lambda (x)
+                    (declare (sb-c::lambda-for-defun eval-fle-1))
                     (block eval-fle-1
                       (+ x 1)))))
   (assert (equal (function-lambda-expression
@@ -301,6 +297,16 @@
     (declare (special *out*))
     (assert-error (eval '(declare (print "foo" *out*))))
     (assert (string= (get-output-stream-string *out*) ""))))
+
+(with-test (:name (eval :interpret defun :name)
+            :skipped-on (not (or :sb-eval :sb-fasteval)))
+  (let ((*evaluator-mode* :interpret))
+    (eval '(defun eval-defun-name-1 (x) x)))
+  (assert (eq (sb-kernel:%fun-name #'eval-defun-name-1) 'eval-defun-name-1))
+  (assert (eq (nth-value 2 (function-lambda-expression #'eval-defun-name-1))
+              'eval-defun-name-1))
+  (assert (eq (sb-kernel:%fun-name (compile nil #'eval-defun-name-1))
+              'eval-defun-name-1)))
 
 (with-test (:name (:bug-573747 eval :interpret))
   (let ((*out* (make-string-output-stream))

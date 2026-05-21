@@ -357,17 +357,18 @@
                  (push `(,(car arg)
                          (args-exhausted ,control-string ,(cdr arg)))
                        optional))))
-        (return `(named-lambda ,lambda-name
-                         (stream ,@required
-                                 ,@(if optional '(&optional)) ,@optional
-                                 &rest args)
+        (return `(lambda (stream ,@required
+                     ,@(if optional '(&optional)) ,@optional
+                     &rest args)
+                   (declare (sb-c::lambda-debug-name ,lambda-name))
                    (declare (ignorable stream args))
                    ,guts
                    ,(and need-retval 'args)))))
     (let ((*orig-args-available* t)
           (*only-simple-args* nil))
-      `(named-lambda ,lambda-name (stream &rest orig-args)
+      `(lambda (stream &rest orig-args)
          (declare (ignorable stream) (muffle-conditions compiler-note))
+         (declare (sb-c::lambda-debug-name ,lambda-name))
          (let ((args orig-args))
            ,(expand-control-string control-string)
            ,(and need-retval 'args))))))

@@ -1076,12 +1076,12 @@
          (sub-table (assq :printer cache)))
     (or (cdr (assoc guts (cdr sub-table) :test #'equal))
         (let ((template
-     `(named-lambda (inst-printer ,@*current-instruction-flavor*)
-        (chunk inst stream dstate
-               &aux (chunk (truly-the dchunk chunk))
-                    (inst (truly-the instruction inst))
-                    (stream (truly-the (or null stream) stream))
-                    (dstate (truly-the disassem-state dstate)))
+     `(lambda (chunk inst stream dstate
+                     &aux (chunk (truly-the dchunk chunk))
+                     (inst (truly-the instruction inst))
+                     (stream (truly-the (or null stream) stream))
+                     (dstate (truly-the disassem-state dstate)))
+        (declare (sb-c::lambda-debug-name (inst-printer ,@*current-instruction-flavor*)))
        (macrolet ((local-format-arg (arg fmt)
                     `(funcall (formatter ,fmt) stream ,arg))
                   (local-call-arg-printer (arg fun)
@@ -2030,7 +2030,7 @@
                                   (sb-mop:method-function thing))
                                  (t thing))))
     (etypecase fun
-      ((or (cons (member lambda named-lambda)) interpreted-function)
+      ((or (cons (eql lambda)) interpreted-function)
        (awhen (compile nil fun)
          (list it)))
       (sb-pcl::%method-function

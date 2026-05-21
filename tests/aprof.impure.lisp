@@ -19,9 +19,10 @@
   (let ((nbytes
          (sb-aprof:aprof-run
             (checked-compile
-             '(sb-int:named-lambda "test" ()
+             '(lambda ()
                 (declare (inline make-fruitbasket)
-                         (optimize sb-c::instrument-consing))
+                         (optimize sb-c::instrument-consing)
+                         (sb-c::lambda-debug-name "test"))
                 (loop repeat 50 collect (make-fruitbasket))))
             :stream nil)))
     (assert (= nbytes
@@ -32,8 +33,9 @@
   (let ((nbytes
          (sb-aprof:aprof-run
             (checked-compile
-             '(sb-int:named-lambda "test" (&optional (n 10))
-                (declare (optimize sb-c::instrument-consing))
+             '(lambda (&optional (n 10))
+                (declare (optimize sb-c::instrument-consing)
+                         (sb-c::lambda-debug-name "test"))
                 (make-array (the (mod 64) n))))
             :stream nil)))
     (assert (= nbytes (* 12 sb-vm:n-word-bytes)))))
@@ -45,8 +47,9 @@
   (let ((nbytes
          (sb-aprof:aprof-run
             (checked-compile
-             '(sb-int:named-lambda "test" ()
-                (declare (optimize sb-c::instrument-consing))
+             '(lambda ()
+                (declare (optimize sb-c::instrument-consing)
+                         (sb-c::lambda-debug-name "test"))
                 (make-array (* 128 16) :element-type 'bit)))
             :stream nil)))
     (assert (= nbytes (sb-ext:primitive-object-size
@@ -56,8 +59,9 @@
   (let ((nbytes
          (sb-aprof:aprof-run
              (checked-compile
-              '(sb-int:named-lambda "test" ()
-                (declare (optimize sb-c::instrument-consing))
+              '(lambda ()
+                (declare (optimize sb-c::instrument-consing)
+                         (sb-c::lambda-debug-name "test"))
                 (make-array 45000)))
              :stream nil)))
     (assert (= nbytes (* (+ 45000 sb-vm:vector-data-offset)
@@ -81,8 +85,9 @@ sb-vm::
   (let ((nbytes
          (sb-aprof:aprof-run
              (checked-compile
-              '(sb-int:named-lambda "test" ()
-                (declare (optimize sb-c::instrument-consing))
+              '(lambda ()
+                (declare (optimize sb-c::instrument-consing)
+                         (sb-c::lambda-debug-name "test"))
                 (sb-sys:%primitive cl-user::alloc-to-r8)
                 nil))
              :stream nil)))

@@ -156,12 +156,6 @@
       `(lambda ,(second thing))
       `(function ,thing)))
 
-(define-source-context named-lambda (name lambda-list &body forms)
-  (declare (ignore lambda-list forms))
-  (if (and (consp name) (eq 'eval (first name)))
-      (second name)
-      `(named-lambda ,name)))
-
 (defvar *source-form-context-alist* nil)
 
 ;;; Return the first two elements of FORM if FORM is a list. Take the

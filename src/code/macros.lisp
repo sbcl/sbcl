@@ -143,8 +143,9 @@ tree structure resulting from the evaluation of EXPRESSION."
            (let ((vars (loop for arg in (car specialization)
                              for i from 0
                              collect (make-symbol (format nil "A~a" i)))))
-             `(named-lambda ,specialized-name ,vars
-                (declare (notinline ,name)
+             `(lambda ,vars
+                (declare (sb-c::lambda-for-defun ,specialized-name)
+                         (notinline ,name)
                          (muffle-conditions warning)
                          (optimize inhibit-warnings))
                 (funcall #',name ,@vars)))))))
@@ -173,12 +174,14 @@ tree structure resulting from the evaluation of EXPRESSION."
   (multiple-value-bind (forms decls doc) (parse-body body t)
     ;; Maybe kill docstring, but only under the cross-compiler.
     #+(and (not sb-doc) sb-xc-host) (setq doc nil)
-    (let* (;; stuff shared between LAMBDA and INLINE-LAMBDA and NAMED-LAMBDA
+    (let* (;; stuff shared between LAMBDA and INLINE-LAMBDA and DEF
            (lambda-guts `(,@decls (block ,(fun-name-block-name name) ,@forms)))
            (lambda `(lambda ,lambda-list ,@lambda-guts))
-           (named-lambda `(named-lambda ,name ,lambda-list
-                           ,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
-                           ,@(when doc (list doc)) ,@lambda-guts))
+           (def-body `(,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
+                       ,@(when doc (list doc)) ,@lambda-guts))
+           (def `(lambda ,lambda-list
+                   (declare (sb-c::lambda-for-defun ,name))
+                   ,@def-body))
            ;; DXABLE-ARGS and SNIPPET are mutually exclusive, so we can sleazily pass
            ;; whichever exists (if either does) as one parameter to %DEFUN.
            (extra-info (or snippet (extract-dx-args lambda-list decls)))
@@ -259,35 +262,37 @@ tree structure resulting from the evaluation of EXPRESSION."
                  (sb-c:%compiler-defun ',name t nil ,extra-info ',specialization))
                ,(cond #-sb-xc-host
                       ((eq (car specialization) '&key)
-                       (keyword-to-boa-defun named-lambda ll-parts specialized-name
+                       (keyword-to-boa-defun name lambda-list ll-parts specialized-name
                                              decls doc forms source-form extra-info))
                       (t ; unboxed specialized
-                   `(let ((xep (named-lambda ,specialized-name ,(third named-lambda)
+                   `(let ((xep (lambda ,lambda-list
+                                 (declare (sb-c::lambda-for-defun ,specialized-name))
                                  (declare (sb-c::source-form ,source-form))
-                                 ,@(cdddr named-lambda))))
+                                 ,@def-body)))
                       (sb-impl::%defun-specialized-xep
                        ',name
-                       (named-lambda ,name ,lambda-list
-                         ,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
-                         (declare (muffle-conditions compiler-note))
-                         ,@(when doc (list doc))
-                         (multiple-value-prog1
-                             (funcall xep ,@lambda-list)
-                           ;; Avoid tail calls for unboxed returns.
-                           (values)))
+                       #'(lambda ,lambda-list
+                           (declare (sb-c::lambda-for-defun ,name))
+                           ,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
+                           (declare (muffle-conditions compiler-note))
+                           ,@(when doc (list doc))
+                           (multiple-value-prog1
+                               (funcall xep ,@lambda-list)
+                             ;; Avoid tail calls for unboxed returns.
+                             (values)))
                        xep
                        ',specialization
                        ,@(when extra-info `(,extra-info)))))))
              (let ((definition
                        (cond ((not entry-point-p)
                               `(progn
-                                 (sb-c::%refless-defun ,named-lambda)
+                                 (sb-c::%refless-defun ,def)
                                  ',name))
                              (specialization
-                              `(%defun-specialized-xep ',name ,named-lambda nil ',specialization
+                              `(%defun-specialized-xep ',name #',def nil ',specialization
                                                        ,@(when extra-info `(,extra-info))))
                              (t
-                              `(%defun ',name ,named-lambda
+                              `(%defun ',name #',def
                                        ,@(when (or inline-thing extra-info) `(,inline-thing))
                                        ,@(when extra-info `(,extra-info)))))))
                  `((eval-when (:compile-toplevel)
@@ -1737,9 +1742,16 @@ invoked. In that case it will store into PLACE and start over."
   (declare (ignore args body))
   `#',whole)
 
-(sb-xc:defmacro named-lambda (&whole whole name args &body body)
-  (declare (ignore name args body))
-  `#',whole)
+(sb-xc:defmacro named-lambda (name args &body body)
+  ;; Only DEFUN should give a function a legal function name.
+  (when (and name (legal-fun-name-p name) (not (pcl-methodfn-name-p name)))
+    (let ((string (if (symbolp name) (string name) (princ-to-string name))))
+      (deprecation-warn :early "SBCL" "2.7.0" 'form `(named-lambda ,name)
+                        (list `(named-lambda ,string)))
+      (setq name string)))
+  `#'(lambda ,args
+       ,@(when name `((declare (sb-c::lambda-debug-name ,name))))
+       ,@body))
 
 (sb-xc:defmacro declaim (&rest specs)
   "DECLAIM Declaration*

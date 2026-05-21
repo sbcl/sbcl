@@ -577,11 +577,6 @@
            (sb-pcl::ensure-accessor name))
           (t (values (%coerce-name-to-fun name) :function))))))
 
-;;; Return true if EXP is a lambda form.
-(defun lambdap (exp)
-  (case (car exp)
-    ((lambda named-lambda) t)))
-
 ;;; Split off the declarations (and the docstring, if
 ;;; DOC-STRING-ALLOWED is true) from the actual forms of BODY.
 ;;; Returns three values: the cons in BODY containing the first
@@ -625,22 +620,22 @@
 ;;; Create an interpreted function from the lambda-form EXP evaluated
 ;;; in the environment ENV.
 (defun eval-lambda (exp env)
-  (binding* (((name rest)
-              (case (car exp)
-                ((lambda) (values nil (cdr exp)))
-                ((named-lambda) (values (second exp) (cddr exp)))))
-             (lambda-list (car rest))
-             ((forms documentation declarations debug-lambda-list)
-              (parse-lambda-headers (cdr rest) :doc-string-allowed t)))
-    (make-interpreted-function :name name
-                               :lambda-list (the list lambda-list)
-                               :debug-lambda-list
-                               (if (eq debug-lambda-list :unspecified)
-                                   lambda-list debug-lambda-list)
-                               :env env :body forms
-                               :documentation documentation
-                               :source-location (sb-c::make-definition-source-location)
-                               :declarations declarations)))
+  (let ((lambda-list (cadr exp)))
+    (multiple-value-bind (forms documentation declarations debug-lambda-list)
+        (parse-lambda-headers (cddr exp) :doc-string-allowed t)
+      (make-interpreted-function
+       :name (loop for spec in declarations
+                   when (typep spec '(cons (member sb-c::lambda-debug-name
+                                                   sb-c::lambda-for-defun)))
+                     return (second spec))
+       :lambda-list (the list lambda-list)
+       :debug-lambda-list
+       (if (eq debug-lambda-list :unspecified)
+           lambda-list debug-lambda-list)
+       :env env :body forms
+       :documentation documentation
+       :source-location (sb-c::make-definition-source-location)
+       :declarations declarations))))
 
 (defun eval-progn (body env)
   (let ((previous-exp nil))
@@ -707,18 +702,18 @@
 
 ;; Return a named local function in the environment ENV, made from the
 ;; definition form FUNCTION-DEF.
-(defun eval-local-function-def (function-def env)
+(defun eval-local-function-def (function-def env kind)
   (program-destructuring-bind (name lambda-list &body local-body) function-def
     (multiple-value-bind (local-body documentation declarations)
         (parse-lambda-headers local-body :doc-string-allowed t)
-      (%eval `#'(named-lambda ,name ,lambda-list
-                  ,@(if documentation
-                        (list documentation)
-                        nil)
-                  (declare ,@declarations)
-                  (block ,(cond ((consp name) (second name))
-                                (t name))
-                    ,@local-body))
+      (%eval `(named-lambda (,kind ,name) ,lambda-list
+                ,@(if documentation
+                      (list documentation)
+                      nil)
+                (declare ,@declarations)
+                (block ,(cond ((consp name) (second name))
+                              (t name))
+                  ,@local-body))
              env))))
 
 (defun eval-flet (body env)
@@ -733,7 +728,7 @@
         (dolist (function-def local-functions)
           (push-fun (car function-def)
                     ;; Evaluate the function definitions in ENV.
-                    (eval-local-function-def function-def env)
+                    (eval-local-function-def function-def env 'flet)
                     ;; Do package-lock checks in ENV.
                     env
                     ;; But add the bindings to the child environment.
@@ -751,7 +746,7 @@
                            :declarations declarations)))
         (dolist (function-def local-functions)
           (push-fun (car function-def)
-                    (eval-local-function-def function-def env)
+                    (eval-local-function-def function-def env 'labels)
                     old-env
                     env))
         ;; And then add an environment for the body of the LABELS.  A
@@ -836,11 +831,8 @@
 (defun eval-function (body env)
   (program-destructuring-bind (name) body
     (cond
-      ;; LAMBDAP assumes that the argument is a cons, so we need the
-      ;; initial symbol case, instead of relying on the fall-through
-      ;; case that has the same function body.
       ((symbolp name) (nth-value 0 (get-function name env)))
-      ((lambdap name) (eval-lambda name env))
+      ((eq (car name) 'lambda) (eval-lambda name env))
       (t (nth-value 0 (get-function name env))))))
 
 (defun eval-eval-when (body env)
@@ -1165,8 +1157,7 @@
              :format-arguments
              (list function)))
     (values
-     `(named-lambda ,(interpreted-function-name function)
-          ,(interpreted-function-lambda-list function)
+     `(lambda ,(interpreted-function-lambda-list function)
         (declare ,@(interpreted-function-declarations function))
         ,@(interpreted-function-body function))
      (env-native-lexenv env))))

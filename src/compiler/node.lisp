@@ -1030,7 +1030,7 @@
   ;; function (or NIL in any case if no inline expansion is available)
   (inlinep nil :type (member inline maybe-inline notinline nil)) ;; True if this functional was created from an inline expansion.
   (inline-expanded nil :type boolean)
-  ;; Is it coming from a top-level NAMED-LAMBDA?
+  ;; Is it coming from a top-level DEFUN?
   (top-level-defun-p nil)
   (ignore nil)
   (reanalyze nil))
@@ -1078,7 +1078,9 @@
   ;;   %SOURCE-NAME=FOO (or maybe .ANONYMOUS.?)
   ;;   %DEBUG-NAME=(MACRO-FUNCTION FOO)
   (%debug-name nil
-   :type (or null (not (satisfies legal-fun-name-p))))
+   :type (or null
+             (not (satisfies legal-fun-name-p))
+             (cons (member sb-pcl::slow-method sb-pcl::fast-method))))
   ;; some information about how this function is used. These values
   ;; are meaningful:
   ;;

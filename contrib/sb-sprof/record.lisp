@@ -250,7 +250,9 @@ EXPERIMENTAL: Interface subject to change."
                     ;; This really should not happen. If it does, simulate a random code blob
                     ;; named with that serial#.
                     (setf code (sb-kernel:fun-code-header
-                                (compile nil `(named-lambda ,(format nil "Unknown fn ~d" id) ())))
+                                (compile nil `(lambda ()
+                                                (declare (sb-c::lambda-debug-name
+                                                          ,(format nil "Unknown fn ~d" id))))))
                           (gethash id serialno-to-code) code
                           rel-pc 0))
                   (if code

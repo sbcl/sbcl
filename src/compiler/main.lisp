@@ -1875,7 +1875,11 @@ are not STYLE-WARNINGs occur during compilation, and NIL otherwise."
                     #+(or sb-eval sb-fasteval)
                     (prepare-for-compile definition))
               (sb-vm:without-arena "compile"
-                (compile-in-lexenv sexpr lexenv name nil nil nil nil))))))
+                (compile-in-lexenv sexpr lexenv
+                                   ;; A macro's expander isn't NAME's definition.
+                                   (unless (and (symbolp name) (macro-function name))
+                                     name)
+                                   nil nil nil nil))))))
     (accumulate-compiler-time '*compile-elapsed-time* start-sec start-nsec)
     (values (cond (name
                    ;; Do NOT assign anything into the symbol if we did not

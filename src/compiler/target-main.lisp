@@ -15,35 +15,12 @@
 
 ;;;; CL:COMPILE
 
-;;; Find the function that is being compiled by COMPILE and bash its
-;;; name to NAME. We also substitute for any references to name so
-;;; that recursive calls will be compiled direct. LAMBDA is the
-;;; top-level lambda for the compilation. The real function is the
-;;; only thing in the top-level lambda that is returned, so it isn't
-;;; too hard to find.
-(defun compile-fix-function-name (lambda name)
-  (declare (type clambda lambda) (type (or symbol cons) name))
-  (when name
-    ;; FIXME: Shouldn't we check here that NAME is not an accessor or
-    ;; something already?
-    (let ((fun (ref-leaf
-                (lvar-use
-                 (return-result (lambda-return lambda))))))
-      (setf (leaf-%source-name fun) name)
-      (setf (functional-%debug-name fun) nil)
-      (let ((old (gethash name (free-funs *ir1-namespace*))))
-        (when old (substitute-leaf-if
-                   (lambda (ref)
-                     (policy ref (> recognize-self-calls 0)))
-                   fun old)))
-      name)))
-
 #+sb-devel
 (defvar *debug-trace-toplevel-components* t)
 
 ;;; If ERORRP is true signals an error immediately -- otherwise
 ;;; returns a function that will signal the error.
-(defun %compile-in-lexenv (form *lexenv* name source-info tlf ephemeral errorp for-eval)
+(defun %compile-in-lexenv (form *lexenv* source-info tlf ephemeral errorp for-eval)
   ;; This ridiculous check for a NIL-returning constant function cuts out hundreds of
   ;; identical functions that result from all the turds that users seem to generate.
   ;; It's not coming from CLOS per se because our DEFCLASS knows to use :INITFUNCTION
@@ -151,7 +128,6 @@
                                                           `(original-source-start 0 ,tlf)))))
                                  (lambda (ir1-toplevel form path t)))
 
-                            (compile-fix-function-name lambda name)
                             (locall-analyze-clambdas-until-done (list lambda))
 
                             (multiple-value-bind (components top-components)
@@ -188,15 +164,20 @@
               (error oops)))))))
 
 (defun eval-with-compile-in-lexenv (form *lexenv* source-info tlf ephemeral)
-  (%compile-in-lexenv form *lexenv* nil source-info tlf ephemeral t t))
+  (%compile-in-lexenv form *lexenv* source-info tlf ephemeral t t))
 
 (defun compile-in-lexenv (form *lexenv* name source-info tlf ephemeral errorp)
-  (unless (typep form '(cons (member lambda named-lambda) t))
+  (unless (typep form '(cons (eql lambda) t))
     (compiler-error "Not a valid lambda expression:~%  ~S"
                     form))
   (when name
-    (legal-fun-name-or-type-error name))
-  (%compile-in-lexenv form *lexenv* name source-info tlf ephemeral errorp nil))
+    (legal-fun-name-or-type-error name)
+    ;; Convert it as the definition of NAME, which asserts NAME's ftype.
+    (when (typep (cdr form) '(cons list))
+      (setq form `(lambda ,(second form)
+                    (declare (lambda-for-defun ,name))
+                    ,@(cddr form)))))
+  (%compile-in-lexenv form *lexenv* source-info tlf ephemeral errorp nil))
 
 (defun make-form-tracking-stream-observer (file-info)
    (lambda (arg1 arg2 arg3)

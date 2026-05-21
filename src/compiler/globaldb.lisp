@@ -143,7 +143,9 @@
          ,num ,category ,kind ',type-spec
          ,(if (eq type-spec 't)
               '#'identity
-              `(named-lambda "check-type" (x) (the ,type-spec x)))
+              `(lambda (x)
+                 (declare (sb-c::lambda-debug-name "check-type"))
+                 (the ,type-spec x)))
          ,validate-function ,default))))))
 ;; It's an external symbol of SB-INT so wouldn't be removed automatically
 (push '("SB-INT" define-info-type) *!removable-symbols*)
@@ -762,7 +764,9 @@
         (let* ((spec (meta-info-type-spec meta-info))
                (cell (assoc spec checkfuns :test 'equal)))
           (unless cell
-            (let ((f (compile nil `(named-lambda "check-type" (x) (the ,spec x)))))
+            (let ((f (compile nil `(lambda (x)
+                                     (declare (sb-c::lambda-debug-name "check-type"))
+                                     (the ,spec x)))))
               (push (setf cell (cons spec f)) checkfuns)))
           (setf (%instance-ref meta-info (get-dsd-index meta-info type-checker))
                 (cdr cell)))))))

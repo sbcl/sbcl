@@ -675,14 +675,12 @@ Return VALUE without evaluating it."
 
 ;;; `(NAMED-LAMBDA ,NAME ,@REST) is like `(FUNCTION (LAMBDA ,@REST)),
 ;;; except that the value of NAME is passed to the compiler for use in
-;;; creation of debug information for the resulting function.
-;;;
-;;; NAME can be a legal function name or some arbitrary other thing.
-;;;
-;;; If NAME is a legal function name, then the caller should be
-;;; planning to set (FDEFINITION NAME) to the created function.
-;;; (Otherwise the debug names will be inconsistent and thus
-;;; unnecessarily confusing.)
+;;; creation of debug information for the resulting function. Such
+;;; names can never be legal function names, as only DEFUN can create
+;;; functions with legal function names. Therefore, NAMED-LAMBDAs are
+;;; usually named with a string or some structured data such as a
+;;; list. Otherwise, (FDEFINITION NAME) would be inconsistent with the
+;;; debug name.
 ;;;
 ;;; Arbitrary other things are appropriate for naming things which are
 ;;; not the FDEFINITION of NAME. E.g.
@@ -724,11 +722,18 @@ Return VALUE without evaluating it."
 ;;; apparent function associated to it.
 (defun find-or-convert-fun-leaf (thing start)
   (cond
-    ((typep thing '(cons (member lambda named-lambda)))
+    ((typep thing '(cons (eql lambda)))
      (let ((ctran (make-ctran))
-           (leaf (ir1-convert-lambdalike thing)))
+           (leaf (ir1-convert-lambda thing
+                                     :maybe-add-debug-catch t
+                                     :allow-lambda-for-defun t)))
        (enclose start ctran (list leaf))
        (values leaf ctran)))
+    ;; Only because SLIME's swank/sbcl.lisp has #'(SB-INT:NAMED-LAMBDA ...).
+    ((typep thing '(cons (eql named-lambda) (cons t list)))
+     (deprecation-warn :early "SBCL" "2.7.0" 'function '(function named-lambda)
+                       'named-lambda)
+     (find-or-convert-fun-leaf `(lambda ,@(cddr thing)) start))
     ((legal-fun-name-p thing)
      (values (find-lexically-apparent-fun thing "as the argument to FUNCTION")
              start))
@@ -740,7 +745,7 @@ Return VALUE without evaluating it."
 ;;; lambdas not meant to have entry points during block compilation,
 ;;; since references will create entry points.
 (def-ir1-translator %refless-defun ((thing) start next result)
-  (ir1-convert-lambdalike thing)
+  (ir1-convert-lambda thing :maybe-add-debug-catch t :allow-lambda-for-defun t)
   (ir1-convert start next result nil))
 
 (def-ir1-translator function ((thing) start next result)
@@ -783,7 +788,7 @@ be a lambda expression."
   (let ((op (when (consp source) (car source))))
     (cond ((memq op '(%coerce-callable-to-fun %coerce-callable-for-call))
            (ensure-source-fun-form (second source) lexenv :coercer coercer))
-          ((member op '(function global-function lambda named-lambda))
+          ((member op '(function global-function lambda))
            (values source nil))
           (t
            (let ((cname (constant-global-fun-name source lexenv extendedp)))

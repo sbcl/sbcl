@@ -722,13 +722,13 @@ with that condition (or with no condition) will be returned."
           (:report
            (let ((arg (second option)))
              (setq report
-                   `#'(named-lambda (condition-report ,name) (condition stream)
-                        (declare (type condition condition)
-                                 (type stream stream))
-                        ,@(if (stringp arg)
-                              `((declare (ignore condition))
-                                (write-string ,arg stream))
-                              `((funcall #',arg condition stream)))))))
+                   `(named-lambda (condition-report ,name) (condition stream)
+                      (declare (type condition condition)
+                               (type stream stream))
+                      ,@(if (stringp arg)
+                            `((declare (ignore condition))
+                              (write-string ,arg stream))
+                            `((funcall #',arg condition stream)))))))
           (:default-initargs
            (doplist (initarg initform) (rest option)
              (push ``(,',initarg ,',initform ,#'(lambda () ,initform))

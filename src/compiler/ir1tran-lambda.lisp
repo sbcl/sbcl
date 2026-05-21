@@ -19,8 +19,7 @@
 ;;;; function representation" before you seriously mess with this
 ;;;; stuff.
 (declaim (start-block ir1-convert-lambda ir1-convert-lambda-body
-                      ir1-convert-aux-bindings varify-lambda-arg
-                      ir1-convert-lambdalike))
+                      ir1-convert-aux-bindings varify-lambda-arg))
 
 ;;; Return a VAR structure for NAME, filling in info if it is globally
 ;;; special. If it is losing, we punt with a COMPILER-ERROR.
@@ -953,7 +952,7 @@
 ;;; Convert a LAMBDA form into a LAMBDA leaf or an OPTIONAL-DISPATCH leaf.
 (defun ir1-convert-lambda (form &key (source-name '.anonymous.)
                                      debug-name maybe-add-debug-catch
-                                     ftype)
+                                     ftype allow-lambda-for-defun)
   (unless (consp form)
     (compiler-error "A ~S was found when expecting a lambda expression:~%  ~S"
                     (type-of form)
@@ -967,8 +966,22 @@
     (compiler-error
      "The lambda expression has a missing or non-list lambda list:~%  ~S"
      form))
-  (binding* (((forms decls doc) (parse-body (cddr form) t))
-             ((*lexenv* source-form) (process-muffle-decls decls *lexenv*))
+  (binding* ((outer-lexenv *lexenv*)
+             ((forms decls doc) (parse-body (cddr form) t))
+             ((*lexenv* source-form defun-name)
+              (process-early-decls decls *lexenv*))
+             ((var simple-lexenv-p)
+              (when (and defun-name allow-lambda-for-defun)
+                (ir1-prepare-lambda-for-defun defun-name (cadr form)
+                                              outer-lexenv)))
+             (source-name (if var defun-name source-name))
+             (ftype (if var
+                        (and (eq (leaf-where-from var) :declared)
+                             (leaf-type var))
+                        ftype))
+             (*inline-expansions* (if var
+                                      (list defun-name 1 *inline-expansions*)
+                                      *inline-expansions*))
              (*current-path* (or (and source-form
                                       (get-source-path source-form))
                                  *current-path*))
@@ -978,12 +991,16 @@
              (keyp (ll-kwds-keyp llks))
              ((*lexenv* result-type post-binding-lexenv
                         lambda-list explicit-check source-form
-                        local-policy defined-arg-types)
+                        local-policy defined-arg-types lambda-debug-name
+                        top-level-form-p)
               (process-decls decls (append aux-vars vars) nil
-                             :binding-form-p t :allow-lambda-list t))
-             (debug-name (if (or debug-name (neq '.anonymous. source-name))
-                             debug-name
-                             (name-lambdalike (cadr form) llks req opt rest keys aux)))
+                             :binding-form-p t :allow-lambda-list t
+                             :allow-lambda-for-defun allow-lambda-for-defun))
+             (debug-name (cond (lambda-debug-name)
+                               ((or debug-name (neq '.anonymous. source-name))
+                                debug-name)
+                               (t
+                                (name-lambdalike (cadr form) llks req opt rest keys aux))))
              (debug-catch-p (and maybe-add-debug-catch
                                  *allow-instrumenting*
                                  (policy *lexenv*
@@ -1030,6 +1047,8 @@
     (setf (functional-documentation res) doc)
     (when (boundp '*lambda-conversions*)
       (incf *lambda-conversions*))
+    (when var
+      (ir1-finish-lambda-for-defun res var simple-lexenv-p top-level-form-p))
     res))
 
 (defun wrap-forms-in-debug-catch (forms)
@@ -1062,47 +1081,6 @@
            (return-from return-value-tag
              (progn
                ,@forms))))))))
-
-;;; helper for LAMBDA-like things, to massage them into a form
-;;; suitable for IR1-CONVERT-LAMBDA.
-(defun ir1-convert-lambdalike (thing)
-  (ecase (car thing)
-    ((lambda)
-     (ir1-convert-lambda thing
-                         :maybe-add-debug-catch t))
-    ((named-lambda)
-     (let* ((name (cadr thing))
-            (lambda-expression `(lambda ,@(cddr thing)))
-            (*inline-expansions* (list name 1 *inline-expansions*)))
-       (if (and name (legal-fun-name-p name))
-           (let ((simple-lexenv-p (simple-lexical-environment-p *lexenv*)))
-             ;; If not in a simple environment, then discard any
-             ;; forward references to this function. If the lexical
-             ;; environment is too hairy, then we only install the
-             ;; definition during the processing of this NAMED-LAMBDA,
-             ;; ensuring that the function cannot be called outside of
-             ;; the correct environment. If the function is globally
-             ;; NOTINLINE, then that inhibits even local substitution.
-             (unless simple-lexenv-p
-               (remhash name (free-funs *ir1-namespace*)))
-             (let ((var (get-defined-fun name)))
-               (setf (defined-fun-same-block-p var) t)
-               ;;
-               ;; If there is a type from a previous definition, blast it, since it is
-               ;; obsolete.
-               (when (neq :declared (leaf-where-from var))
-                 (setf (leaf-type var)
-                       ;; Use the type from the lambda list so that self
-                       ;; calls warn about mismatched args.
-                       (let ((lambda-list (second lambda-expression)))
-                         (or (and lambda-list
-                                  (ignore-errors
-                                   (ftype-from-lambda-list lambda-list)))
-                             (specifier-type 'function)))))
-               (ir1-convert-lambda-for-defun lambda-expression var simple-lexenv-p)))
-           (ir1-convert-lambda lambda-expression
-                               :maybe-add-debug-catch t
-                               :debug-name name))))))
 
 (declaim (end-block))
 
@@ -1314,30 +1292,47 @@
                 (consp (cdr entry)))
               (lexenv-vars lexenv))))
 
-;; FIXME: really should be an aspect of the lexical environment,
-;; but LEXENVs don't know whether they are toplevel or not.
-(defun has-toplevelness-decl (lambda-expr)
-  (dolist (expr (cddr lambda-expr)) ; Skip over (LAMBDA (ARGS))
-    (cond ((equal expr '(declare (top-level-form))) (return t))
-          ((typep expr '(or (cons (eql declare)) string))) ; DECL | DOCSTRING
-          (t (return nil)))))
+;;; Prepare to convert a lambda with LAMBDA-LIST as the global
+;;; definition of NAME in LEXENV. Return its DEFINED-FUN and whether
+;;; LEXENV is simple.
+(defun ir1-prepare-lambda-for-defun (name lambda-list lexenv)
+  (let ((simple-lexenv-p (simple-lexical-environment-p lexenv)))
+    ;; If not in a simple environment, then discard any
+    ;; forward references to this function. If the lexical
+    ;; environment is too hairy, then we only install the
+    ;; definition during the processing of this lambda,
+    ;; ensuring that the function cannot be called outside of
+    ;; the correct environment. If the function is globally
+    ;; NOTINLINE, then that inhibits even local substitution.
+    (unless simple-lexenv-p
+      (remhash name (free-funs *ir1-namespace*)))
+    (let ((var (get-defined-fun name)))
+      (setf (defined-fun-same-block-p var) t)
+      ;;
+      ;; If there is a type from a previous definition, blast it, since it is
+      ;; obsolete.
+      (when (neq :declared (leaf-where-from var))
+        (setf (leaf-type var)
+              ;; Use the type from the lambda list so that self
+              ;; calls warn about mismatched args.
+              (or (and lambda-list
+                       (ignore-errors
+                        (ftype-from-lambda-list lambda-list)))
+                  (specifier-type 'function))))
+      (values var simple-lexenv-p))))
 
-;;; Convert a lambda doing all the basic stuff we would do if we were
-;;; converting a DEFUN.
-(defun ir1-convert-lambda-for-defun (lambda var simple-lexenv-p)
+;;; Do all the basic stuff we would do after converting FUN as a DEFUN
+;;; of VAR.
+(defun ir1-finish-lambda-for-defun (fun var simple-lexenv-p top-level-form-p)
   (let* ((name (leaf-source-name var))
-         (fun (ir1-convert-lambda lambda
-                                  :maybe-add-debug-catch t
-                                  :source-name name
-                                  :ftype (and
-                                          (eq (leaf-where-from var) :declared)
-                                          (leaf-type var))))
          (info (info :function :info name)))
     (setf (functional-inlinep fun) (info :function :inlinep name))
     (unless (and info
                  (ir1-attributep (fun-info-attributes info) fixed-args))
       (assert-new-definition var fun))
-    (when (has-toplevelness-decl lambda)
+    ;; FIXME: really should be an aspect of the lexical environment,
+    ;; but LEXENVs don't know whether they are toplevel or not.
+    (when top-level-form-p
       (setf (functional-top-level-defun-p fun) t))
     ;; If definitely not an interpreter stub, then substitute for any
     ;; old references.

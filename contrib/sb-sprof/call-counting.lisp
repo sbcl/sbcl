@@ -73,7 +73,7 @@ functions during statistical profiling."
         (setf (gethash function-name *encapsulations*) info)
         (without-package-locks
           (setf (fdefinition function-name)
-                (sb-int:named-lambda call-counter (sb-int:&more more-context more-count)
+                (sb-int:named-lambda "call-counter" (sb-int:&more more-context more-count)
                   (declare (optimize speed (safety 0)))
                   ;; 2^59 calls should be enough for anybody, and it
                   ;; allows using fixnum arithmetic on x86-64. 2^32

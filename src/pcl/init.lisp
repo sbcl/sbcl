@@ -81,17 +81,19 @@
        ;; with the fast one.
        (when (member cookie *typecheck-stack* :test #'equal)
          (setf (slot-info-typecheck info)
-               (named-lambda slow-slot-typecheck (value)
-                       (if (typep value type)
-                           value
-                           (error 'type-error
-                                  :datum value
-                                  :expected-type type)))))
+               (lambda (value)
+                 (declare (sb-c::lambda-debug-name "slow-slot-typecheck"))
+                 (if (typep value type)
+                     value
+                     (error 'type-error
+                            :datum value
+                            :expected-type type)))))
        ;; The normal, good case: compile an efficient typecheck function.
        (let ((*typecheck-stack* (cons cookie *typecheck-stack*)))
          (handler-bind (((or style-warning compiler-note) #'muffle-warning))
            (let ((fun (pcl-compile
-                       `(named-lambda (slot-typecheck ,type) (value)
+                       `(lambda (value)
+                          (declare (sb-c::lambda-debug-name (slot-typecheck ,type)))
                           (declare (optimize (sb-c:store-coverage-data 0)
                                              (sb-c::type-check 3)
                                              (sb-c:verify-arg-count 0)))

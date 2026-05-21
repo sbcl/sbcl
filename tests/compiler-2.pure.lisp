@@ -661,10 +661,10 @@
 
 (with-test (:name :missing-error-context)
   (flet ((run ()
-          (let ((string
-                 (with-output-to-string (*error-output*)
-                   (compile nil '(sb-int:named-lambda bob () (otherfun) 3)))))
-            (assert (search "in: SB-INT:NAMED-LAMBDA BOB" string)))))
+           (let ((string
+                   (with-output-to-string (*error-output*)
+                     (compile nil '(lambda () (otherfun) 3)))))
+             (assert (search "in: LAMBDA ()" string)))))
     (run)
     ;; Unrepeatability is confusing:
     ;; The first compiler invocation used to leave *last-format-string*
@@ -3244,10 +3244,19 @@
   (let ((name (gensym)))
     (proclaim `(ftype (function (double-float &key (:y double-float))) ,name))
     (checked-compile-and-assert
-        (:optimize :default)
-        `(sb-int:named-lambda ,name (x &key (y x))
+        (:optimize :default
+         :name name)
+        `(lambda (x &key (y x))
            (values x y))
         ((1d0 :y nil) (condition 'error)))))
+
+(with-test (:name (compile :name :constant-nil :ftype))
+  (let ((name (gensym)))
+    (proclaim `(ftype (function () fixnum) ,name))
+    (let ((*error-output* (make-broadcast-stream)))
+      (compile name '(lambda () nil)))
+    (assert (eq (sb-kernel:%fun-name (fdefinition name)) name))
+    (assert-error (funcall name) type-error)))
 
 (with-test (:name :deleting-unreachable-floats)
   (let ((name (gensym)))
@@ -4698,18 +4707,20 @@
 
 (with-test (:name :setf-on-ftype)
   (checked-compile-and-assert
-   (:optimize :safe)
-   `(sb-int:named-lambda setf-on-ftype (x j)
+   (:optimize :safe
+    :name 'setf-on-ftype)
+   `(lambda (x j)
       (setf x j)
       x)
    ((nil 1) (condition 'type-error))
    ((1 nil) nil))
   (assert-type
-   (sb-int:named-lambda setf-on-ftype (x j)
+   (lambda (x j)
      (when j
        (incf x))
      x)
-   integer))
+   integer
+   :name 'setf-on-ftype))
 
 (with-test (:name :late-inline-return-from)
   (checked-compile `(lambda (r)

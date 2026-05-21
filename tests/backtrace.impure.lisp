@@ -570,11 +570,11 @@
 
 (with-test (:name (:backtrace :local-tail-call))
   (assert-backtrace
-   (lambda () (funcall (compile nil `(sb-int:named-lambda test ()
-                                       (signal 'error)
-                                       (flet ((tail ()))
-                                         (declare (notinline tail))
-                                         (tail))))))
+   (lambda () (funcall (compile 'test `(lambda ()
+                                    (signal 'error)
+                                    (flet ((tail ()))
+                                      (declare (notinline tail))
+                                      (tail))))))
    '((test))))
 
 (defun fact (n) (if (zerop n) (error "nope") (* n (fact (1- n)))))

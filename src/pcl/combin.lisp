@@ -283,13 +283,15 @@
                 (gf-args (if applyp
                              `(list* ,@required (sb-c::%rest-list .rest.))
                              `(list ,@required))))
-           `(named-lambda ,name ,ll
+           `(lambda ,ll
+              (declare (sb-c::lambda-debug-name ,name))
               (declare (ignore .pv. .next-method-call.))
               (let ((.gf-args. ,gf-args))
                 (declare (ignorable .gf-args.))
                 ,effective-method))))
         (t
-         `(named-lambda ,name ,ll
+         `(lambda ,ll
+            (declare (sb-c::lambda-debug-name ,name))
             (declare (ignore .pv. .next-method-call.))
             (declare (ignorable ,@(make-dfun-required-args nreq)
                                 ,@(when applyp '(.rest.))))

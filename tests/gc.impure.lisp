@@ -130,7 +130,9 @@
          (string-two (concatenate 'string "two " string-one))
          (afunction
           (let (#+immobile-space (sb-c::*compile-to-memory-space* :dynamic))
-            (compile nil `(sb-int:named-lambda ,string-two (x) (coerce x 'float))))))
+            (compile nil `(lambda (x)
+                            (declare (sb-c::lambda-debug-name ,string-two))
+                            (coerce x 'float))))))
     (setq *some-object-handles*
           (list (sb-kernel:get-lisp-obj-address afunction)
                 (sb-kernel:get-lisp-obj-address string-one)

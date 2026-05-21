@@ -365,7 +365,7 @@
                                                         important))
                                                 ,priority))))
             ((eq defun-only 'lambda)
-             `(named-lambda ,name ,@stuff))
+             `(named-lambda (deftransform ,name) ,@stuff))
             (defun-only
                 `(defun ,name ,@stuff))))))))
 

@@ -293,7 +293,7 @@
                               (error "~S is undefined" name))))
                        (copy-structure existing)))
              (specialization (fname-has-specialized-xep-p name))
-             (closure (named-lambda encapsulation (&rest args)
+             (closure (named-lambda "encapsulation" (&rest args)
                         (apply function (encapsulation-info-definition info)
                                args))))
         (when specialization

@@ -817,12 +817,11 @@ accepted."
              (typecase functoid
                (simple-fun functoid)
                (closure
-                (let ((fun (%closure-fun functoid)))
-                  (if (and (eq (%fun-name fun) 'sb-impl::encapsulation))
+                (let ((info (sb-impl::encapsulation-info functoid)))
+                  (if info
                       (functoid-simple-fun
-                       (sb-impl::encapsulation-info-definition
-                        (sb-impl::encapsulation-info functoid)))
-                      fun))))))
+                       (sb-impl::encapsulation-info-definition info))
+                      (%closure-fun functoid)))))))
     (defun map-simple-funs (function)
       (let ((function (%coerce-callable-to-fun function)))
         (labels ((process (name value)

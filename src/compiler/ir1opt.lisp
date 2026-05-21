@@ -4276,19 +4276,23 @@ not inlined.")
         (note-single-valuified-lvar lvar)))
     (values)))
 
-(defun compile-time-type-error-context (context)
+(defun compile-time-type-error-context (context cast)
+  (declare (ignorable cast))
   #+sb-xc-host context
   #-sb-xc-host
   (source-to-string
-   ;; #'(NAMED-LAMBDA FOO ...) => FOO. This loses a bit of context
+   ;; DEFUN FOO => FOO. This loses a bit of context
    ;; if FOO was redefined but the error is much easier to
    ;; comprehend. We should do something similar for local functions
    ;; once their source form is something more informative than (NAME
    ;; LAMBDA-LIST BODY).
-   (if (typep context '(cons (eql function)
-                        (cons (cons (eql named-lambda)))))
-       (cadadr context)
-       context)))
+   (let* ((lambda (node-home-lambda cast))
+          (fun (or (lambda-optional-dispatch lambda) lambda)))
+     (if (and (typep context '(cons (eql function) (cons t null)))
+              (eq (second context) (functional-inline-expansion fun))
+              (leaf-has-source-name-p fun))
+         (leaf-source-name fun)
+         context))))
 
 ;;; Delete or move around casts when possible
 (defun maybe-delete-cast (cast)
@@ -4461,7 +4465,7 @@ not inlined.")
                                                                    ',(type-specifier atype)
                                                                    ',(type-specifier bad-type)
                                                                    ',detail
-                                                                   ',(compile-time-type-error-context source-form)
+                                                                   ',(compile-time-type-error-context source-form cast)
                                                                    ',context)))
                            ,(internal-type-error-call dummy-sym atype context)
                            ,dummy-sym)))
@@ -4470,7 +4474,7 @@ not inlined.")
                                                  ',(type-specifier atype)
                                                  ',(type-specifier value-type)
                                                  ',detail
-                                                 ',(compile-time-type-error-context source-form)
+                                                 ',(compile-time-type-error-context source-form cast)
                                                  ',context))))
                ;; maybe-terminate-block during ir1-convert (in filter-lvar) doesn't
                ;; properly terminate blocks for NIL returning functions, do it manually here.

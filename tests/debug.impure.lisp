@@ -2178,7 +2178,7 @@
                                (lambda (frame)
                                  (let ((sb-debug::*current-frame* frame)
                                        (name (sb-debug::frame-call frame)))
-                                   (when (or (eq name 'test)
+                                   (when (or (equal name "test")
                                              (and (consp name)
                                                   (or (eql (search '(labels f1) name) 0)
                                                       (eql (search '(labels f2) name) 0))))
@@ -2187,8 +2187,9 @@
                               (return))))
         (funcall
          (compile nil
-                  `(sb-int:named-lambda test ()
-                     (declare (optimize debug))
+                  `(lambda ()
+                     (declare (optimize debug)
+                              (sb-c::lambda-debug-name "test"))
                      (let ((a 1))
                        (labels
                            ((f1 ()
@@ -2208,7 +2209,7 @@
                                        (name (sb-debug::frame-call frame)))
                                    (print name)
 
-                                   (when (or (eq name 'test)
+                                   (when (or (equal name "test")
                                              (and (consp name)
                                                   (eql (search '(labels f1) name) 0)))
                                      (incf count)
@@ -2216,7 +2217,8 @@
                               (return))))
         (funcall
          (compile nil
-                  `(sb-int:named-lambda test ()
+                  `(lambda ()
+                     (declare (sb-c::lambda-debug-name "test"))
                      (declare (optimize (debug 2)))
                      (let ((a 1))
                        (labels
@@ -2238,7 +2240,7 @@
                                (lambda (frame)
                                  (let ((sb-debug::*current-frame* frame)
                                        (name (sb-debug::frame-call frame)))
-                                   (when (or (eq name 'test)
+                                   (when (or (equal name "test")
                                              (and (consp name)
                                                   (or (eql (search '(labels f1) name) 0)
                                                       (eql (search '(labels f2) name) 0))))
@@ -2247,8 +2249,9 @@
                               (return))))
         (funcall
          (compile nil
-                  `(sb-int:named-lambda test ()
-                     (declare (optimize debug))
+                  `(lambda ()
+                     (declare (optimize debug)
+                              (sb-c::lambda-debug-name "test"))
                      (let ((a (return-65535)))
                        (declare ((unsigned-byte 16) a))
                        (labels
@@ -2269,15 +2272,16 @@
                                (let ((name (sb-debug::frame-call frame))
                                      (location (sb-di:frame-code-location frame))
                                      (d-fun (sb-di:frame-debug-fun frame)))
-                                 (when (eq name 'test)
+                                 (when (equal name "test")
                                    (assert (sb-di:debug-var-info-available d-fun))
                                    (dolist (v (sb-di:ambiguous-debug-vars d-fun ""))
                                      (assert (not (sb-debug::var-valid-in-frame-p v location frame))))
                                    (return))))))))
       (funcall
        (compile nil
-                `(sb-int:named-lambda test ()
-                   (declare (optimize debug safety))
+                `(lambda ()
+                   (declare (optimize debug safety)
+                            (sb-c::lambda-debug-name "test"))
                    (signal 'error)
                    (let ((protos '()))
                      (mapcar (lambda (x)
@@ -2294,14 +2298,15 @@
                                  (let ((sb-debug::*current-frame* frame))
                                    (multiple-value-bind (name args)
                                        (sb-debug::frame-call frame)
-                                     (when (eq name 'test)
+                                     (when (equal name "test")
                                        (assert (or (null args)
                                                    (equal args '(nil))))
                                        (incf count))))))
                               (return))))
         (funcall
-         (compile nil `(sb-int:named-lambda test (&optional x)
-                         (declare (optimize sb-c::recognize-self-calls))
+         (compile nil `(lambda (&optional x)
+                         (declare (optimize sb-c::recognize-self-calls)
+                                  (sb-c::lambda-debug-name "test"))
                          (signal 'error :format-control "~a" :format-arguments (list x))
                          (test 1)
                          1)))))
@@ -2317,12 +2322,13 @@
                                  (let ((sb-debug::*current-frame* frame))
                                    (multiple-value-bind (name args)
                                        (sb-debug::frame-call frame)
-                                     (when (eq name 'test)
+                                     (when (equal name "test")
                                        (assert (equal args '(error)))
                                        (incf count))))))
                               (return))))
         (funcall
-         (compile nil `(sb-int:named-lambda test (x)
+         (compile nil `(lambda (x)
+                         (declare (sb-c::lambda-debug-name "test"))
                          (signal x)
                          ;; If :local-tail-call fails, this will fail
                          ;; too, because there's no jump between
@@ -2344,13 +2350,14 @@
                                  (let ((sb-debug::*current-frame* frame))
                                    (multiple-value-bind (name)
                                        (sb-debug::frame-call frame)
-                                     (when (eq name 'test)
+                                     (when (equal name "test")
                                        (assert (equal (sb-debug:var 'l) '(1 2 3)))
                                        (incf count))))))
                               (return))))
         (funcall
-         (compile nil `(sb-int:named-lambda test (a i)
-                         (declare (optimize (debug 3)))
+         (compile nil `(lambda (a i)
+                         (declare (optimize (debug 3))
+                                  (sb-c::lambda-debug-name "test"))
                          (let ((l (list 1 2 3)))
                            (aref a i)
                            l)))
@@ -2367,13 +2374,14 @@
                                  (let ((sb-debug::*current-frame* frame))
                                    (multiple-value-bind (name)
                                        (sb-debug::frame-call frame)
-                                     (when (eq name 'test)
+                                     (when (equal name "test")
                                        (assert (equal (sb-debug:var 'l) '(1 2 3)))
                                        (incf count))))))
                               (return))))
         (funcall
-         (compile nil `(sb-int:named-lambda test (c)
-                         (declare (optimize (debug 3)))
+         (compile nil `(lambda (c)
+                         (declare (optimize (debug 3))
+                                  (sb-c::lambda-debug-name "test"))
                          (let ((l (list 1 2 3)))
                            (map 'list #'signal c)
                            l)))
@@ -2489,8 +2497,8 @@
 
 (defun frame-named-p (frame name)
   (let ((fun-name (sb-di:debug-fun-name (sb-di:frame-debug-fun frame))))
-    (or (eq fun-name name)
-        (and (consp fun-name) (eq (second fun-name) name)))))
+    (or (equal fun-name name)
+        (and (consp fun-name) (equal (second fun-name) name)))))
 
 ;;; The values of the valid variables named NAME in FRAME.
 (defun frame-variable-values (frame name)
@@ -2515,7 +2523,7 @@
 ;;;                   out of the function named NAME.
 ;;;
 ;;; Return the list of values FUN returns, or :ERROR.
-(defun check-frame-variables (fun args stops &key (name 'variables-test) strict debug)
+(defun check-frame-variables (fun args stops &key (name "variables-test") strict debug)
   (let ((index 0))
     (flet ((check (errorp)
              (let ((stop (pop stops))
@@ -2557,22 +2565,25 @@
         (assert (null stops) () "Missing stops after stop ~D." index)))))
 
 ;;; Run CHECKS with RUN-STOPS a function of ARGS and STOPS which calls
-;;; FORM, with :DEBUG replaced by each of STRICT and LAX in turn, as
-;;; CHECK-FRAME-VARIABLES does.
-(defmacro with-variables-test ((&key (strict '(2 3)) (lax '(1)) (name ''variables-test))
-                               form &body checks)
-  `(dolist (debug '(,@lax ,@strict))
-     (flet ((run-stops (args stops)
-              (check-frame-variables (compile nil (subst debug :debug ',form))
-                                     args stops
-                                     :name ,name
-                                     :debug debug
-                                     :strict (member debug ',strict))))
-       ,@checks)))
+;;; the lambda, named "variables-test", with :DEBUG replaced by each of
+;;; STRICT and LAX in turn, as CHECK-FRAME-VARIABLES does.
+(defmacro with-variables-test ((&key (strict '(2 3)) (lax '(1)) (name '"variables-test"))
+                               (lambda lambda-list &body body) &body checks)
+  (let ((form `(,lambda ,lambda-list
+                 (declare (sb-c::lambda-debug-name "variables-test"))
+                 ,@body)))
+    `(dolist (debug '(,@lax ,@strict))
+       (flet ((run-stops (args stops)
+                (check-frame-variables (compile nil (subst debug :debug ',form))
+                                       args stops
+                                       :name ,name
+                                       :debug debug
+                                       :strict (member debug ',strict))))
+         ,@checks))))
 
 (with-test (:name (:debugger :variables :simple))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug)))
         (let ((c (+ a b)))
           (signal 'variables-stop)
@@ -2583,7 +2594,7 @@
 (with-test (:name (:debugger :variables :dead))
   ;; C is still in scope after its last use.
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (let ((c (* a 2)))
           (opaque-identity c)
@@ -2594,7 +2605,7 @@
 
 (with-test (:name (:debugger :variables :nested-scopes))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (let ((c (* a 2)))
           (signal 'variables-stop)
@@ -2610,7 +2621,7 @@
 
 (with-test (:name (:debugger :variables :shadowing))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((x (list x)))
           (signal 'variables-stop)
@@ -2623,7 +2634,7 @@
 
 (with-test (:name (:debugger :variables :constants))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test ()
+      (lambda ()
         (declare (optimize (debug :debug)))
         (let ((k 5) (s "abc"))
           (signal 'variables-stop)
@@ -2633,7 +2644,7 @@
 
 (with-test (:name (:debugger :variables :copy))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((y x))
           (signal 'variables-stop)
@@ -2643,7 +2654,7 @@
 
 (with-test (:name (:debugger :variables :packages))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (s)
+      (lambda (s)
         (declare (optimize (debug :debug)))
         (let ((string (princ-to-string s))
               (vector (list s)))
@@ -2654,7 +2665,7 @@
 
 (with-test (:name (:debugger :variables :copy :replaced))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((y x))
           (signal 'variables-stop)
@@ -2662,7 +2673,7 @@
     (assert (equal (run-stops '(5) '(((x 5))))
                    '((5)))))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((y x))
           (signal 'variables-stop)
@@ -2672,7 +2683,7 @@
 
 (with-test (:name (:debugger :variables :copy :inline))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (s)
+      (lambda (s)
         (declare (optimize (debug :debug)) (simple-string s))
         (let ((n (length s)))
           (signal 'variables-stop)
@@ -2697,7 +2708,7 @@
 (with-test (:name (:debugger :variables :copy :temporary)
             :fails-on :x86-64)
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let-via-temporary (y (opaque-identity x))
           (signal 'variables-stop)
@@ -2708,7 +2719,7 @@
 (with-test (:name (:debugger :variables :copy :chain)
             :fails-on :x86-64)
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let-via-temporary (y (opaque-identity x))
           (let ((z y))
@@ -2721,7 +2732,7 @@
             :fails-on :x86-64)
   ;; INNER is a copy of OUTER, whichever is replaced first.
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((#1=#:outer (opaque-identity x)))
           (opaque-identity #1#)
@@ -2736,7 +2747,7 @@
 (with-test (:name (:debugger :variables :copy :scopes)
             :fails-on :x86-64)
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let-via-temporary (y (opaque-identity x))
           (let ((z y))
@@ -2750,7 +2761,7 @@
 
 (with-test (:name (:debugger :variables :copy :closure))
   (with-variables-test (:strict (1 2 3) :lax () :name 'inner)
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let-via-temporary (y (opaque-identity x))
           (flet ((inner ()
@@ -2766,7 +2777,7 @@
                                :darwin) ;; doesn't always fail
                            :x86-64))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let-via-temporary (y (opaque-identity x))
           (list (car y))))
@@ -2775,7 +2786,7 @@
 
 (with-test (:name (:debugger :variables :copy :shadowing))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((x x))
           (signal 'variables-stop)
@@ -2785,7 +2796,7 @@
 
 (with-test (:name (:debugger :variables :copy :of-assigned))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((y x))
           (setq x (1+ x))
@@ -2796,7 +2807,7 @@
 
 (with-test (:name (:debugger :variables :copy :delayed))
   (with-variables-test (:strict (1 2 3) :lax ())
-    (sb-int:named-lambda variables-test (&key (b 5))
+    (lambda (&key (b 5))
       (declare (optimize (debug :debug)) (fixnum b))
       (signal 'variables-stop)
       (funcall (opaque-identity 'identity) b))
@@ -2805,7 +2816,7 @@
 
 (with-test (:name (:debugger :variables :copy :into-temporary))
   (with-variables-test (:strict (1) :lax (2 3))
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (let ((c (opaque-identity a)))
           (let ((#1=#:temporary c))
@@ -2818,7 +2829,7 @@
 (with-test (:name (:debugger :variables :copy :out-of-scope)
             :fails-on :x86-64)
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (let ((c (let ((b (opaque-identity a)))
                    (opaque-identity b)
@@ -2830,7 +2841,7 @@
 
 (with-test (:name (:debugger :variables :cleanup :out-of-scope))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (unwind-protect
              (let ((b (opaque-identity a)))
@@ -2842,7 +2853,7 @@
 
 (with-test (:name (:debugger :variables :cleanup :in-scope))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (let ((b (opaque-identity a)))
           (unwind-protect (opaque-identity b)
@@ -2852,7 +2863,7 @@
 
 (with-test (:name (:debugger :variables :cleanup :nested))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (block nil
           (unwind-protect
@@ -2865,7 +2876,7 @@
 
 (with-test (:name (:debugger :variables :cleanup :special))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (block nil
           (let ((*print-length* a))
@@ -2877,7 +2888,7 @@
 
 (with-test (:name (:debugger :variables :cleanup :dynamic-extent))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (block nil
           (let ((l (list a)))
@@ -2891,7 +2902,7 @@
 
 (with-test (:name (:debugger :variables :cleanup :throw))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (catch 'tag
           (let ((b (opaque-identity a)))
@@ -2905,7 +2916,7 @@
 
 (with-test (:name (:debugger :variables :single-use))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((z (1+ x)))
           (signal 'variables-stop)
@@ -2915,7 +2926,7 @@
 
 (with-test (:name (:debugger :variables :single-use :branches))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (c)
+      (lambda (c)
         (declare (optimize (debug :debug)))
         (let ((z (if c (opaque-identity 1) (opaque-identity 2))))
           (signal 'variables-stop)
@@ -2925,7 +2936,7 @@
 
 (with-test (:name (:debugger :variables :single-use :chain))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((a (let ((z (opaque-identity x)))
                    (signal 'variables-stop)
@@ -2937,7 +2948,7 @@
 
 (with-test (:name (:debugger :variables :single-use :loop))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (dotimes (i n)
           (let ((z (opaque-identity i)))
@@ -2948,7 +2959,8 @@
 (with-test (:name (:debugger :variables :not-dumped))
   ;; Y is dead at every code location below (DEBUG 3).
   (dolist (debug '(1 2 3))
-    (let ((fun (compile nil `(sb-int:named-lambda variables-test (x)
+    (let ((fun (compile nil `(lambda (x)
+                               (declare (sb-c::lambda-debug-name "variables-test"))
                                (declare (optimize (debug ,debug)))
                                (let* ((y (car x))
                                       (c (cons y y)))
@@ -2960,7 +2972,7 @@
                          (declare (ignore c))
                          (setf dumped
                                (and (sb-di:debug-fun-symbol-vars
-                                     (sb-di:frame-debug-fun (frame-named 'variables-test))
+                                     (sb-di:frame-debug-fun (frame-named "variables-test"))
                                      'y)
                                     t)))))
         (funcall fun '(5)))
@@ -2968,7 +2980,7 @@
 
 (with-test (:name (:debugger :variables :optional))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a &optional (b 10 b-p) &rest r)
+      (lambda (a &optional (b 10 b-p) &rest r)
         (declare (optimize (debug :debug)))
         (signal 'variables-stop)
         (list a b b-p r))
@@ -2979,7 +2991,7 @@
 
 (with-test (:name (:debugger :variables :key))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (&key (k1 1) (k2 2 k2-p))
+      (lambda (&key (k1 1) (k2 2 k2-p))
         (declare (optimize (debug :debug)))
         (signal 'variables-stop)
         (list k1 k2 k2-p))
@@ -2988,7 +3000,8 @@
 
 (with-test (:name (:debugger :variables :key :frame-call))
   (dolist (debug '(1 2 3))
-    (let ((fun (compile nil `(sb-int:named-lambda variables-test (&key key)
+    (let ((fun (compile nil `(lambda (&key key)
+                               (declare (sb-c::lambda-debug-name "variables-test"))
                                (declare (optimize (debug ,debug)))
                                (signal 'variables-stop)
                                (list key))))
@@ -2997,13 +3010,13 @@
                        (lambda (c)
                          (declare (ignore c))
                          (setf args (nth-value 1 (sb-debug::frame-call
-                                                  (frame-named 'variables-test)))))))
+                                                  (frame-named "variables-test")))))))
         (funcall fun :key 1))
       (assert (equal args '(:key 1))))))
 
 (with-test (:name (:debugger :variables :multiple-values))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (l)
+      (lambda (l)
         (declare (optimize (debug :debug)))
         (multiple-value-bind (q r) (truncate (car l) 3)
           (destructuring-bind (a &optional b) l
@@ -3015,7 +3028,7 @@
 (with-test (:name (:debugger :variables :unboxed)
             :fails-on :x86)
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (d n)
+      (lambda (d n)
         (declare (optimize (debug :debug)) (double-float d) (fixnum n))
         (let ((acc 0d0) (w (the (unsigned-byte 64) (* n n))))
           (declare (double-float acc))
@@ -3029,7 +3042,7 @@
 
 (with-test (:name (:debugger :variables :characters-and-singles))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (s)
+      (lambda (s)
         (declare (optimize (debug :debug)) (simple-string s))
         (let ((c (char s 0)) (f (float (length s) 1f0)))
           (signal 'variables-stop)
@@ -3042,7 +3055,7 @@
 
 (with-test (:name (:debugger :variables :dynamic-extent))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((l (list n n)))
           (declare (dynamic-extent l))
@@ -3055,7 +3068,7 @@
 
 (with-test (:name (:debugger :variables :setq))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (y)
+      (lambda (y)
         (declare (optimize (debug :debug)))
         (let ((x y))
           (signal 'variables-stop)
@@ -3074,7 +3087,7 @@
 
 (with-test (:name (:debugger :variables :setq :dead-value))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x n))
           (signal 'variables-stop)
@@ -3087,7 +3100,7 @@
 
 (with-test (:name (:debugger :variables :setq :unused-value))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x n))
           (signal 'variables-stop)
@@ -3101,7 +3114,7 @@
 
 (with-test (:name (:debugger :variables :setq :dead-parameter))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (setq x (+ x 3))
         (signal 'variables-stop)
@@ -3111,7 +3124,7 @@
 
 (with-test (:name (:debugger :variables :setq :dead-parameter :rotatef))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug)))
         (rotatef a b)
         (signal 'variables-stop)
@@ -3121,7 +3134,7 @@
 
 (with-test (:name (:debugger :variables :setq :dead-parameter :block))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (block nil
           (setq x (+ x 3)))
@@ -3132,7 +3145,7 @@
 
 (with-test (:name (:debugger :variables :setq :dead-parameter :loop))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((y (* x 2)))
           (dotimes (i 2)
@@ -3144,7 +3157,7 @@
 
 (with-test (:name (:debugger :variables :setq :late-let-conversion))
   (with-variables-test (:strict (2 3) :lax (1))
-      (sb-int:named-lambda variables-test (x l)
+      (lambda (x l)
         (declare (optimize (debug :debug)))
         (flet ((f ()
                  (opaque-identity l)
@@ -3160,7 +3173,7 @@
 
 (with-test (:name (:debugger :variables :setq :late-let-conversion :loop))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (ss)
+      (lambda (ss)
         (declare (optimize (debug :debug)))
         (let ((length 0))
           (dolist (a ss)
@@ -3179,7 +3192,7 @@
 
 (with-test (:name (:debugger :variables :setq :loop :after-stop))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((y (* x 2)))
           (dotimes (i 2)
@@ -3191,7 +3204,7 @@
 
 (with-test (:name (:debugger :variables :setq :loop :let-after-stop))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((y (+ x 6)))
           (dotimes (i 2)
@@ -3205,7 +3218,7 @@
 
 (with-test (:name (:debugger :variables :setq :loop :read-on-one-branch))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (c)
+      (lambda (c)
         (declare (optimize (debug :debug)))
         (let ((y 18))
           (dotimes (i 2)
@@ -3219,7 +3232,7 @@
 
 (with-test (:name (:debugger :variables :setq :other-branch))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x c)
+      (lambda (x c)
         (declare (optimize (debug :debug)))
         (if c
             (signal 'variables-stop)
@@ -3230,7 +3243,7 @@
 
 (with-test (:name (:debugger :variables :setq :other-branch :before-stop))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x y c)
+      (lambda (x y c)
         (declare (optimize (debug :debug)))
         (unless c
           (setq x (* y 2))
@@ -3242,7 +3255,7 @@
 
 (with-test (:name (:debugger :variables :setq :other-branch :let))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (c)
+      (lambda (c)
         (declare (optimize (debug :debug)))
         (let ((x 37))
           (if c
@@ -3257,7 +3270,7 @@
 
 (with-test (:name (:debugger :variables :setq :before-read))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test ()
+      (lambda ()
         (declare (optimize (debug :debug)))
         (let ((x 39))
           (signal 'variables-stop)
@@ -3269,7 +3282,7 @@
 
 (with-test (:name (:debugger :variables :setq :shadowed :outer-on-other-branch))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x c)
+      (lambda (x c)
         (declare (optimize (debug :debug)))
         (if c
             (setq x (* x 2))
@@ -3281,7 +3294,7 @@
 
 (with-test (:name (:debugger :variables :setq :shadowed :outer-unread))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x y)
+      (lambda (x y)
         (declare (optimize (debug :debug)))
         (let ((x (+ x x)))
           (signal 'variables-stop)
@@ -3292,7 +3305,7 @@
 
 (with-test (:name (:debugger :variables :setq :shadowed :inner-set))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x c)
+      (lambda (x c)
         (declare (optimize (debug :debug)))
         (let ((x (+ x 7)))
           (when c
@@ -3304,7 +3317,7 @@
 
 (with-test (:name (:debugger :variables :setq :rotatef :read-one))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug)))
         (rotatef b a)
         (opaque-identity a)
@@ -3315,7 +3328,7 @@
 
 (with-test (:name (:debugger :variables :setq :constant :speed))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug) (speed 3)))
         (setq x 11)
         (signal 'variables-stop)
@@ -3325,7 +3338,7 @@
 
 (with-test (:name (:debugger :variables :setq :rotatef :speed))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x c)
+      (lambda (x c)
         (declare (optimize (debug :debug) (speed 3)))
         (let ((y 7))
           (when c
@@ -3337,7 +3350,7 @@
 
 (with-test (:name (:debugger :variables :setq :before-dead))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x y)
+      (lambda (x y)
         (declare (optimize (debug :debug)))
         (signal 'variables-stop)
         (setq x (+ y y))
@@ -3348,7 +3361,7 @@
 
 (with-test (:name (:debugger :variables :setq :dead-in-branch))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x c)
+      (lambda (x c)
         (declare (optimize (debug :debug)))
         (when c
           (setq x (* x 2)))
@@ -3361,7 +3374,7 @@
 
 (with-test (:name (:debugger :variables :setq :eql-copy))
   (with-variables-test (:strict (2 3) :lax (1))
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let (y)
           (setq y x)
@@ -3372,7 +3385,7 @@
 
 (with-test (:name (:debugger :variables :setq :copy-of-split))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x c)
+      (lambda (x c)
         (declare (optimize (debug :debug)))
         (let ((y x))
           (signal 'variables-stop)
@@ -3396,7 +3409,7 @@
 
 (with-test (:name (:debugger :variables :setq :used-then-dead))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (l)
+      (lambda (l)
         (declare (optimize (debug :debug)))
         (let ((x 0))
           (opaque-identity l)
@@ -3413,7 +3426,7 @@
 
 (with-test (:name (:debugger :variables :setq :dead-merge))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (c)
+      (lambda (c)
         (declare (optimize (debug :debug)))
         (let ((x 0))
           (opaque-identity x)
@@ -3425,7 +3438,7 @@
 
 (with-test (:name (:debugger :variables :setq :until-overwritten))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x c)
+      (lambda (x c)
         (declare (optimize (debug :debug)))
         (if c
             (signal 'variables-stop)
@@ -3437,7 +3450,7 @@
 
 (with-test (:name (:debugger :variables :setq :dead :alias))
   (with-variables-test (:strict () :lax (1 2 3))
-      (sb-int:named-lambda variables-test (a c)
+      (lambda (a c)
         (declare (optimize (debug :debug)))
         (let ((x (opaque-identity a)))
           (let ((y x))
@@ -3451,7 +3464,7 @@
 
 (with-test (:name (:debugger :variables :setq :shadowed :outer-set-before))
   (with-variables-test (:strict (2 3) :lax (1))
-      (sb-int:named-lambda variables-test (x y)
+      (lambda (x y)
         (declare (optimize (debug :debug)))
         (let ((x y))
           (opaque-identity x))
@@ -3464,7 +3477,7 @@
 
 (with-test (:name (:debugger :variables :setq :only-set))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test ()
+      (lambda ()
         (declare (optimize (debug :debug)))
         (let ((x 23))
           (setq x (* x 2))
@@ -3475,7 +3488,7 @@
 
 (with-test (:name (:debugger :variables :setq :only-set :parameter))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (setq x 46)
         (signal 'variables-stop)
@@ -3485,7 +3498,7 @@
 
 (with-test (:name (:debugger :variables :setq :copy-of-split :unused-fun))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug)))
         (let ((d b))
           (signal 'variables-stop)
@@ -3499,7 +3512,7 @@
 
 (with-test (:name (:debugger :variables :setq :rotatef :cancelling))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug)))
         (signal 'variables-stop)
         (rotatef b a)
@@ -3510,7 +3523,7 @@
 
 (with-test (:name (:debugger :variables :setq :rotatef :cancelling :flet :speed))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a b c)
+      (lambda (a b c)
         (declare (optimize (debug :debug) (speed 3)))
         (when c
           (signal 'variables-stop))
@@ -3524,7 +3537,7 @@
 
 (with-test (:name (:debugger :variables :setq :copy-back :speed))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug) (speed 3)))
         (let ((y x))
           (signal 'variables-stop)
@@ -3535,7 +3548,7 @@
 
 (with-test (:name (:debugger :variables :setq :copy-set :speed))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug) (speed 3)))
         (let ((c (+ b 9)))
           (setq c b)
@@ -3547,7 +3560,7 @@
 
 (with-test (:name (:debugger :variables :setq :rotatef :branch :speed))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a b c)
+      (lambda (a b c)
         (declare (optimize (debug :debug) (speed 3)))
         (if c
             (setq b (+ a a))
@@ -3563,7 +3576,7 @@
 
 (with-test (:name (:debugger :variables :setq :out-of-scope-copy))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a p)
+      (lambda (a p)
         (declare (optimize (debug :debug)))
         (let ((b (* a 2)))
           (let ((c (+ a b)))
@@ -3577,7 +3590,7 @@
 
 (with-test (:name (:debugger :variables :setq :copy-of-inner))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug)))
         (let ((a (* a 2)))
           (opaque-identity a)
@@ -3591,7 +3604,7 @@
 
 (with-test (:name (:debugger :variables :setq :copy-of-inner :flet))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug)))
         (let ((b (opaque-identity b)))
           (setq a b)
@@ -3606,7 +3619,7 @@
 
 (with-test (:name (:debugger :variables :setq :copy-of-inner :loop))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (dotimes (i 1)
           (let ((b (* a 2)))
@@ -3620,7 +3633,7 @@
 
 (with-test (:name (:debugger :variables :setq :copy-swapped-in-loop :speed))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (b p)
+      (lambda (b p)
         (declare (optimize (debug :debug) (speed 3)))
         (let ((d b))
           (when (funcall p)
@@ -3635,7 +3648,7 @@
 
 (with-test (:name (:debugger :variables :setq :read-through-copy :branch))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (a b c)
+      (lambda (a b c)
         (declare (optimize (debug :debug)))
         (let ((d (* b 2)))
           (let ((a b))
@@ -3652,7 +3665,7 @@
 
 (with-test (:name (:debugger :variables :setq :copy-of-version))
   (with-variables-test (:strict (1) :lax (2 3))
-      (sb-int:named-lambda variables-test (b)
+      (lambda (b)
         (declare (optimize (debug :debug)))
         (let ((a b))
           (let ((d (opaque-identity b)))
@@ -3665,7 +3678,7 @@
 
 (with-test (:name (:debugger :variables :setq :copy-of-version :speed))
   (with-variables-test (:strict (1) :lax (2 3))
-      (sb-int:named-lambda variables-test (b)
+      (lambda (b)
         (declare (optimize (debug :debug) (speed 3)))
         (let ((a b))
           (let ((d (opaque-identity b)))
@@ -3678,7 +3691,7 @@
 
 (with-test (:name (:debugger :variables :setq :rotatef :cancelling :nested :speed))
   (with-variables-test (:strict (2 3) :lax (1))
-      (sb-int:named-lambda variables-test (a b c d)
+      (lambda (a b c d)
         (declare (optimize (debug :debug) (speed 3)))
         (block nil
           (when c (return))
@@ -3697,7 +3710,7 @@
 
 (with-test (:name (:debugger :variables :setq :out-of-scope-value))
   (with-variables-test (:strict () :lax (1 2 3))
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug)))
         (let ((b (+ a 5)))
           (opaque-identity b)
@@ -3710,7 +3723,7 @@
 
 (with-test (:name (:debugger :variables :setq :out-of-scope-value :speed))
   (with-variables-test (:strict () :lax (1 2 3))
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug) (speed 3)))
         (let ((b (+ a 5)))
           (opaque-identity b)
@@ -3723,7 +3736,7 @@
 
 (with-test (:name (:debugger :variables :setq :rotatef :copy-of-copy))
   (with-variables-test (:strict (1) :lax (2 3))
-      (sb-int:named-lambda variables-test (a)
+      (lambda (a)
         (declare (optimize (debug :debug)))
         (let ((d a))
           (dotimes (i 1)
@@ -3735,7 +3748,7 @@
 
 (with-test (:name (:debugger :variables :setq :late-noreturn))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (a b c)
+      (lambda (a b c)
         (declare (optimize (debug :debug)))
         (let ((d (opaque-identity a)))
           (setq d (opaque-identity b))
@@ -3752,7 +3765,7 @@
 
 (with-test (:name (:debugger :variables :setq :parameter))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (setq n (* n 2))
         (signal 'variables-stop)
@@ -3764,7 +3777,7 @@
 
 (with-test (:name (:debugger :variables :setq :rotatef))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (a b)
+      (lambda (a b)
         (declare (optimize (debug :debug)))
         (signal 'variables-stop)
         (rotatef a b)
@@ -3775,7 +3788,7 @@
 
 (with-test (:name (:debugger :variables :setq :branches))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (c)
+      (lambda (c)
         (declare (optimize (debug :debug)))
         (let ((x :initial))
           (if c
@@ -3792,7 +3805,7 @@
 
 (with-test (:name (:debugger :variables :setq :one-branch))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x n))
           (when (> n 1)
@@ -3804,7 +3817,7 @@
 
 (with-test (:name (:debugger :variables :setq :shadowed))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x n))
           (setq x (* x 2))
@@ -3819,7 +3832,7 @@
 
 (with-test (:name (:debugger :variables :setq :loop))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x 0))
           (dotimes (i n)
@@ -3833,7 +3846,7 @@
 
 (with-test (:name (:debugger :variables :setq :loop-parameters))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n acc)
+      (lambda (n acc)
         (declare (optimize (debug :debug)))
         (loop (when (zerop n)
                 (return acc))
@@ -3846,7 +3859,7 @@
 
 (with-test (:name (:debugger :variables :setq :tagbody))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x 0) (y 100))
           (tagbody
@@ -3863,7 +3876,7 @@
 
 (with-test (:name (:debugger :variables :setq :nested-loops))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((sum 0))
           (dotimes (i n)
@@ -3881,7 +3894,7 @@
 
 (with-test (:name (:debugger :variables :setq :after-loop))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x n) (y 0))
           (loop while (> x 0)
@@ -3896,7 +3909,7 @@
 
 (with-test (:name (:debugger :variables :setq :block))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x 0))
           (block b
@@ -3911,7 +3924,7 @@
 
 (with-test (:name (:debugger :variables :setq :catch))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x 0))
           (catch 'tag
@@ -3928,7 +3941,7 @@
 (with-test (:name (:debugger :variables :setq :unwind-protect))
   ;; X is 1 only until it is set again.
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test ()
+      (lambda ()
         (declare (optimize (debug :debug)))
         (let ((x 0))
           (unwind-protect
@@ -3942,7 +3955,7 @@
 
 (with-test (:name (:debugger :variables :setq :handler-case))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test ()
+      (lambda ()
         (declare (optimize (debug :debug)))
         (let ((x 1))
           (handler-case (progn (setq x 2)
@@ -3958,7 +3971,7 @@
 
 (with-test (:name (:debugger :variables :error :type))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let ((y (1+ x)))
           (list (car y) x)))
@@ -3970,7 +3983,7 @@
                                 :darwin) ;; doesn't always fail
                            :x86-64))
   (with-variables-test (:strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (v i)
+      (lambda (v i)
         (declare (optimize (debug :debug)))
         (let ((j (1+ i)))
           (list (aref v j) i)))
@@ -3981,7 +3994,7 @@
 
 (with-test (:name (:debugger :variables :recursion))
   (with-variables-test (:name 'rec)
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (labels ((rec (k)
                    (if (zerop k)
@@ -3994,7 +4007,7 @@
 
 (with-test (:name (:debugger :variables :caller))
   (with-variables-test (:name 'inner)
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (flet ((inner (a)
                  (let ((b (* a a)))
@@ -4003,12 +4016,12 @@
           (declare (notinline inner))
           (let ((r (inner (1+ n))))
             (list r n))))
-    (assert (equal (run-stops '(2) '(((a 3) (b 9) (:frame variables-test) (n 2) (r))))
+    (assert (equal (run-stops '(2) '(((a 3) (b 9) (:frame "variables-test") (n 2) (r))))
                    '(((9 3) 2))))))
 
 (with-test (:name (:debugger :variables :closure))
   (with-variables-test (:name 'f :strict (3) :lax (1 2))
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x (* n 3)))
           (flet ((f ()
@@ -4016,12 +4029,12 @@
                    x))
             (declare (notinline f))
             (list (f) n))))
-    (assert (equal (run-stops '(2) '(((x 6) (:frame variables-test) (n 2) (x 6))))
+    (assert (equal (run-stops '(2) '(((x 6) (:frame "variables-test") (n 2) (x 6))))
                    '((6 2))))))
 
 (with-test (:name (:debugger :variables :closure :inside))
   (with-variables-test (:strict (1 2 3) :lax () :name 'f)
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x (* n 3)))
           (flet ((f ()
@@ -4034,7 +4047,7 @@
 
 (with-test (:name (:debugger :variables :closure :setq))
   (with-variables-test ()
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x 0) (fs '()))
           (dotimes (i n)
@@ -4050,7 +4063,7 @@
 
 (with-test (:name (:debugger :variables :set :loop))
   (with-variables-test (:lax ())
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x 0))
           (dotimes (i n)
@@ -4064,7 +4077,7 @@
 
 (with-test (:name (:debugger :variables :set :parameter))
   (with-variables-test (:lax ())
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (signal 'variables-stop)
         (* n 2))
@@ -4073,7 +4086,7 @@
 
 (with-test (:name (:debugger :variables :set :branches))
   (with-variables-test (:lax ())
-      (sb-int:named-lambda variables-test (c)
+      (lambda (c)
         (declare (optimize (debug :debug)))
         (let ((x 0))
           (if c
@@ -4087,7 +4100,7 @@
 (with-test (:name (:debugger :variables :set :unboxed)
             :fails-on :x86)
   (with-variables-test (:lax ())
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)) (fixnum n))
         (let ((acc 0d0))
           (declare (double-float acc))
@@ -4101,7 +4114,7 @@
 
 (with-test (:name (:debugger :variables :set :closed-over))
   (with-variables-test (:lax ())
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let* ((x n)
                (f (lambda () x)))
@@ -4114,7 +4127,7 @@
 (with-test (:name (:debugger :variables :set :copy)
             :fails-on :x86-64)
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (x)
+      (lambda (x)
         (declare (optimize (debug :debug)))
         (let-via-temporary (y (opaque-identity x))
           (signal 'variables-stop)
@@ -4124,7 +4137,7 @@
 
 (with-test (:name (:debugger :variables :set :key))
   (with-variables-test (:strict (1 2 3) :lax ())
-      (sb-int:named-lambda variables-test (&key key)
+      (lambda (&key key)
         (declare (optimize (debug :debug)))
         (signal 'variables-stop)
         (list key))
@@ -4133,7 +4146,7 @@
 
 (with-test (:name (:debugger :variables :set :caller))
   (with-variables-test (:lax () :name 'inner)
-      (sb-int:named-lambda variables-test (n)
+      (lambda (n)
         (declare (optimize (debug :debug)))
         (let ((x n))
           (flet ((inner ()
@@ -4142,7 +4155,7 @@
             (declare (notinline inner))
             (inner)
             (list x))))
-    (assert (equal (run-stops '(2) '(((:frame variables-test) (x 2) (:set x 42))))
+    (assert (equal (run-stops '(2) '(((:frame "variables-test") (x 2) (:set x 42))))
                    '((42))))))
 
 ;;; Stepping puts breakpoints in the functions the stepped code calls,

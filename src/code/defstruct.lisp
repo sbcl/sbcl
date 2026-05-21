@@ -472,10 +472,10 @@
                      (group3 `(,comparator ,x ,y)))))) ; recursive
           (dd-slots dd)
           comparators)
-    ;; use a string for the name since it's not a global function
-    `(named-lambda ,(format nil "~A-EQUALP" (dd-name dd)) (a b)
+    `(lambda (a b)
        (declare (optimize (sb-c:store-source-form 0) (safety 0))
-                (type ,(dd-name dd) a) (type instance b))
+                (type ,(dd-name dd) a) (type instance b)
+                (sb-c::lambda-debug-name ,(format nil "~A-EQUALP" (dd-name dd))))
        ;; The righthand arg must be tested for its type
        (and (eq (%instance-layout b) (%instance-layout a))
             (let ((b (truly-the ,(dd-name dd) b)))
