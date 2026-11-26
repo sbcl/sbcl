@@ -7,9 +7,7 @@
       (if long
           (format nil "~D-~2,'0D-~2,'0D ~2,'0D:~2,'0D:~2,'0D"
                   year month day hour minute second)
-          (format nil "~D-~2,'0D" year month))))
-  (defun package-exists-p/reader (name)
-    (if (find-package name) '(and) '(or))))
+          (format nil "~D-~2,'0D" year month)))))
 
 (defsection @sbcl-manual (:title "SBCL Manual")
   ;; This docstring is not used in the Texinfo version (see
@@ -46,9 +44,23 @@
   (@package-locks section)
   (@threading section)
   (@timers section)
-  #+#.(sb-manual::package-exists-p/reader '#:sb-bsd-sockets)
-  (@networking section)
+  :splice (splice-contrib "SB-BSD-SOCKETS" "Networking" '@networking)
   (@profiling section)
   (@contributed-modules section)
   (@deprecation section)
   (@further-resources section))
+
+(defun splice-contrib (module-name &optional title section-name)
+  (let ((title (or title (string-downcase module-name)))
+        (section-name (or section-name (intern (format nil "@~A" module-name)
+                                               "SB-MANUAL"))))
+    (unless (find-package module-name)
+      (eval
+       `(,(dummy 'defsection)
+         ,section-name (:title ,title)
+         ,(if (contrib-available-p module-name)
+              (format nil "Use `(REQUIRE '~A)` to load this contrib ~
+                          and see its documentation." module-name)
+              (format nil "This contrib has not been built. Most likely, ~
+                          it is not supported on this platform.")))))
+    `((,section-name ,(dummy 'section)))))

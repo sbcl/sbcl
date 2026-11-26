@@ -106,27 +106,29 @@
      "(defmethod pax:exportable-reference-p
           ((package (eql (find-package 'sb-manual)))
            symbol locative-type locative-args)
-        (eq locative-type 'section))")
-    ;; Reevaluate DEFSECTION and DEFINE-CONCEPT forms with PAX.
-    (do-symbols (symbol :sb-manual)
-      (when (lazy-doc-name-p symbol)
-        (let ((value (symbol-value symbol))
-              (source-location
-                (sb-int:info :source-location :variable symbol)))
-          (eval (subst-dummies (second value)))
-          (setf (sb-int:info :source-location :variable symbol)
-                source-location))))
-    (convert-docstring-package-overrides-to-pax)
-    (eval-string
-     "(pax:register-doc-in-pax-world
-       'sb-manual:@sbcl-manual @sbcl-manual
-       `((:objects
-          (, @sbcl-manual)
-          :source-uri-fn ,(pax:make-git-source-uri-fn
-                           nil \"https://github.com/sbcl/sbcl\"
-                           :git-root (asdf:system-relative-pathname
-                                      :sb-manual \"../../../\")))))")
-    (setq *using-pax* t)))
+        (eq locative-type 'section))"))
+  ;; Reevaluate DEFSECTION and DEFINE-CONCEPT forms with PAX. Do this
+  ;; even if *USING-PAX* to convert the manuals of contribs loaded
+  ;; since the last call to USE-PAX.
+  (do-symbols (symbol :sb-manual)
+    (when (lazy-doc-name-p symbol)
+      (let ((value (symbol-value symbol))
+            (source-location
+              (sb-int:info :source-location :variable symbol)))
+        (eval (subst-dummies (second value)))
+        (setf (sb-int:info :source-location :variable symbol)
+              source-location))))
+  (convert-docstring-package-overrides-to-pax)
+  (eval-string
+   "(pax:register-doc-in-pax-world
+     'sb-manual:@sbcl-manual @sbcl-manual
+     `((:objects
+        (, @sbcl-manual)
+        :source-uri-fn ,(pax:make-git-source-uri-fn
+                         nil \"https://github.com/sbcl/sbcl\"
+                         :git-root (asdf:system-relative-pathname
+                                    :sb-manual \"../../../\")))))")
+  (setq *using-pax* t))
 
 ;;; Convert *DEFINITION-TO-DOCSTRING-PACKAGE* to
 ;;; DREF:DEFINITION-PROPERTIES and *PACKAGE-TO-DOCSTRING-PACKAGE* to
@@ -221,9 +223,15 @@
 (defun-dummy (section-package :pax) (section)
   (find-package (getf (third (second section)) :package)))
 
-;;; This is a list of (NAME LOCATIVE) elements with our dummy DEFSECTION.
+;;; This is a list of strings and (NAME LOCATIVE) elements with our
+;;; dummy DEFSECTION.
 (defun-dummy (section-entries :pax) (section)
-  (nthcdr 3 (second section)))
+  (let ((entries (nthcdr 3 (second section))))
+    (loop while entries
+          append (let ((entry (pop entries)))
+                   (if (eq entry :splice)
+                       (eval (pop entries))
+                       (list entry))))))
 
 (defun-dummy (xref :dref) (name locative)
   (list name locative))

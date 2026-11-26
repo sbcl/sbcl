@@ -26,7 +26,7 @@
   (@stream-external-formats section)
   (@bivalent-streams section)
   (@gray-streams section)
-  (@sb-simple-streams section))
+  :splice (splice-contrib "SB-SIMPLE-STREAMS"))
 
 (defsection @stream-external-formats (:title "Stream External Formats")
   "The function STREAM-EXTERNAL-FORMAT returns the canonical name of

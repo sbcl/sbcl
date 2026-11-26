@@ -375,6 +375,7 @@
     (@further-resources "further-resources.texinfo")))
 
 (defun generate-texinfo ()
+  (load-all-contribs)
   (let ((*default-pathname-defaults*
           (truename (merge-pathnames
                      "../../doc/manual/"

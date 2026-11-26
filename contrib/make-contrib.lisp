@@ -133,7 +133,15 @@
                    (flattened-sources `(t ,+genfile+)))
                  (alien-constants (cons specfile package))))))))
       (let ((fasl (sb-c:compile-form-to-file
-                   `(provide ,(string-upcase *system*))
+                   `(progn
+                      (provide ,(string-upcase *system*))
+                      (eval-when (:load-toplevel :execute)
+                        (let ((name (format nil "~A-MANUAL"
+                                            ,(string-upcase *system*))))
+                          (when (and (find-package "SB-MANUAL")
+                                     (not (member name sb-impl::*requiring*
+                                                  :test #'string=)))
+                            (ignore-errors (require name))))))
                    (merge-pathnames "module-provide" objdir))))
         (flattened-sources `(t ,fasl)))
       (when (alien-constants)
@@ -174,12 +182,13 @@
                              :direction :output :if-exists :supersede
                              :if-does-not-exist :create)
           (format asd "(defsystem :~A :class require-system)~%" *system*))
-        (sb-sys:os-exit
-         (process-status
-          ;; for #+win32 it's probably /usr/bin/cat.exe,
-          ;; for #+unix it's supposed to be /bin/cat, but lp#1995224 says otherwise
-          (run-program "cat" outputs :search t
-                       :output joined :if-output-exists :supersede)))))))
+        (let ((process
+                ;; for #+win32 it's probably /usr/bin/cat.exe,
+                ;; for #+unix it's supposed to be /bin/cat, but lp#1995224 says otherwise
+                (run-program "cat" outputs :search t
+                             :output joined :if-output-exists :supersede)))
+          (unless (zerop (process-exit-code process))
+            (sb-sys:os-exit (process-exit-code process))))))))
 
 (compile 'perform)
 (let ((form (with-open-file (f (format nil "~A.asd" *system*))

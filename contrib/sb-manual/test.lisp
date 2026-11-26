@@ -1,7 +1,8 @@
 ;;;; Test that everything is documented in public packages
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (require 'sb-manual))
+  (require 'sb-manual)
+  (require 'sb-sprof))
 
 (in-package :sb-manual)
 

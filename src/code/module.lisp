@@ -52,12 +52,12 @@
   code is responsible for calling PROVIDE to indicate a successful
   load of the module."
   (let ((name (string module-name)))
-    (when (member name *requiring* :test #'string=)
-      (require-error "~@<Could not ~S ~A: circularity detected. Please check ~
+    (unless (member name *modules* :test #'string=)
+      (when (member name *requiring* :test #'string=)
+        (require-error "~@<Could not ~S ~A: circularity detected. Please check ~
                      your configuration.~:@>" 'require module-name))
-    (let ((saved-modules (copy-list *modules*))
-          (*requiring* (cons name *requiring*)))
-      (unless (member name *modules* :test #'string=)
+      (let ((saved-modules (copy-list *modules*))
+            (*requiring* (cons name *requiring*)))
         (cond (pathnames
                ;; ambiguity in standard: should we try all pathnames in the
                ;; list, or should we stop as soon as one of them calls PROVIDE?
@@ -67,8 +67,8 @@
                (unless (some (lambda (p) (funcall p module-name))
                              *module-provider-functions*)
                  (require-error "Don't know how to ~S ~A."
-                                'require module-name)))))
-      (set-difference *modules* saved-modules))))
+                                'require module-name))))
+        (set-difference *modules* saved-modules)))))
 
 
 ;;;; miscellany
