@@ -138,7 +138,7 @@
                                       (declare (ignore f stuff))))))
 
 (defparameter *breakpoint-tracing-expectations*
-  '(:fails-on (or :arm :riscv :ppc64 :ppc :sparc :mips)
+  '(:fails-on (or :riscv :ppc64 :ppc :sparc :mips)
     :broken-on (or :loongarch64 :freebsd)))
 
 ;;; bug 379
@@ -988,7 +988,7 @@
    "0]"))
 
 (with-test (:name (:debugger :breakpoint-and-step)
-            :fails-on (:or :freebsd :arm :riscv))
+            :fails-on (:or :freebsd :riscv))
   (test-debugger
    "ll #'!
     br #.(progn (setq *ok-p* t) 2)"
