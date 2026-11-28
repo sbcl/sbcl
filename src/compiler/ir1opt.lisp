@@ -376,7 +376,7 @@
 ;;; What we do is intersect RTYPE with NODE's DERIVED-TYPE. If the
 ;;; intersection is different from the old type, then we do a
 ;;; REOPTIMIZE-LVAR on the NODE-LVAR.
-(defun derive-node-type (node rtype &key from-scratch)
+(defun derive-node-type (node rtype &key from-scratch (replace-constant-refs t))
   (declare (type valued-node node) (type ctype rtype))
   (let* ((initial-type (node-derived-type node))
          (node-type (if from-scratch
@@ -407,7 +407,8 @@
           ;; If the new type consists of only one object, replace the
           ;; node with a constant reference.
           (when (and (ref-p node)
-                     (lambda-var-p (ref-leaf node)))
+                     (lambda-var-p (ref-leaf node))
+                     replace-constant-refs)
             (let ((type (single-value-type int)))
               (when (and (member-type-p type)
                          (eql (member-type-size type) 1)
@@ -2464,7 +2465,7 @@ not inlined.")
                (when *show-transforms-p*
                  (show-transform '%constant-fold-call-multiple-uses fun-name values call))
                (cond (mv-bind
-                      (loop for use in mv-bind
+                      (loop for (use . more) on mv-bind
                             for values-arg = (nth nth-value (combination-args use))
                             for ref = (lvar-uses values-arg)
                             for ((value) . source) in values
@@ -2472,7 +2473,11 @@ not inlined.")
                             (push source (node-source-path ref))
                             (change-ref-leaf ref (find-constant value)
                                              :recklessly t)
-                            (erase-lvar-type values-arg)))
+                            (erase-lvar-type values-arg nil nil
+                                             ;; Avoid turning refs from mv-bind into constants,
+                                             ;; not all types have yet been erased and a constant
+                                             ;; will become unreachable to erase-lvar-type.
+                                            (not more))))
                      (t
                       (loop for ref in (lvar-uses multi-use-lvar)
                             for ((value) . source) in values

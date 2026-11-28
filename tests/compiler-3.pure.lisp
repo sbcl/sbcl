@@ -1431,3 +1431,18 @@
                     (return (the integer b))))))
         (- (f (* (the integer a) 3)))))
    ((1) -3)))
+
+(with-test (:name :%constant-fold-call-multiple-uses-constant-refs)
+  (checked-compile-and-assert
+      ()
+      `(lambda (n)
+         (multiple-value-bind (a b)
+             (if n
+                 (values nil nil)
+                 (values 1 1))
+           (declare (ignore a))
+           (if (eql b nil)
+               1
+               -1)))
+    ((t) 1)
+    ((nil) -1)))

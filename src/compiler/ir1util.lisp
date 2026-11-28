@@ -630,7 +630,7 @@
   (erase-lvar-type (node-lvar node) nth-value erase-calls))
 
 ;;; The uses need to have the correct type before calling this.
-(defun erase-lvar-type (lvar &optional nth-value erase-calls)
+(defun erase-lvar-type (lvar &optional nth-value erase-calls (replace-constant-refs t))
   (let (seen)
     (labels ((handle-combination (combination)
                (when (and erase-calls
@@ -683,7 +683,8 @@
                                          (setf (lambda-var-optimistic-type var) *empty-type*)
                                          (note-optimistic-pending fun))
                                        (loop for ref in (leaf-refs var)
-                                             do (derive-node-type ref type :from-scratch t)
+                                             do (derive-node-type ref type :from-scratch t
+                                                                           :replace-constant-refs replace-constant-refs)
                                                 (erase (node-lvar ref) 0)))))
                               (if (functional-kind-eq fun mv-let)
                                   (multiple-value-bind (vars length) (mv-let-arg-vars lvar fun dest)
