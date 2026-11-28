@@ -1004,7 +1004,7 @@
 (defun eval-load-time-value (body env)
   (program-destructuring-bind (form &optional read-only-p) body
     (declare (ignore read-only-p))
-    (%eval form env)))
+    (values (%eval form env))))
 
 (defun eval-locally (body env)
   (multiple-value-bind (body documentation declarations)
