@@ -291,7 +291,7 @@
   (:generator 2
     (sc-case y
       (complex-double-reg
-       (move y x))
+       (move y x :16b))
       (complex-double-stack
        (storew x nfp (tn-offset y))))))
 (define-move-vop move-complex-double-float-arg :move-arg
