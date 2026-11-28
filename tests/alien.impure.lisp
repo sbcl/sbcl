@@ -278,29 +278,23 @@
 
 ;;; Bug #316325: "return values of alien calls assumed truncated to
 ;;; correct width on x86"
-#+x86-64
-(define-alien-callable truncation-test (unsigned 64)
-    ((foo (unsigned 64)))
-  foo)
-#+x86
-(define-alien-callable truncation-test (unsigned 32)
-    ((foo (unsigned 32)))
+(define-alien-callable truncation-test unsigned
+    ((foo unsigned))
   foo)
 
-(with-test (:name :bug-316325 :skipped-on (not (or :x86-64 :x86))
-                  :fails-on :interpreter)
+(with-test (:name :bug-316325
+                  :fails-on (or (not (or :arm64 :x86 :x86-64))
+                                :interpreter))
   ;; This test works by defining a callback function that provides an
   ;; identity transform over a full-width machine word, then calling
   ;; it as if it returned a narrower type and checking to see if any
   ;; noise in the high bits of the result are properly ignored.
   (macrolet ((verify (type input output)
-               `(with-alien ((fun (* (function ,type
-                                               #+x86-64 (unsigned 64)
-                                               #+x86 (unsigned 32)))
+               `(with-alien ((fun (* (function ,type unsigned))
                                   :local (alien-sap (alien-callable-function 'truncation-test))))
                   (let ((result (alien-funcall fun ,input)))
                     (assert (= result ,output))))))
-    #+x86-64
+    #+64-bit
     (progn
       (verify (unsigned 64) #x8000000000000000 #x8000000000000000)
       (verify (signed 64)   #x8000000000000000 #x-8000000000000000)
@@ -308,7 +302,7 @@
       (verify (unsigned 32) #x0000000180000042 #x80000042)
       (verify (signed 32)   #x0000000180000042 #x-7fffffbe)
       (verify (signed 32)   #xffffffff7fffffff #x7fffffff))
-    #+x86
+    #-64-bit
     (progn
       (verify (unsigned 32) #x80000042 #x80000042)
       (verify (signed 32)   #x80000042 #x-7fffffbe)

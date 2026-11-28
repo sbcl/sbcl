@@ -521,10 +521,10 @@
   ;; of return values and override the naturalize method to perform
   ;; the sign extension (in compiler/{arch}/c-call.lisp).
   (ecase context
-    ((:normal #-(or x86 x86-64 loongarch64 riscv) :result)
+    ((:normal #-(or arm64 x86 x86-64 loongarch64 riscv) :result)
      (list (if (alien-integer-type-signed type) 'signed-byte 'unsigned-byte)
            (alien-integer-type-bits type)))
-    #+(or x86 x86-64)
+    #+(or arm64 x86 x86-64)
     (:result
      (list (if (alien-integer-type-signed type) 'signed-byte 'unsigned-byte)
            (max (alien-integer-type-bits type)
@@ -538,7 +538,7 @@
 
 ;;; As per the comment in the :ALIEN-REP method above, this is defined
 ;;; elsewhere
-#-(or x86 x86-64 riscv loongarch64)
+#-(or arm64 x86 x86-64 riscv loongarch64)
 (define-alien-type-method (integer :naturalize-gen) (type alien)
   (declare (ignore type))
   alien)
