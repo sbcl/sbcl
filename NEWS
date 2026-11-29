@@ -1,6 +1,6 @@
 ;;;; -*- coding: utf-8; fill-column: 78 -*-
 
-changes relative to sbcl-2.6.10:
+changes in sbcl-2.6.11 relative to sbcl-2.6.10:
   * enhancement: make.sh fails early if <feature> in --with-<feature> and
     --without-<feature> is not known. Use the unchecked --with%-<feature>
     and --without%-<feature> options if this is undesirable.
