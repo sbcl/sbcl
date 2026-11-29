@@ -211,7 +211,7 @@ fi
 if [ ! -d $SBCL_RELEASE_DIR/sbcl-$VERSION-x86-linux ]; then
   cd $SBCL_DIR
   sh clean.sh
-  SBCL_ARCH=x86 nice -20 ./make.sh "$SBCL_RELEASE_DIR/bin/sbcl --core $SBCL_RELEASE_DIR/bin/s#bcl.core --no-userinit" >> $LOGFILE 2>&1
+  SBCL_ARCH=x86 nice -20 ./make.sh "$SBCL_RELEASE_DIR/bin/sbcl --core $SBCL_RELEASE_DIR/bin/sbcl.core --no-userinit" >> $LOGFILE 2>&1
   cd tests
   nice -20 sh ./run-tests.sh >>$LOGFILE 2>&1
 
