@@ -57,6 +57,10 @@ changes relative to sbcl-2.6.10:
   * bug fix: the system delegates handling of SIGILL or SIGTRAP triggered by
     non-SBCL code to whatever native handler is available rather than its own.
   * bug fix: SB-POSIX:STRTOD works on displaced BASE-STRINGs.
+  * bug fix: miscompilation of alien function return value conversion for
+    narrow unsigned integers.  (thanks to Todor Genov)
+  * bug fix: LOAD-TIME-VALUE no longer returns all the values of its form in
+    interpreted code.
   * bug fixes: address a number of issues identified by ember arlynx from an
     LLM-assisted ACL2 consistency audit;
     ** potential miscompilation involving (VALUES-LIST (REST ...));
