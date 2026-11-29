@@ -218,7 +218,7 @@ if [ ! -d $SBCL_RELEASE_DIR/sbcl-$VERSION-x86-linux ]; then
   cd $SBCL_RELEASE_DIR
   ln -s $SBCL_DIR $SBCL_RELEASE_DIR/sbcl-$VERSION-x86-linux
   sh $SBCL_DIR/binary-distribution.sh sbcl-$VERSION-x86-linux
-#fi
+fi
 
 ## Checksum
 
