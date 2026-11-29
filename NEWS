@@ -58,7 +58,7 @@ changes relative to sbcl-2.6.10:
     non-SBCL code to whatever native handler is available rather than its own.
   * bug fix: SB-POSIX:STRTOD works on displaced BASE-STRINGs.
   * bug fix: miscompilation of alien function return value conversion for
-    narrow unsigned integers.  (lp#2178331, thanks to Todor Genov)
+    narrow unsigned integers on arm64.  (lp#2178331, thanks to Todor Genov)
   * bug fix: LOAD-TIME-VALUE no longer returns all the values of its form in
     interpreted code.
   * bug fixes: address a number of issues identified by ember arlynx from an
@@ -101,7 +101,7 @@ changes relative to sbcl-2.6.10:
        @FUNCTION-TRACING, @STATISTICAL-PROFILER, @EXTENSIBLE-SEQUENCES,
        @DEPRECATION-CONDITIONS, @TIMEOUTS-AND-DEADLINES,
        @SYSTEM-AREA-POINTERS.
-  
+
 changes in sbcl-2.6.10 relative to sbcl-2.6.9:
   * minor incompatible change: testing for float equality using `=` is now a
     quiet operation, not signalling when given NaNs as input.
