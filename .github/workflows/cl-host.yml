@@ -15,7 +15,9 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
-        fetch-depth: 0      
+        fetch-depth: 0
+    - name: Reset mtime
+      uses: alerque/git-warp-time@latest
     - uses: actions/cache@v4
       id: ecl-cache3
       with:
@@ -43,6 +45,13 @@ jobs:
         SBCL_MAKE_TARGET_2_OPTIONS: --disable-ldb --disable-debugger
         SBCL_MAKE_JOBS: -j4
       run: ./make.sh --xc-host='ecl'
+    - name: archive ecl-xc fasls
+      run: tar --transform 's,^,ecl-host/,' -cf ecl-host-fasls.tgz obj/from-xc/
+    - name: upload ecl-xc archive
+      uses: actions/upload-artifact@v4
+      with:
+        name: xc-host-fasls-ecl
+        path: ecl-host-fasls.tgz
 
   clisp:
 
@@ -187,12 +196,11 @@ jobs:
 
     runs-on: ubuntu-slim
     timeout-minutes: 5
-    needs: [ccl, sbcl, cmucl, clisp]
+    needs: [ccl, sbcl, cmucl, clisp, ecl]
 
     strategy:
       matrix:
-        host: [ccl, clisp, cmucl, self]
-        or: [false]
+        host: [ccl, clisp, cmucl, self, ecl]
 
       fail-fast: false
 
@@ -208,4 +216,4 @@ jobs:
         tar xf ${{ matrix.host }}-host-fasls.tgz
     - name: compare xc-host fasls
       run: |
-        diff -ur sbcl-host/ ${{ matrix.host }}-host/ || ${{ matrix.or }}
+        diff -ur sbcl-host/ ${{ matrix.host }}-host/

@@ -11,6 +11,20 @@
 
 (in-package "SB-KERNEL")
 
+;;; Differences in sharing produce different soure locations
+#+sb-xc-host
+(defun sublis-sharing (alist tree &key (test #'eql))
+  (labels ((walk (x)
+             (let ((hit (assoc x alist :test test)))
+               (cond (hit (cdr hit))
+                     ((consp x)
+                      (let ((a (walk (car x))) (d (walk (cdr x))))
+                        (if (and (eq a (car x)) (eq d (cdr x)))
+                            x
+                            (cons a d))))
+                     (t x)))))
+    (walk tree)))
+
 ;;; Grovel an individual case to NUMBER-DISPATCH, augmenting RESULT
 ;;; with the type dispatches and bodies. Result is a tree built of
 ;;; alists representing the dispatching off each arg (in order). The
@@ -26,7 +40,9 @@
            (when (cdr result)
              (error "Duplicate case: ~S." body))
            (setf (cdr result)
-                 (sublis var-types body :test #'equal)))
+                 (#+sb-xc-host sublis-sharing
+                  #-sb-xc-host sublis
+                  var-types body :test #'equal)))
           ((null types)
            (error "More vars than types."))
           (t
