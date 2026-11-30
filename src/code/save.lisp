@@ -22,6 +22,9 @@
   (file c-string)
   (initial-fun (unsigned #.sb-vm:n-word-bits))
   (prepend-runtime int)
+  ;; I don't think this routine exists anymore, but if it gets
+  ;; reinstanted, add this to its signature.
+  ;;(runtime-file c-string)
   (save-runtime-options int)
   (compressed int)
   (compression-level int)
@@ -30,6 +33,7 @@
 (define-alien-routine "gc_and_save" void
   (file c-string)
   (prepend-runtime int)
+  (runtime-file c-string)
   (purify int)
   (save-runtime-options int)
   (compressed int)
@@ -258,6 +262,10 @@ sufficiently motivated to do lengthy fixes."
              (if value 1 0)))
       (let ((name (native-namestring (physicalize-pathname core-file-name)
                                      :as-file t))
+            (rtname (when executable
+                      (assert *runtime-pathname* (*runtime-pathname*)
+                              "The runtime pathname is unknown.")
+                      (native-namestring *runtime-pathname*)))
             (startfun (start-lisp toplevel callable-exports)))
         (deinit)
         #+generational
@@ -285,6 +293,7 @@ sufficiently motivated to do lengthy fixes."
           (gc-and-save name
                        #+elf (if (eq executable :elf-object) 2 (foreign-bool executable))
                        #-elf (foreign-bool executable)
+                       rtname
                        (foreign-bool purify)
                        (case save-runtime-options
                          (:accept-runtime-options 2)

@@ -37,7 +37,10 @@
     "The absolute pathname of the running SBCL core.")
 (define-load-time-global *software-version* nil)
 (define-load-time-global *runtime-pathname* nil
-    "The absolute pathname of the running SBCL runtime.")
+    "An absolute pathname of the running SBCL runtime, or NIL if
+this cannot be determined. Used by the fasl dumper and to save
+standalone executables. Users may assign this variable, but should
+make sure that the value names the currently-running runtime file.")
 (define-load-time-global *sbcl-homedir-pathname* nil)
 
 (defun os-deinit ()

@@ -13,6 +13,7 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 #endif
+#include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -523,7 +524,8 @@ load_runtime(char *runtime_path, size_t *size_out)
 
     core_offset = search_for_embedded_core (runtime_path, 0);
     if ((input = fopen(runtime_path, "rb")) == NULL) {
-        fprintf(stderr, "Unable to open runtime: %s\n", runtime_path);
+        fprintf(stderr, "Unable to open runtime: %s: %s\n", runtime_path,
+                strerror(errno));
         goto lose;
     }
 
@@ -608,11 +610,10 @@ bool save_runtime_to_filehandle(FILE *output, void *runtime, size_t runtime_size
 }
 
 FILE *
-prepare_to_save(char *filename, bool prepend_runtime, void **runtime_bytes,
+prepare_to_save(char *filename, char *runtime, void **runtime_bytes,
                 size_t *runtime_size)
 {
     FILE *file;
-    extern char *sbcl_runtime;
 
     // SB-IMPL::DEINIT already checked for exactly 1 thread,
     // so this really shouldn't happen.
@@ -623,12 +624,8 @@ prepare_to_save(char *filename, bool prepend_runtime, void **runtime_bytes,
         return NULL;
     }
 
-    if (prepend_runtime) {
-        if (!sbcl_runtime) {
-            fprintf(stderr, "Unable to get default runtime path.\n");
-            return NULL;
-        }
-        *runtime_bytes = load_runtime(sbcl_runtime, runtime_size);
+    if (runtime) {
+        *runtime_bytes = load_runtime(runtime, runtime_size);
 
         if (*runtime_bytes == NULL)
             return 0;
@@ -762,7 +759,7 @@ extern bool generate_elfcore_obj(const char *filename, FILE* input_core,
  *  as empty pages, because we can't represent discontiguous ranges.
  */
 void
-gc_and_save(char *filename, int core_format, bool purify,
+gc_and_save(char *filename, int core_format, char *runtime, bool purify,
             int save_runtime_options, bool compressed,
             int compression_level, int application_type)
 {
@@ -800,7 +797,7 @@ gc_and_save(char *filename, int core_format, bool purify,
       snprintf(copy, tempnamelen, "%s.tmp", filename);
       filename = copy;
     }
-    file = prepare_to_save(filename, prepend_runtime, &runtime_bytes,
+    file = prepare_to_save(filename, runtime, &runtime_bytes,
                            &runtime_size);
     if (file == NULL) {
        free(filename);
