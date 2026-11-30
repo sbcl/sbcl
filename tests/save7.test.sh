@@ -7,7 +7,7 @@ tmpcore=$TEST_FILESTEM.core
 echo "::: Running :SAVE-CORE-MEM-SIZES"
 # executable core used as "--core" option should not save the memory sizes
 # that were originally saved, but the sizes in the process doing the save.
-run_sbcl_with_args --noinform --control-stack-size 384KB --dynamic-space-size 260MB \
+run_sbcl_with_args --noinform --control-stack-size 384KB --dynamic-space-size 460MB \
     --disable-debugger --no-userinit --no-sysinit --noprint <<EOF
   (save-lisp-and-die "$tmpcore" :executable t :save-runtime-options t)
 EOF
@@ -16,14 +16,14 @@ echo "::: INFO: prepared test core"
 ./"$tmpcore" --no-userinit --no-sysinit --noprint <<EOF
   (assert (eql (extern-alien "thread_control_stack_size" unsigned-int) (* 384 1024)))
   ; allow slight shrinkage if heap relocation has to adjust for alignment
-  (assert (<= 0 (- (* 260 1048576) (dynamic-space-size)) 65536))
+  (assert (<= 0 (- (* 460 1048576) (dynamic-space-size)) 65536))
 EOF
 if [ $? -ne 0 ]; then
    exit 1
 fi
 echo "::: Success"
 
-run_sbcl_with_args --noinform --control-stack-size 384KB --dynamic-space-size 260MB \
+run_sbcl_with_args --noinform --control-stack-size 384KB --dynamic-space-size 460MB \
     --disable-debugger --no-userinit --no-sysinit --noprint <<EOF
   (save-lisp-and-die "$tmpcore" :executable t :save-runtime-options :accept-runtime-options)
 EOF
@@ -60,7 +60,7 @@ echo "::: Success"
 echo "::: Running :DYNAMIC-SPACE-SIZE-ARG"
 run_sbcl_with_core "$tmpcore" --noinform --control-stack-size 640KB \
     --tls-limit 5000 \
-    --dynamic-space-size 260MB --no-userinit --no-sysinit --noprint <<EOF
+    --dynamic-space-size 460MB --no-userinit --no-sysinit --noprint <<EOF
   (defconstant tls-element-size
     (* (if (find :tls-load-indirect sb-impl:+internal-features+) 2 1)
        sb-vm:n-word-bytes))
@@ -69,7 +69,7 @@ run_sbcl_with_core "$tmpcore" --noinform --control-stack-size 640KB \
                (* 5000 tls-element-size)))
   ; allow slight shrinkage if heap relocation has to adjust for alignment
   (defun dynamic-space-size-good-p ()
-    (<= 0 (- (* 260 1048576) (dynamic-space-size)) 65536))
+    (<= 0 (- (* 460 1048576) (dynamic-space-size)) 65536))
   (assert (dynamic-space-size-good-p))
   (save-lisp-and-die "${tmpcore}2" :executable t :save-runtime-options t)
 EOF
