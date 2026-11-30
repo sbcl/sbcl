@@ -399,6 +399,18 @@ assembly code for a port to a new CPU). However, experience shows
 that sooner or later everyone @code{lose()}s, in which case @code{sb-ldb} can
 at least provide an informative backtrace.
 
+@item @code{:sb-linkable-runtime} (off)
+
+In addition to the runtime executable (see @ref{parts of sbcl}),
+compile the runtime to an object file, static archive or shared
+library depending on the platform. The possible output files are
+@code{lib/sbcl/sbcl.o}, @code{lib/sbcl/libsbcl.a}, @code{lib/libsbcl.so} under
+@code{INSTALL_ROOT} (see @ref{installing sbcl}). The
+@code{lib/sbcl/sbcl.mk} file contains the linker settings.
+
+Supported on ARM, ARM64, x86, x86-64, ppc, ppc64 with the Darwin,
+FreeBSD, Linux, and win32 operating systems.
+
 @item @code{:sb-package-locks} (on, in @code{*features*})
 
 Enable detection of unportable code (when applied to the

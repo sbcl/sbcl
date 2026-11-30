@@ -398,6 +398,19 @@
   "Support zstd-based compressed core files. Enable this feature to
   compile it in. Obviously, doing so adds a dependency on zstd.")
 
+ (:sb-linkable-runtime nil
+  :public t
+  :documentation
+  "In addition to the runtime executable (see SB-MANUAL:@PARTS-OF-SBCL),
+  compile the runtime to an object file, static archive or shared
+  library depending on the platform. The possible output files are
+  `lib/sbcl/sbcl.o`, `lib/sbcl/libsbcl.a`, `lib/libsbcl.so` under
+  `\\\\INSTALL_ROOT` (see SB-MANUAL:@INSTALLING-SBCL). The
+  `lib/sbcl/sbcl.mk` file contains the linker settings.
+
+  Supported on ARM, ARM64, x86, x86-64, ppc, ppc64 with the Darwin,
+  FreeBSD, Linux, and win32 operating systems.")
+
  (:sb-safepoint :auto
   ;; In *FEATURES-POTENTIALLY-AFFECTING-FASL-FORMAT*
   :retain t
