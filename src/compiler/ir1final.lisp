@@ -322,12 +322,16 @@
     (when-vop-existsp (:named sb-vm::load-other-pointer-widetag)
       (reorder-type-tests node))))
 
-(defun change-full-call (combination new-fun-name &key recklessly)
+(defun change-full-call (combination new-fun-name &key recklessly
+                                                       (full-call t))
   (let ((ref (lvar-uses (combination-fun combination))))
     (when (ref-p ref)
       (when (combination-fun-info combination)
-        (setf (combination-fun-info combination)
-              (fun-info-or-lose new-fun-name)))
+        (let ((info (info :function :info new-fun-name)))
+          (setf (combination-fun-info combination) info)
+          (when (or (not (setf (combination-fun-info combination) info))
+                    full-call)
+            (setf (combination-kind combination) :full))))
       (change-ref-leaf
        ref
        (find-free-fun new-fun-name "")
@@ -355,7 +359,7 @@
        (when rewrite
          (let ((new (funcall rewrite combination)))
            (when new
-             (change-full-call combination new))))))
+             (change-full-call combination new :full-call nil))))))
     (:full
      (let* ((combination-name (lvar-fun-name (combination-fun combination) t))
             (specialization

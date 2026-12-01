@@ -345,12 +345,7 @@
                                         :failure)))
                          `(multiple-value-bind (,n-lambda ,n-decls)
                               (progn ,@body)
-                            (if (and (consp ,n-lambda) (eq (car ,n-lambda) 'lambda))
-                                ,n-lambda
-                                `(lambda ,',lambda-list
-                                   (declare (ignorable ,@',vars))
-                                   ,@,n-decls
-                                   ,,n-lambda))))))))
+                            (values ,n-lambda ,n-decls ',lambda-list ',vars)))))))
           (cond
             ((not defun-only)
              `(let ((fun (named-lambda (deftransform ,name) ,@stuff)))

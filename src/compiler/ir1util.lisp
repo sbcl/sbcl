@@ -3004,11 +3004,12 @@ is :ANY, the function name is not checked."
 
 (defun replace-node-with-constant (node value)
   (let ((constant (make-constant value)))
-    (typecase node
+    (etypecase node
       (ref
        (change-ref-leaf node constant :recklessly t))
-      (t
-       (insert-ref-before constant node t)))))
+      (combination
+       (insert-ref-before constant node t)
+       (flush-combination node)))))
 
 (defun change-keyword-value (new-constant keyword value node)
   (cond (value

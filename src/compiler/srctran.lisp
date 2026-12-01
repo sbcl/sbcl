@@ -7084,7 +7084,7 @@
             (csubtypep y-type char-type))
        '(char= x y))
       ((or (eq-comparable-type-p x-type) (eq-comparable-type-p y-type))
-       '(eq y x))
+       '(eq x y))
       ((transform-eq-on-words 'eql x y))
       (t
        (give-up-ir1-transform)))))
