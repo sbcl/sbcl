@@ -10928,5 +10928,15 @@
 
 (defoptimizer (find-class derive-type) ((name &optional errorp env))
   (when (or (not errorp)
-            (lvar-value-is errorp t))
+            (not (lvar-intersectp errorp null)))
     (specifier-type 'class)))
+
+(defoptimizer (parse-integer derive-type) ((name &key start end radix junk-allowed))
+  (when (unsupplied-or-nil junk-allowed)
+    (specifier-type 'integer)))
+
+(defoptimizers derive-type (sb-impl::parse-integer10 sb-impl::parse-integer16)
+    ((string start end junk-allowed))
+  (when (unsupplied-or-nil junk-allowed)
+    (specifier-type 'integer)))
+

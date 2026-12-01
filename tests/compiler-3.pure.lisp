@@ -1474,3 +1474,21 @@
    (lambda (a)
      (find-class a nil))
    (or class null)))
+
+(with-test (:name :parse-integer-type)
+  (assert-type
+   (lambda (a)
+     (values (parse-integer a)))
+   integer)
+  (assert-type
+   (lambda (a)
+     (values (parse-integer a :radix 8)))
+   integer)
+  (assert-type
+   (lambda (a)
+     (values (parse-integer a :junk-allowed t)))
+   (or integer null))
+  (assert-type
+   (lambda (a)
+     (values (parse-integer a :junk-allowed nil)))
+   integer))
