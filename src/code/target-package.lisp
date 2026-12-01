@@ -2316,6 +2316,27 @@ PACKAGE."
 (deftransform find-symbol ((name package-name) (t (constant-arg string-designator)))
   `(sb-impl::find-symbol2 name ,(find-package-xform package-name)))
 
+(defoptimizers derive-type (intern sb-impl::intern2) ((name &optional package) node)
+  (cond ((and package
+              (constant-lvar-p package)
+              (let ((package (lvar-value package)))
+                (if (packagep package)
+                    (eq package *keyword-package*)
+                    (string= package "KEYWORD"))))
+         (specifier-type '(and symbol keyword (not null))))
+        ((constant-lvar-p name)
+         (unless (equal (lvar-value name) "NIL")
+           (specifier-type '(and symbol (not null)))))))
+
+(defoptimizers derive-type (find-symbol sb-impl::find-symbol2) ((name &optional package) node)
+  (cond ((and package
+              (constant-lvar-p package)
+              (let ((package (lvar-value package)))
+                (if (packagep package)
+                    (eq package *keyword-package*)
+                    (string= package "KEYWORD"))))
+         (values-specifier-type '(values (or keyword null) (member :external nil) &optional)))))
+
 ;;; As for the INTERN transform, you could be screwed if you use any of the
 ;;; standard package names as a local nickname of a random package.
 (deftransform find-package ((name) ((constant-arg string-designator)))

@@ -1446,3 +1446,17 @@
                -1)))
     ((t) 1)
     ((nil) -1)))
+
+(with-test (:name :intern-type)
+  (assert-type
+   (lambda ()
+     (values (intern "A")))
+   (and symbol (not null)))
+  (assert-type
+   (lambda ()
+     (values (intern "A" :cl)))
+   (and symbol (not null)))
+  (assert-type
+   (lambda (x)
+     (values (intern x :keyword)))
+   keyword))

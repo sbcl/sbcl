@@ -534,7 +534,7 @@
                                    (combination/cast-name-args  ,(if level
                                                                      `(setf .top-node. (up-n-dests ,level .node.))
                                                                      `.node.))
-                                 (declare (ignorable combination .args.))
+                                 (declare (ignorable combination .name. .args.))
                                  (cond
                                    ,@(cases-to-cond branches)))))))))
       (let ((dest (member :dest clauses)))

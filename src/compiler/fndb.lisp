@@ -33,7 +33,7 @@
 ;; possible return values. Most of the time it will be (OR LIST SYMBOL).
 ;; CLASS can be returned only when you've got an object whose class-name
 ;; does not properly name its class.
-(defknown type-of (t) (or list symbol class)
+(defknown type-of (t) (or list (and symbol (not null)) class)
   (foldable flushable))
 
 ;;; These can be affected by type definitions, so they're not FOLDABLE.
@@ -207,6 +207,14 @@
 (defknown find-symbol (string &optional package-designator)
   (values symbol (member :internal :external :inherited nil))
   (flushable))
+
+(defknown sb-impl::find-symbol2 (t t)
+  (values symbol (member :internal :external :inherited nil))
+  (flushable no-verify-arg-count))
+(defknown sb-impl::intern2 (t t)
+  (values symbol (member :internal :external :inherited nil))
+  (no-verify-arg-count))
+
 (defknown (export import) (symbols-designator &optional package-designator)
   (eql t))
 (defknown unintern (symbol &optional package-designator) boolean)
