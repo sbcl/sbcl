@@ -719,6 +719,25 @@
                               (handle-combination dest))))))))
       (erase lvar nth-value))))
 
+;;; Similar to ERASE-LVAR-TYPE but used when a previously single
+;;; value lvar now produces multiple values, with the primary value
+;;; unchanged
+(defun erase-lvar-single-value (lvar)
+  (labels ((erase (lvar)
+             (when lvar
+               (setf (lvar-%derived-type lvar) nil)
+               (let ((dest (lvar-dest lvar))
+                     (lvar-type (lvar-derived-type lvar)))
+                 (cond ((cast-p dest)
+                        (let* ((atype (cast-asserted-type dest))
+                               (int (values-type-intersection lvar-type atype)))
+                          (derive-node-type dest int :from-scratch t))
+                        (erase (node-lvar dest)))
+                       ((exit-p dest)
+                        (derive-node-type dest lvar-type :from-scratch t)
+                        (erase (node-lvar dest))))))))
+    (erase lvar)))
+
 (defun node-single-value-type (node)
   (single-value-type (node-derived-type node)))
 

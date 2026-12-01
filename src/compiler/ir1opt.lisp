@@ -2102,7 +2102,7 @@ not inlined.")
                                               (substitute-lvar-uses lvar arg t)
                                               (flush-combination node)
                                               (when erase
-                                                (erase-lvar-type lvar))
+                                                (erase-lvar-single-value lvar))
 
                                               (assert-lvar-type lvar original-type **zero-typecheck-policy**)
                                               (dolist (merge (merges))
