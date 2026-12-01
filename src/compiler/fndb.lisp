@@ -295,7 +295,7 @@
 (defknown expt (number number) number
   (movable foldable flushable recursive))
 
-(defknown sb-kernel::intexp ((or rational (complex rational)) integer) rational
+(defknown sb-kernel::intexp ((or rational (complex rational)) integer) (or rational (complex rational))
   (movable foldable flushable recursive no-verify-arg-count))
 
 (defknown sb-kernel::10expt (number) number
