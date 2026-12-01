@@ -10925,3 +10925,8 @@
 (deftransform pathname-name ((p) (pathname)) '(sb-impl::%pathname-name p))
 (deftransform pathname-type ((p) (pathname)) '(sb-impl::%pathname-type p))
 (deftransform pathname-version ((p) (pathname)) '(sb-impl::%pathname-version p))
+
+(defoptimizer (find-class derive-type) ((name &optional errorp env))
+  (when (or (not errorp)
+            (lvar-value-is errorp t))
+    (specifier-type 'class)))

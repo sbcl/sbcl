@@ -1460,3 +1460,17 @@
    (lambda (x)
      (values (intern x :keyword)))
    keyword))
+
+(with-test (:name :find-class-type)
+  (assert-type
+   (lambda (a)
+     (find-class a))
+   class)
+  (assert-type
+   (lambda (a)
+     (find-class a t))
+   class)
+  (assert-type
+   (lambda (a)
+     (find-class a nil))
+   (or class null)))
