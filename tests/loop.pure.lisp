@@ -490,3 +490,13 @@
    (('(1 2)) '(2) :test #'equal)
    (('(1 2 3)) '(3 1) :test #'equal)
    (('(1 2 3 4)) '(4 2) :test #'equal)))
+
+(with-test (:name :loop-flushed-copy-list-to)
+ (checked-compile-and-assert
+     (:optimize :default)
+     `(lambda (l)
+       (loop for i in l
+             if (eql i 3)
+             append (opaque-identity (list i i)) and do (loop-finish)
+             else append (list i)))
+   (('(2 3 4)) '(2 3 3) :test #'equal)))
