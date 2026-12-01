@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#include <stdarg.h>
 #ifndef LISP_FEATURE_WIN32
 #include <libgen.h>
 #endif
@@ -122,6 +123,26 @@ copied_realpath(const char *pathname)
     return tidy;
 }
 #endif /* LISP_FEATURE_WIN32 */
+
+/* File system search routines in this file are a bit clearer if they
+ * reuse a single buffer for successive candidates. (PATH_MAX+1) is
+ * probably derived from an old ambiguity in SUSv2 and earlier. */
+#define PATHSZ (PATH_MAX+1)
+static char *
+pathf(char *buffer, const char *fmt, ...)
+{
+    int end;
+    va_list ap;
+    va_start(ap, fmt);
+    end = vsnprintf(buffer, PATHSZ, fmt, ap);
+    va_end(ap);
+    /* Nothing in this file ever wants a truncated pathname. */
+    if (end == PATHSZ) {
+        errno = ENAMETOOLONG;
+        return NULL;
+    }
+    return buffer;
+}
 
 /* miscellaneous chattiness */
 
@@ -241,54 +262,76 @@ search_for_core ()
 static char *
 search_for_executable(const char *argv0)
 {
+    /* We probably should do this on Windows, too. I think
+     * SearchPathW() is the Win32 routine for it. */
     return NULL;
 }
 #else /* LISP_FEATURE_WIN32 */
+/* copied_realpath() makes search_for_executable() effectively
+ * untestable. Also, nothing in C needs the runtime pathname to be
+ * either fully-resolved or even absolute. So search_for_executable()
+ * should just return what testable_search_for_executable() does. */
+static char *testable_search_for_executable(const char *, char *);
 static char *
 search_for_executable(const char *argv0)
 {
-    char *search, *start, *end, *buf;
+    char candidate[PATHSZ];
+    if (testable_search_for_executable(argv0, candidate))
+        return copied_realpath(candidate);
+    return NULL;
+}
+static char *
+testable_search_for_executable(const char *argv0, char *buffer)
+{
+    if (buffer == NULL) {
+        char buffer[PATHSZ];
+        if (testable_search_for_executable(argv0, buffer))
+            return copied_string(buffer);
+    }
+    /* We've always used F_OK here. Should it be X_OK? */
+    int accmode = F_OK;
+    char *slash, *start;
+
+    /* Paranoia, but these are possible. */
+    if (!argv0 || !(*argv0) || strlen(argv0) > PATH_MAX)
+        return NULL;
 
     /* If argv[0] contains a slash then it's probably an absolute path
      * or relative to the current directory, so check if it exists. */
-    if (strchr(argv0, '/') != NULL && access(argv0, F_OK) == 0)
-        return copied_realpath(argv0);
+    if ((slash = strchr(argv0, '/')) != NULL && access(argv0, accmode) == 0)
+        return pathf(buffer, "%s", argv0);
 
     /* Bail on an absolute path which doesn't exist */
     if (argv0[0] == '/')
         return NULL;
 
-    /* Otherwise check if argv[0] exists relative to any directory in PATH */
-    search = getenv("PATH");
-    if (search == NULL)
-        return NULL;
-    search = copied_string(search);
-    buf = checked_malloc(PATH_MAX + 1);
-    for (start = search; (end = strchr(start, ':')) != NULL; start = end + 1) {
-        *end = '\0';
-        snprintf(buf, PATH_MAX + 1, "%s/%s", start, argv0);
-        if (access(buf, F_OK) == 0) {
-            free(search);
-            search = copied_realpath(buf);
-            free(buf);
-            return search;
-        }
-    }
-    /* The above for-loop fails to process the last part of PATH if PATH does
-     * not end with ':'. We may consider appending an extra ':' to the end of
-     * SEARCH.  -- houjingyi 2013-05-24 */
-    if (start != NULL && *start != '\0') {
-        snprintf(buf, PATH_MAX + 1, "%s/%s", start, argv0);
-        if (access(buf, F_OK) == 0) {
-            free(search);
-            search = copied_realpath(buf);
-            free(buf);
-            return search;
-        }
-    }
+    /* Otherwise check if argv[0] exists relative to any directory in
+     * PATH. Note that this is deliberately looser than standard POSIX
+     * shell rules, because some shells will consult $PATH even for
+     * argv0 values containing slashes. */
+    start = getenv("PATH");
+    while (start) {
+        int len, len2;
+        char *end;
 
-    free(search);
-    free(buf);
+        end = strchr(start, ':');
+        /* This can be zero; POSIX says an empty $PATH component
+         * "indicates the current working directory". */
+        len = end ? end - start : strlen(start);
+        /* If the component ends in "/", don't insert a slash. */
+        len2 = (len && start[len-1] == '/') ? 0 : 1;
+        if (pathf(buffer, "%.*s%.*s%s", len, start, len2, "/", argv0) &&
+            access(buffer, accmode) == 0)
+            return buffer;
+
+        start = end ? end + 1 : NULL;
+    }
+    /* Might we have been started as if by execl('sbcl', ...) with a
+     * $PATH that does not indicate the cwd? Who knows? (But don't
+     * check again if there's a slash; we did that already.) */
+    if (!slash && access(argv0, accmode) == 0)
+        return pathf(buffer, "%s", argv0);
+
     return NULL;
 }
 #endif /* LISP_FEATURE_WIN32 */
