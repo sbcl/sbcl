@@ -162,24 +162,24 @@
 (defknown sb-impl::get3 (symbol t t) t (flushable no-verify-arg-count))
 (defknown remprop (symbol t) t)
 (defknown symbol-plist (symbol) list (flushable))
-(defknown getf (list t &optional t) t (foldable flushable))
-(defknown get-properties (list list) (values t t list) (foldable flushable))
+(defknown getf (proper-list t &optional t) t (foldable flushable))
+(defknown get-properties (proper-list proper-list) (values t t list) (foldable flushable))
 (defknown symbol-name (symbol) simple-string (movable foldable flushable))
-(defknown make-symbol (string) symbol (flushable))
+(defknown make-symbol (string) (and symbol (not null)) (flushable))
 ;; %make-symbol is the internal API, but the primitive object allocator
 ;; is %alloc-symbol, because when immobile space feature is present,
 ;; we dispatch to either the C allocator or the Lisp allocator.
 (defknown %make-symbol (fixnum simple-string) symbol (flushable))
 (defknown sb-vm::%alloc-symbol (simple-string) symbol (flushable))
-(defknown copy-symbol (symbol &optional t) symbol (flushable))
-(defknown gensym (&optional (or string unsigned-byte)) symbol ())
+(defknown copy-symbol (symbol &optional t) (and symbol (not null)) (flushable))
+(defknown gensym (&optional (or string unsigned-byte)) (and symbol (not null)) ())
 (defknown symbol-package (symbol) (or package null) (flushable))
 (defknown %symbol-package (t) (or package null) (flushable)) ;; doesn't check the type.
 (defknown keywordp (t) boolean (flushable)) ; semi-foldable, see src/compiler/typetran
 
 ;;;; from the "Packages" chapter:
 
-(defknown gentemp (&optional string package-designator) symbol)
+(defknown gentemp (&optional string package-designator) (and symbol (not null)))
 
 (defknown make-package (string-designator &key
                                           (:use list)
@@ -339,7 +339,9 @@
 (defknown (sb-kernel::abs= sb-kernel::abs-eql sb-kernel::abs< sb-kernel::abs<=) (number number) boolean
   (movable foldable flushable no-verify-arg-count))
 
-(defknown (phase signum) (number) number
+(defknown signum (number) number
+  (movable foldable flushable))
+(defknown phase (number) float
   (movable foldable flushable))
 (defknown cis (real) (complex float)
   (movable foldable flushable))
@@ -640,7 +642,7 @@
 
 (defknown %setelt ((modifying sequence) index t) t ()
   :derive-type #'result-type-last-arg)
-(defknown %setelt-list ((modifying sequence) index t) t ()
+(defknown %setelt-list ((modifying list) index t) t ()
   :derive-type #'result-type-last-arg)
 
 (defknown subseq ((read-only proper-sequence) index &optional sequence-end) consed-sequence

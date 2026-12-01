@@ -27,6 +27,10 @@
 (deftransform make-symbol ((string) (simple-string))
   `(%make-symbol 0 string))
 
+(defoptimizer (%make-symbol derive-type) ((kind name))
+  (when (lvar-type= kind (eql 0))
+    (specifier-type '(and symbol (not null)))))
+
 ;;; We don't want to clutter the bignum code.
 #+(and (or x86 x86-64) (not bignum-assertions))
 (define-source-transform sb-bignum:%bignum-ref (bignum index)
