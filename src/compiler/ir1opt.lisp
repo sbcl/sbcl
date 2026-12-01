@@ -1978,13 +1978,25 @@ not inlined.")
                            (cond ((eq name 'lambda)
                                   new-form)
                                  ((and (eq (info :function :kind name) :function)
-                                       (not (info :function :source-transform name))
+                                       (let ((st (info :function :source-transform name)))
+                                         (cond ((not st))
+                                               ((functionp st)
+                                                (multiple-value-bind (transformed pass)
+                                                    (funcall st new-form (node-lexenv node))
+                                                  (cond (pass)
+                                                        (t
+                                                         (when (show-transform-p *show-transforms-p* name)
+                                                           (show-transform "src" name transformed))
+                                                         (return-from ir1-transform-call
+                                                           (ir1-transform-call node transformed declarations lambda-list vars fun-name))))))))
                                        (not (info :function :inlining-data name))
                                        (loop for (arg . rest) on (cdr new-form)
-                                             always (and (symbolp arg)
-                                                         (member arg vars)
-                                                         ;; duplicates need to go through a LET
-                                                         (not (member arg rest)))))
+                                             always (or
+                                                     (self-evaluating-p arg)
+                                                     (and (symbolp arg)
+                                                          (member arg vars)
+                                                          ;; duplicates need to go through a LET
+                                                          (not (member arg rest))))))
                                   (let* ((args (combination-args node))
                                          (same-args-p
                                            (loop with ll = lambda-list
@@ -2009,14 +2021,18 @@ not inlined.")
                                                                      for pos = (position arg lambda-list)
                                                                      collect (if pos
                                                                                  (nth pos args)
-                                                                                 (let ((default-value (loop for default in defaults
-                                                                                                            do (cond ((eq default arg)
-                                                                                                                      (return nil))
-                                                                                                                     ((listp default)
-                                                                                                                      (when (eq (car default) arg)
-                                                                                                                        (return (cadr default)))))
-                                                                                                            finally (error "No default for ~s found" arg))))
-                                                                                   (insert-ref-before (make-constant default-value) node))))))
+                                                                                 (let ((value (if (self-evaluating-p arg)
+                                                                                                  arg
+                                                                                                  (loop for default in defaults
+                                                                                                        do (cond ((eq default arg)
+                                                                                                                  (return nil))
+                                                                                                                 ((listp default)
+                                                                                                                  (when (eq (car default) arg)
+                                                                                                                    (return (cadr default)))))
+                                                                                                        finally (error "No default for ~s found" arg)))))
+                                                                                   (when (producing-fasl-file)
+                                                                                     (maybe-emit-make-load-forms value))
+                                                                                   (insert-ref-before (find-constant value) node))))))
                                                  (loop for arg in args
                                                        unless (memq arg new-args)
                                                        do (flush-dest arg))
