@@ -2527,9 +2527,17 @@
   (define-frob svref %svset simple-vector))
 
 (defun the-unwild (type expr)
-  (if (or (null type) (eq type *wild-type*)) expr `(the ,type ,expr)))
+  (if (or (null type)
+          (eq type *wild-type*)
+          (eq type *universal-type*))
+      expr
+      `(the ,type ,expr)))
 (defun truly-the-unwild (type expr)
-  (if (or (null type) (eq type *wild-type*)) expr `(truly-the ,type ,expr)))
+  (if (or (null type)
+          (eq type *wild-type*)
+          (eq type *universal-type*))
+      expr
+      `(truly-the ,type ,expr)))
 
 (macrolet (;; This is a handy macro for computing the row-major index
            ;; given a set of indices. We wrap each index with a call
@@ -2645,14 +2653,14 @@
               (index (if no-check
                          `index
                          (check-bound-code 'array '(vector-length array) 'index index))))
-          `(locally
-               (declare (type ,element-type-specifier new-value))
-             ,(if (eq element-ctype declared-element-ctype)
-                  `(progn (data-vector-set array ,index new-value)
-                          new-value)
-                  `(progn (data-vector-set array ,index
-                                           ,(the-unwild declared-element-ctype 'new-value))
-                          ,(truly-the-unwild declared-element-ctype 'new-value))))))
+          (wrap-if (not (eq element-type-specifier t))
+                   `(locally (declare (type ,element-type-specifier new-value)))
+                   (if (eq element-ctype declared-element-ctype)
+                       `(progn (data-vector-set array ,index new-value)
+                               new-value)
+                       `(progn (data-vector-set array ,index
+                                                ,(the-unwild declared-element-ctype 'new-value))
+                               ,(truly-the-unwild declared-element-ctype 'new-value))))))
        (no-check
         `(hairy-data-vector-set array index ,(the-unwild declared-element-ctype 'new-value)))
        (t
