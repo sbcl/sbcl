@@ -663,6 +663,9 @@
                                  (int (values-type-intersection lvar-type atype)))
                             (derive-node-type dest int :from-scratch t))
                           (erase (node-lvar dest) nth-value))
+                         ((exit-p dest)
+                          (derive-node-type dest lvar-type :from-scratch t)
+                          (erase (node-lvar dest) nth-value))
                          ((and (combination-p dest)
                                ;; Only the first value is used
                                (and nth-value
