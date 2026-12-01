@@ -1709,27 +1709,34 @@
                             c
                             (return-from %source-transform-typep-simple))))
                      (careful-specifier-type type)))))
-   (when ctype
-     (or
-      (cond ((eq ctype *universal-type*) `(progn ,object t))
-            ((eq ctype *empty-type*) `(progn ,object nil)))
-      (and (not (intersection-type-p ctype))
-           (multiple-value-bind (constantp value) (type-singleton-p ctype)
-             (and constantp
-                  `(eql ,object ',value))))
-      (handler-case
-          (or
-           (let ((pred (backend-type-predicate ctype)))
-             (when pred `(,pred ,object)))
-           (let* ((negated (type-negation ctype))
-                  (pred (backend-type-predicate negated)))
-             (cond (pred
-                    `(not (,pred ,object)))
-                   ((numeric-type-p negated)
-                    `(not (typep ,object ',(type-specifier negated)))))))
-        #+sb-xc-host
-        (sb-kernel::cross-type-warning
-            nil))))))
+    (when ctype
+      (or
+       (cond ((eq ctype *universal-type*) `(progn ,object t))
+             ((eq ctype *empty-type*) `(progn ,object nil)))
+       (and (not (intersection-type-p ctype))
+            (multiple-value-bind (constantp value) (type-singleton-p ctype)
+              (and constantp
+                   `(eql ,object ',value))))
+       (handler-case
+           (or
+            (when (eq ctype (specifier-type 'boolean))
+              `(let ((object ,object))
+                 (if (eq object nil)
+                     t
+                     (eq object t))))
+            (let ((pred (backend-type-predicate ctype)))
+              (when pred `(,pred ,object)))
+            (let* ((negated (type-negation ctype))
+                   (pred (backend-type-predicate negated)))
+              (cond (pred
+                     `(not (,pred ,object)))
+                    ((numeric-type-p negated)
+                     `(not (typep ,object ',(type-specifier negated))))))
+            (when (classoid-p ctype)
+              `(%instance-typep ,object ',type)))
+         #+sb-xc-host
+         (sb-kernel::cross-type-warning
+             nil))))))
 
 ;;; If the specifier argument is a quoted constant, then we consider
 ;;; converting into a simple predicate or other stuff. If the type is
@@ -1769,8 +1776,6 @@
        (args-type
         (compiler-warn "illegal type specifier for TYPEP: ~S" type)
         (return-from transform-typep (values nil t)))
-       (classoid
-        `(%instance-typep ,object ',type))
        (array-type
         (source-transform-array-typep object ctype (lvar-type object-lvar)))
        (cons-type
