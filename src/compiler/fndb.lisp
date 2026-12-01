@@ -18,7 +18,7 @@
 (defknown coerce (t type-specifier) t
     ;; Note:
     ;; This is not FLUSHABLE because it's defined to signal errors.
-    (movable)
+    ()
   ;; :DERIVE-TYPE RESULT-TYPE-SPEC-NTH-ARG 1 ? Nope... (COERCE 1 'COMPLEX)
   ;; returns REAL/INTEGER, not COMPLEX.
   )
@@ -146,7 +146,7 @@
   (flushable))
 (defknown (macroexpand macroexpand-1 %macroexpand %macroexpand-1)
     (t &optional lexenv-designator)
-  (values form &optional boolean))
+  (values form boolean))
 
 (defknown compiler-macro-function ((or symbol cons) &optional lexenv-designator)
   (or function null)
@@ -262,8 +262,12 @@
   (integer integer) rational
   (no-verify-arg-count))
 
-(defknown (two-arg-< two-arg-= two-arg-> two-arg-<= two-arg->=)
+(defknown two-arg-=
     (number number) boolean
+    (no-verify-arg-count))
+
+(defknown (two-arg-< two-arg-> two-arg-<= two-arg->=)
+    (real real) boolean
     (no-verify-arg-count))
 
 (defknown (range< range<= range<<= range<=<)
@@ -608,7 +612,7 @@
 
 (defknown character ((or character (simple-string 1) (and string (not simple-string)) symbol))
     character
-    (movable foldable unsafely-flushable))
+    (foldable unsafely-flushable))
 (defknown char-code (character) %char-code (movable foldable flushable))
 (defknown (char-upcase char-downcase) (character) character
   (movable foldable flushable))
@@ -1532,10 +1536,10 @@
   #|:derive-type #'result-type-last-arg|#)
 
 (defknown bit-vector-= (bit-vector bit-vector) boolean
-  (movable foldable flushable no-verify-arg-count))
+  (foldable flushable no-verify-arg-count))
 
 (defknown sb-impl::array-equalp (array array) boolean
-  (movable foldable flushable no-verify-arg-count))
+  (foldable flushable no-verify-arg-count))
 
 (defknown array-has-fill-pointer-p (array) boolean
   (movable foldable flushable))
@@ -2645,20 +2649,19 @@
 (defknown sb-kernel::single-float-invalid-operation (t single-float) nil (fixed-args))
 (defknown sb-kernel::double-float-invalid-operation (t double-float) nil (fixed-args))
 
-
 (defknown sb-impl::read-from-c-string/utf-8/lf (system-area-pointer t) simple-string
-    (movable flushable fixed-args))
+    (flushable fixed-args))
 
 (defknown sb-vm::utf8-strlen (system-area-pointer) (values (or null index) index t)
-    (movable flushable fixed-args))
+    (flushable fixed-args))
 
 (defknown (sb-vm::utf8-sap-to-character-string
            sb-vm::ascii-sap-to-character-string)
     (system-area-pointer (simple-array character (*)) index)
     t
-    (movable fixed-args))
+    (fixed-args))
 
 (defknown sb-impl::find-bad-utf8
     (system-area-pointer)
     nil
-    (movable fixed-args))
+    (fixed-args))

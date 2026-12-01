@@ -75,7 +75,7 @@
     (t (integer #.(1+ sb-vm:n-word-bits)))
     boolean (movable flushable always-translatable))
 
-(defknown car-eq-if-listp (t t) boolean (movable foldable flushable))
+(defknown car-eq-if-listp (t t) boolean (foldable flushable))
 
 (defknown #.(loop for (name) in *vector-without-complex-typecode-infos*
                   collect name)
@@ -141,7 +141,7 @@
   (no-verify-arg-count)
   :result-arg 0)
 
-(defknown (string-fill) (string character t t) vector
+(defknown (string-fill) (string character t t) string
   (no-verify-arg-count)
   :result-arg 0)
 
@@ -181,8 +181,8 @@
 ;;; RESET- performs LOGANDC2
 (defknown reset-header-bits (t (unsigned-byte 24)) (values) (#+x86-64 always-translatable))
 ;;; test bits of "HeaderData" which start 8 bits over from the lsb
-(defknown (test-header-data-bit)
-  (t (unsigned-byte #.(- sb-vm:n-word-bits sb-vm:n-widetag-bits))) (boolean)
+(defknown test-header-data-bit
+  (t (unsigned-byte #.(- sb-vm:n-word-bits sb-vm:n-widetag-bits))) boolean
   (flushable))
 
 (defknown %array-dimension (array index) index
