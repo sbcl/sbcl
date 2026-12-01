@@ -1225,7 +1225,7 @@
         (:test-not (function-designator ((nth-arg 1 :sequence t :key :key)
                                          (nth-arg 0 :sequence t))))
         (:key (function-designator ((nth-arg 1 :sequence t)))))
-  t (flushable call))
+  t (call))
 
 (defknown member (t proper-list &key
                     (:test (function-designator ((nth-arg 0) (nth-arg 1 :sequence t :key :key))))
@@ -1327,7 +1327,7 @@
     list (foldable flushable call))
 
 (defknown (memq assq) (t proper-list) list (foldable flushable no-verify-arg-count))
-(defknown (delq delq1) (t (modifying list)) list (flushable no-verify-arg-count))
+(defknown (delq delq1) (t (modifying list)) list (flushable no-verify-arg-count important-result))
 
 ;;;; from the "Hash Tables" chapter:
 
