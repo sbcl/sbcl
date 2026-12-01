@@ -1090,8 +1090,7 @@
                          &key
                          (:start index)
                          (:end sequence-end))
-  (index)
-  ())
+  index)
 
 (defknown write-sequence (proper-sequence stream
                                           &key
@@ -1288,7 +1287,7 @@
    (:test-not (function-designator ((nth-arg 0 :sequence t :key :key)
                                     (nth-arg 1 :sequence t :key :key)))))
   list
-  (foldable flushable call important-result))
+  (flushable call important-result))
 
 (defknown (nintersection nset-difference)
   ((modifying list) proper-list
@@ -1299,7 +1298,7 @@
    (:test-not (function-designator ((nth-arg 0 :sequence t :key :key)
                                     (nth-arg 1 :sequence t :key :key)))))
   list
-  (foldable flushable call important-result))
+  (flushable call important-result))
 
 (defknown subsetp
   (proper-list proper-list &key (:key (function-designator ((or (nth-arg 0 :sequence t)
@@ -1482,7 +1481,7 @@
 ;; second way shown above, we would have to bind INITIAL-CONTENTS,
 ;; to ensure its evaluation before the allocation,
 ;; causing difficulty if doing any futher macro-like processing.
-(defknown fill-array (sequence array) (array)
+(defknown fill-array (sequence array) array
   (flushable no-verify-arg-count)
   :derive-type #'result-type-last-arg
   :result-arg 1)
@@ -1669,7 +1668,7 @@
   sb-impl::string-input-stream
   (flushable))
 (defknown sb-impl::%init-string-input-stream (instance string &optional index sequence-end)
-  (values sb-impl::string-input-stream index &optional)
+  (values sb-impl::string-input-stream index)
   (flushable))
 (defknown sb-impl::%init-string-output-stream (instance t t) sb-impl::string-output-stream
   ;; Not flushable, for two reasons:
@@ -1807,11 +1806,11 @@
           (:end sequence-end)
           (:radix (integer 2 36))
           (:junk-allowed t))
-  (values (or integer null ()) index))
+  (values (or integer null) index))
 
 (defknown (sb-impl::parse-integer10 sb-impl::parse-integer16)
     (string index sequence-end t)
-    (values (or integer null ()) index)
+    (values (or integer null) index)
     (no-verify-arg-count))
 
 (defknown read-byte (stream &optional t t) t ()
