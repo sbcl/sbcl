@@ -2344,3 +2344,6 @@ PACKAGE."
     ;; standard packages are effectively constant objects, otherwise
     ;; we have to invoke the find function.
     (if constp form `(sb-impl::cached-find-package ,form))))
+
+(deftransform find-package ((name) (package))
+  'name)
