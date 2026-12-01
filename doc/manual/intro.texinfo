@@ -135,9 +135,8 @@ Streams API proposed by Franz Inc.
   loop (@code{serve-event}) for doing non-blocking IO on multiple streams
   without using threads.
 
-@item @strong{System Definition Tool:}
-  @uref{https://www.sbcl.org/manual/asdf.html, ASDF} is a flexible and
-  popular protocol-oriented system definition tool by Daniel Barlow.
-  It is bundled with SBCL. Load it with @code{(require :asdf)}.
+@item @strong{System Definition Tool:} @ref{asdf} is a flexible and popular
+  protocol-oriented system definition tool by Daniel Barlow. It is
+  bundled with SBCL. Load it with @code{(require :asdf)}.
 @end itemize
 

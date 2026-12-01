@@ -121,7 +121,6 @@
     loop (`SERVE-EVENT`) for doing non-blocking IO on multiple streams
     without using threads.
 
-  - __System Definition Tool:__
-    [ASDF](https://www.sbcl.org/manual/asdf.html) is a flexible and
-    popular protocol-oriented system definition tool by Daniel Barlow.
-    It is bundled with SBCL. Load it with `(REQUIRE :ASDF)`.")
+  - __System Definition Tool:__ @ASDF is a flexible and popular
+    protocol-oriented system definition tool by Daniel Barlow. It is
+    bundled with SBCL. Load it with `(REQUIRE :ASDF)`.")

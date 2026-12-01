@@ -4,6 +4,7 @@
 @chapter Contributed Modules
 
 @menu
+* ASDF: asdf.
 * sb-aclrepl: sb aclrepl.
 * sb-concurrency: sb concurrency.
 * sb-cover: sb cover.
@@ -22,6 +23,18 @@ system. These are loaded via @code{(require :<modulename>)}
 (see @ref{customization hooks for users}). This section contains
 documentation (or pointers to documentation) for some of the
 contributed modules.
+
+@node asdf
+@section ASDF
+
+SBCL bundles a not so recent version of
+@uref{https://asdf.common-lisp.dev/, ASDF} and its UIOP substrate as
+contribs. They are loadable with @code{(require :asdf)} and @code{(require
+:uiop)}. The ASDF manual for this version is available at
+@url{https://www.sbcl.org/manual/asdf.html}.
+
+You can build the manual in @code{doc/manual/} with @code{sh make-doc.sh} in
+HTML, PDF, and Info formats.
 
 @include ../../contrib/sb-aclrepl/sb-aclrepl.texinfo
 @include ../../contrib/sb-concurrency/sb-concurrency.texinfo

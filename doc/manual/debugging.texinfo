@@ -1053,7 +1053,7 @@ values are printed to standard output.
 Step into a function which is about to be called in the current
 frame.
 
-@item @code{step-out*}
+@item @code{step-out*} or @code{so}
 
 Continue until the current frame returns and stop in the calling
 frame.
