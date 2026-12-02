@@ -10931,12 +10931,66 @@
             (not (lvar-intersectp errorp null)))
     (specifier-type 'class)))
 
-(defoptimizer (parse-integer derive-type) ((name &key start end radix junk-allowed))
-  (when (unsupplied-or-nil junk-allowed)
-    (specifier-type 'integer)))
+(defoptimizer (parse-integer derive-type) ((string &key start end radix junk-allowed))
+  (parse-integer-deriver string start end
+                         (if radix
+                             (interval-high (type-approximate-interval (lvar-type radix)))
+                             10)
+                         junk-allowed))
 
-(defoptimizers derive-type (sb-impl::parse-integer10 sb-impl::parse-integer16)
-    ((string start end junk-allowed))
-  (when (unsupplied-or-nil junk-allowed)
-    (specifier-type 'integer)))
+(defoptimizer (sb-impl::parse-integer10 derive-type) ((string start end junk-allowed))
+  (parse-integer-deriver string start end 10 junk-allowed))
 
+(defoptimizer (sb-impl::parse-integer16 derive-type) ((string start end junk-allowed))
+  (parse-integer-deriver string start end 16 junk-allowed))
+
+(defun sequence-max-length (sequence start end)
+  (let* ((max (sequence-lvar-dimensions sequence))
+         (start (if start
+                    (interval-low (type-approximate-interval (lvar-type start)))
+                    0))
+         (end (or (and end
+                       (let ((integer (type-intersection (lvar-type end) (specifier-type 'integer))))
+                         (and (not (eq integer *empty-type*))
+                              (let ((high (interval-high
+                                           (type-approximate-interval integer))))
+                                (if (lvar-intersectp end null)
+                                    (and max
+                                         (max max high))
+                                    (if max
+                                        (min max high)
+                                        high))))))
+                  max)))
+    (values (and end
+                 (>= end start)
+                 (- end start))
+            start
+            end)))
+
+(defun parse-integer-deriver (string start end radix junk-allowed)
+  (multiple-value-bind (length start end) (sequence-max-length string start end)
+    (let ((junk-p (not (unsupplied-or-nil junk-allowed))))
+      (or
+       (when length
+         (let ((bound (if (< length 4096)
+                          (let* ((hi (1- (expt radix length)))
+                                 (lo (truncate hi radix))) ;; negative sign
+                            (make-numeric-type 'integer
+                                               (- lo)
+                                               hi))
+                          (specifier-type 'integer))))
+           (make-values-type
+            (if junk-p
+                (list
+                 (type-union bound (specifier-type 'null))
+                 (make-numeric-type 'integer start end))
+                (list bound
+                      (make-numeric-type 'integer (1+ start) end))))))
+       (if junk-p
+           (unless (zerop start)
+             (make-values-type (list (specifier-type '(or integer null))
+                                     (make-numeric-type 'integer start (1- array-dimension-limit)))))
+           (if (zerop start)
+               (values-specifier-type `(values integer (integer 1 (,array-dimension-limit)) &optional))
+               (make-values-type (list (specifier-type 'integer)
+                                       (make-numeric-type 'integer (1+ start) (1- array-dimension-limit))))))))))

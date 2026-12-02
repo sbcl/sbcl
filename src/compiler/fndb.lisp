@@ -1826,12 +1826,13 @@
           (:end sequence-end)
           (:radix (integer 2 36))
           (:junk-allowed t))
-  (values (or integer null) index))
+  (values (or integer null) index)
+  (foldable))
 
 (defknown (sb-impl::parse-integer10 sb-impl::parse-integer16)
     (string index sequence-end t)
     (values (or integer null) index)
-    (no-verify-arg-count))
+    (foldable no-verify-arg-count))
 
 (defknown read-byte (stream &optional t t) t ()
   :derive-type (read-elt-type-deriver nil 'integer nil))

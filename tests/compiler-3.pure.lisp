@@ -1478,17 +1478,125 @@
 (with-test (:name :parse-integer-type)
   (assert-type
    (lambda (a)
-     (values (parse-integer a)))
-   integer)
+     (parse-integer a))
+   (values integer (integer 1 (#.array-dimension-limit)) &optional))
   (assert-type
    (lambda (a)
-     (values (parse-integer a :radix 8)))
-   integer)
+     (parse-integer a :radix 8))
+   (values integer (integer 1 (#.array-dimension-limit)) &optional))
   (assert-type
    (lambda (a)
-     (values (parse-integer a :junk-allowed t)))
-   (or integer null))
+     (parse-integer a :junk-allowed t))
+   (values (or integer null) (integer 0 (#.array-dimension-limit)) &optional))
   (assert-type
    (lambda (a)
-     (values (parse-integer a :junk-allowed nil)))
-   integer))
+     (parse-integer a :junk-allowed nil))
+   (values integer (integer 1 (#.array-dimension-limit)) &optional))
+  (assert-type
+   (lambda (a)
+     (parse-integer a :start 2))
+   (values integer (integer 3 (#.array-dimension-limit)) &optional))
+  (assert-type
+   (lambda (a)
+     (parse-integer a :start 2 :junk-allowed t))
+   (values (or integer null) (integer 2 (#.array-dimension-limit)) &optional))
+  (assert-type
+   (lambda (a j)
+     (declare (boolean j))
+     (parse-integer a :end 2 :junk-allowed j))
+   (values (or (integer -9 99) null) (integer 0 2) &optional))
+
+  (assert-type
+   (lambda (a)
+     (declare ((simple-string 1) a))
+     (parse-integer a))
+   (values (integer 0 9) (eql 1) &optional))
+  (assert-type
+   (lambda (a)
+     (declare ((simple-string 3) a))
+     (parse-integer a))
+   (values (integer -99 999) (integer 1 3) &optional))
+  (assert-type
+   (lambda (a)
+     (declare ((simple-string 4) a))
+     (parse-integer a :radix 16))
+   (values (integer -4095 65535) (integer 1 4) &optional))
+  (assert-type
+   (lambda (a)
+     (declare ((simple-string 4) a))
+     (parse-integer a :radix 2 :junk-allowed t))
+   (values (or (integer -7 15) null) (integer 0 4) &optional))
+  (assert-type
+   (lambda (a)
+     (declare ((or (simple-string 2) (simple-string 3)) a))
+     (parse-integer a))
+   (values (integer -99 999) (integer 1 3) &optional))
+  (assert-type
+   (lambda ()
+     (parse-integer "123"))
+   (values (eql 123) (eql 3) &optional))
+
+  (assert-type
+   (lambda (a)
+     (declare ((vector character 3) a))
+     (parse-integer a))
+   (values integer (integer 1 (#.array-dimension-limit)) &optional))
+
+  (assert-type
+   (lambda (a)
+     (parse-integer a :end 2))
+   (values (integer -9 99) (integer 1 2) &optional))
+  (assert-type
+   (lambda (a)
+     (parse-integer a :start 2 :end 5))
+   (values (integer -99 999) (integer 3 5) &optional))
+  (assert-type
+   (lambda (a start end)
+     (declare ((integer 1 3) start)
+              ((integer 4 6) end))
+     (parse-integer a :start start :end end :radix 16))
+   (values (integer -65535 1048575) (integer 2 6) &optional))
+  (assert-type
+   (lambda (a)
+     (parse-integer a :start 2 :end 5 :junk-allowed t))
+   (values (or (integer -99 999) null) (integer 2 5) &optional))
+
+  (assert-type
+   (lambda (a)
+     (declare ((simple-string 5) a))
+     (parse-integer a :start 2 :end nil))
+   (values (integer -99 999) (integer 3 5) &optional))
+  (assert-type
+   (lambda (a)
+     (declare ((simple-string 5) a))
+     (parse-integer a :start 2 :junk-allowed t))
+   (values (or (integer -99 999) null) (integer 2 5) &optional))
+  (assert-type
+   (lambda (a end)
+     (declare ((simple-string 5) a)
+              ((or null (integer 0 2)) end))
+     (parse-integer a :end end))
+   (values (integer -9999 99999) (integer 1 5) &optional))
+  (assert-type
+   (lambda (a end)
+     (declare ((simple-string 2) a)
+              ((integer 0 10) end))
+     (parse-integer a :end end))
+   (values (integer -9 99) (integer 1 2) &optional))
+  (assert-type
+   (lambda (a end)
+     (declare (string a)
+              ((or null (integer 0 3)) end))
+     (parse-integer a :end end))
+   (values integer (integer 1 (#.array-dimension-limit)) &optional))
+
+  (assert-type
+   (lambda (a r)
+     (declare ((integer 2 8) r))
+     (parse-integer a :end 3 :radix r))
+   (values (integer -63 511) (integer 1 3) &optional))
+  (assert-type
+   (lambda (a r)
+     (declare ((member 10 16) r))
+     (parse-integer a :end 2 :radix r))
+   (values (integer -15 255) (integer 1 2) &optional)))
