@@ -615,7 +615,8 @@ are running is not supported."
    (shell :initarg :shell :accessor passwd-shell
           :documentation "Program to use as shell."))
   (:documentation
-   "Instances of this class represent entries in the system's user database."))
+   "Instances of this class represent entries in the system's user database.
+   See e.g. `\\getpwnam(3)`."))
 
 ;;; group database
 #-(or android win32)
@@ -633,7 +634,8 @@ are running is not supported."
         :from-alien sb-int:c-strings->string-list
         :documentation "A list of strings naming members of the group."))
   (:documentation
-   "Instances of this class represent entries in the system's group database."))
+   "Instances of this class represent entries in the system's group database.
+   See e.g. `\\getgrgid(3)`."))
 
 ;; None of the standardized interfaces to the user or group database
 ;; is thread-safe or reentrant, at least with respect to getpwent or
@@ -769,7 +771,8 @@ are running is not supported."
         :documentation "Seconds.")
    (usec :initarg :tv-usec :accessor timeval-usec
          :documentation "Microseconds."))
-  (:documentation "Instances of this class represent time values."))
+  (:documentation "Instances of this class represent time values.
+  See e.g. `\\gettimeofday(2)`."))
 
 (define-protocol-class stat alien-stat ()
   ((mode :initarg :mode :reader stat-mode
@@ -797,7 +800,8 @@ are running is not supported."
           :documentation "Time of last data modification.")
    (ctime :initarg :ctime :reader stat-ctime
           :documentation "Time of last status change."))
-  (:documentation "Instances of this class represent POSIX file metadata."))
+  (:documentation "Instances of this class represent POSIX file metadata.
+  See `\\stat(2)` or `\\stat(3type)`."))
 
 (defmacro define-stat-call (name arg designator-fun type)
   ;; FIXME: this isn't the documented way of doing this, surely?
@@ -876,7 +880,8 @@ are running is not supported."
    (cc :initarg :cc :accessor termios-cc :array-length nccs
        :documentation "Control characters."))
   (:documentation
-   "Instances of this class represent I/O characteristics of the terminal."))
+   "Instances of this class represent I/O characteristics of the terminal.
+   See `\\termios(3)`."))
 
 #-win32
 (progn

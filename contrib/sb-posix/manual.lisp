@@ -139,8 +139,10 @@
   Because sb-posix might not support all semi-standard or
   implementation-dependent members of all structure types on your
   system (patches welcome), here is an enumeration of all supported
-  Lisp objects corresponding to supported POSIX structures, and the
-  supported slots for those structures."
+  Lisp objects corresponding to supported POSIX structures. Names of
+  their accessors start with the name of the corresponding type. For
+  example, accessors of SB-POSIX:DIRENT are SB-POSIX:DIRENT-NAME and
+  SB-POSIX:DIRENT-INO."
   (sb-posix:dirent alien-type)
   #-(or android win32)
   (sb-posix:flock class)

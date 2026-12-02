@@ -8,9 +8,7 @@
         (:import-from #:sb-pcl
          #:string-lines #:whitespacep #:indentation #:blankp
          #:reindent-docstring #:*normalize-sbcl-docstrings*
-         #:markdown-to-plain-text)
-        (:import-from #:sb-alien-internals
-         #:alien-type)))))
+         #:markdown-to-plain-text)))))
 
 #-sb-doc
 (defun sb-manual::generate-texinfo ()

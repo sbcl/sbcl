@@ -222,8 +222,10 @@ structure have a common prefix, that prefix is omitted. For example,
 Because sb-posix might not support all semi-standard or
 implementation-dependent members of all structure types on your
 system (patches welcome), here is an enumeration of all supported
-Lisp objects corresponding to supported POSIX structures, and the
-supported slots for those structures.
+Lisp objects corresponding to supported POSIX structures. Names of
+their accessors start with the name of the corresponding type. For
+example, accessors of @code{sb-posix:dirent} are @code{sb-posix:dirent-name} and
+@code{sb-posix:dirent-ino}.
 
 @anchor{Alien type sb-posix dirent}
 @ttindex @sortas{dirent sb-posix} dirent [sb-posix]
@@ -238,26 +240,31 @@ Class representing locks used in @code{fcntl(2)}.
 @ttindex @sortas{passwd sb-posix} passwd [sb-posix]
 @deffn{Class} sb-posix:passwd
 Instances of this class represent entries in the system's user database.
+See e.g. @code{getpwnam(3)}.
 @end deffn
 @anchor{Class sb-posix group}
 @ttindex @sortas{group sb-posix} group [sb-posix]
 @deffn{Class} sb-posix:group
 Instances of this class represent entries in the system's group database.
+See e.g. @code{getgrgid(3)}.
 @end deffn
 @anchor{Class sb-posix stat}
 @ttindex @sortas{stat sb-posix} stat [sb-posix]
 @deffn{Class} sb-posix:stat
 Instances of this class represent POSIX file metadata.
+See @code{stat(2)} or @code{stat(3type)}.
 @end deffn
 @anchor{Class sb-posix termios}
 @ttindex @sortas{termios sb-posix} termios [sb-posix]
 @deffn{Class} sb-posix:termios
 Instances of this class represent I/O characteristics of the terminal.
+See @code{termios(3)}.
 @end deffn
 @anchor{Class sb-posix timeval}
 @ttindex @sortas{timeval sb-posix} timeval [sb-posix]
 @deffn{Class} sb-posix:timeval
 Instances of this class represent time values.
+See e.g. @code{gettimeofday(2)}.
 @end deffn
 @node sb posix idiosyncracies
 @subsection Functions with Idiosyncratic Bindings
