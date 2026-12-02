@@ -432,7 +432,9 @@
        (assert (equal (locate-symbols "@TEST5") '((0 6))))
        (assert (equal (locate-symbols ":IR1-CONVERT") '((0 12)))))
   (makunbound '@test-section)
-  (makunbound '@test5))
+  (makunbound '@test5)
+  (unexport '@test-section)
+  (unexport '@test5))
 
 
 ;;;; Processing Markdown inline elements
@@ -512,7 +514,8 @@
          (assert (equal (codify-and-link ":START") "@code{:start}"))
          (assert (equal (codify-and-link "[:START") "[@code{:start}"))
          (assert (equal (codify-and-link "{:START") "@{@code{:start}")))
-    (makunbound '@test-section)))
+    (makunbound '@test-section)
+    (unexport '@test-section)))
 
 ;;; Translate backticks, emphasis and codification escapes, while
 ;;; delegating normal text to CODIFY-AND-LINK.

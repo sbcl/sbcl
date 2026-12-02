@@ -51,7 +51,8 @@
 
   Make sure to specify the package you chose in step 1.
 
-  - Build stuff.")
+  - Build stuff."
+  (sb-grovel:grovel-constants-file class))
 
 (defsection @sb-grovel-constants-file
     (:title "Contents of a grovel-constants-file")

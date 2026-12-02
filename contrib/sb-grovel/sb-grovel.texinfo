@@ -68,6 +68,10 @@ Make sure to specify the package you chose in step 1.
 @item Build stuff.
 @end itemize
 
+@anchor{Class sb-grovel grovel-constants-file}
+@ttindex @sortas{grovel-constants-file sb-grovel} grovel-constants-file [sb-grovel]
+@deffn{Class} sb-grovel:grovel-constants-file
+@end deffn
 @node sb grovel constants file
 @subsection Contents of a grovel-constants-file
 

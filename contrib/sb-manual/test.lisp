@@ -26,6 +26,14 @@
                             (xref-locative xref-2)))))
     (sort (copy-seq xrefs) #'xref<)))
 
+(defun downcast (xref)
+  (if (and (eq (xref-locative-type xref) 'variable)
+           (lazy-doc-name-p (xref-name xref)))
+      ;; KLUDGE: There are also CONCEPTs, but we ignore both when
+      ;; checking for missing documentation.
+      (xref (xref-name xref) 'section)
+      xref))
+
 (defun dref-apropos* (package)
   ;; This function reimplements
   #+nil
@@ -55,7 +63,8 @@
       ;; (e.g. (DECLAIM DECLARATION MY-DECL)).
       (when (sb-int:info :declaration :known sym)
         (push (xref sym 'declaration) drefs)))
-    (sort-xrefs drefs)))
+    ;; Downcast VARIABLE -> SECTION
+    (sort-xrefs (mapcar #'downcast drefs))))
 
 (defun undocumentedp (dref)
   (let ((name (xref-name dref))
@@ -86,7 +95,10 @@
 
 ;;; Public packages and documentation statuses
 ;;;
-;;; Format: (PACKAGE-NAME &KEY NOT-NEEDED MISSING)
+;;; Format: (PACKAGE-NAME &KEY UNDOCUMENTED NOT-NEEDED MISSING)
+;;;
+;;; - :UNDOCUMENTED: boolean indicating that the whole package is
+;;;   undocumented
 ;;;
 ;;; - :NOT-NEEDED: definitions that need not be documented. For
 ;;;   example, SB-ALIEN exports CL:*, but (* FUNCTION) and (*
@@ -466,6 +478,125 @@
       ;; Contribs
       #+#.(sb-manual::when-package/reader "SB-ACLREPL")
       (sb-aclrepl)
+      #+#.(sb-manual::when-package/reader "SB-BSD-SOCKETS")
+      (sb-bsd-sockets
+       :missing
+       ((sb-bsd-sockets:address-family-not-supported condition)
+        (sb-bsd-sockets:address-in-use-error condition)
+        (sb-bsd-sockets:bad-file-descriptor-error condition)
+        (sb-bsd-sockets:connection-refused-error condition)
+        (sb-bsd-sockets:host-ent-address generic-function)
+        (sb-bsd-sockets:host-ent-address-type generic-function)
+        (sb-bsd-sockets:host-ent-addresses generic-function)
+        (sb-bsd-sockets:host-ent-aliases generic-function)
+        (sb-bsd-sockets:host-ent-name generic-function)
+        (sb-bsd-sockets:host-not-found-error condition)
+        (sb-bsd-sockets:interrupted-error condition)
+        (sb-bsd-sockets:invalid-argument-error condition)
+        (sb-bsd-sockets:name-service-error condition)
+        (sb-bsd-sockets:name-service-error function)
+        (sb-bsd-sockets:netdb-internal-error condition)
+        (sb-bsd-sockets:netdb-success-error condition)
+        (sb-bsd-sockets:network-unreachable-error condition)
+        (sb-bsd-sockets:no-buffers-error condition)
+        (sb-bsd-sockets:no-recovery-error condition)
+        (sb-bsd-sockets:non-blocking-mode generic-function)
+        (sb-bsd-sockets:not-connected-error condition)
+        (sb-bsd-sockets:operation-in-progress condition)
+        (sb-bsd-sockets:operation-not-permitted-error condition)
+        (sb-bsd-sockets:operation-not-supported-error condition)
+        (sb-bsd-sockets:operation-timeout-error condition)
+        (sb-bsd-sockets:out-of-memory-error condition)
+        (sb-bsd-sockets:protocol-not-supported-error condition)
+        (sb-bsd-sockets:socket-accept generic-function)
+        (sb-bsd-sockets:socket-bind generic-function)
+        (sb-bsd-sockets:socket-close generic-function)
+        (sb-bsd-sockets:socket-connect generic-function)
+        (sb-bsd-sockets:socket-error condition)
+        (sb-bsd-sockets:socket-family generic-function)
+        (sb-bsd-sockets:socket-file-descriptor generic-function)
+        (sb-bsd-sockets:socket-listen generic-function)
+        (sb-bsd-sockets:socket-make-stream generic-function)
+        (sb-bsd-sockets:socket-name generic-function)
+        (sb-bsd-sockets:socket-open-p generic-function)
+        (sb-bsd-sockets:socket-peername generic-function)
+        (sb-bsd-sockets:socket-protocol generic-function)
+        (sb-bsd-sockets:socket-receive generic-function)
+        (sb-bsd-sockets:socket-send generic-function)
+        (sb-bsd-sockets:socket-shutdown generic-function)
+        (sb-bsd-sockets:socket-type generic-function)
+        (sb-bsd-sockets:socket-type-not-supported-error condition)
+        (sb-bsd-sockets:sockopt-bind-to-device function)
+        (sb-bsd-sockets:sockopt-error function)
+        (sb-bsd-sockets:sockopt-priority function)
+        (sb-bsd-sockets:sockopt-receive-buffer function)
+        (sb-bsd-sockets:sockopt-receive-low-water function)
+        (sb-bsd-sockets:sockopt-send-buffer function)
+        (sb-bsd-sockets:sockopt-send-low-water function)
+        (sb-bsd-sockets:sockopt-tcp-keepcnt function)
+        (sb-bsd-sockets:sockopt-tcp-keepidle function)
+        (sb-bsd-sockets:sockopt-tcp-keepintvl function)
+        (sb-bsd-sockets:sockopt-tcp-user-timeout function)
+        (sb-bsd-sockets:sockopt-type function)
+        (sb-bsd-sockets:try-again-error condition)
+        (sb-bsd-sockets:unknown-protocol condition)))
+      #+#.(sb-manual::when-package/reader "SB-CAPSTONE")
+      (sb-capstone :undocumented t)
+      #+#.(sb-manual::when-package/reader "SB-CLTL2")
+      (sb-cltl2 :undocumented t)
+      #+#.(sb-manual::when-package/reader "SB-CONCURRENCY")
+      (sb-concurrency)
+      #+#.(sb-manual::when-package/reader "SB-COVER")
+      (sb-cover
+       :missing
+       ((sb-cover:enable-coverage-logging function)
+        (sb-cover:get-coverage function)
+        (sb-cover:lcov-report function)))
+      #+#.(sb-manual::when-package/reader "SB-EXECUTABLE")
+      (sb-executable :undocumented t)
+      #+#.(sb-manual::when-package/reader "SB-GMP")
+      (sb-gmp :undocumented t)
+      #+#.(sb-manual::when-package/reader "SB-GROVEL")
+      (sb-grovel)
+      #+#.(sb-manual::when-package/reader "SB-INTROSPECT")
+      (sb-introspect)
+      (sb-manual)
+      #+#.(sb-manual::when-package/reader "SB-MD5")
+      (sb-md5
+       :missing
+       ((sb-md5:fill-block function)
+        (sb-md5:fill-block-char function)
+        (sb-md5:fill-block-ub8 function)
+        (sb-md5:finalize-md5-state function)
+        (sb-md5:initial-md5-regs function)
+        (sb-md5:make-md5-state function)
+        (sb-md5:md5-regs type)
+        (sb-md5:md5-state structure)
+        (sb-md5:md5-state-p function)
+        (sb-md5:md5regs-digest function)
+        (sb-md5:update-md5-block function)
+        (sb-md5:update-md5-state function)))
+      #+#.(sb-manual::when-package/reader "SB-MPFR")
+      (sb-mpfr :undocumented t)
+      #+#.(sb-manual::when-package/reader "SB-PERF")
+      (sb-perf :undocumented t)
+      #+#.(sb-manual::when-package/reader "SB-POSIX")
+      ;; FIXME: There are too many missing to list.
+      (sb-posix :undocumented t)
+      #+#.(sb-manual::when-package/reader "SB-QUEUE")
+      (sb-queue)
+      #+#.(sb-manual::when-package/reader "SB-ROTATE-BYTE")
+      (sb-rotate-byte)
+      #+#.(sb-manual::when-package/reader "SB-RT")
+      (sb-rt :undocumented t)
+      #+#.(sb-manual::when-package/reader "SB-SIMD")
+      ;; FIXME: Many are documented by describing the pattern, but
+      ;; there may be true undocumented definitions, too. Also, there
+      ;; are other SB-SIMD-* packages.
+      (sb-simd :undocumented t)
+      ;; @SB-SIMPLE-STREAMS points to Franz.com.
+      #+#.(sb-manual::when-package/reader "SB-SIMPLE-STREAMS")
+      (sb-simple-streams :undocumented t)
       #+#.(sb-manual::when-package/reader "SB-SPROF")
       (sb-sprof))))
 
@@ -481,39 +612,45 @@
             (push (xref (first ref) (second ref)) xrefs))))
     (nreverse xrefs)))
 
-(defun check-documented (package-name not-needed missing)
-  (let* ((not-needed (->xrefs not-needed))
-         (missing (->xrefs missing))
-         (undocumented
-           (set-difference (list-undocumented-in-package package-name)
-                           not-needed :test #'xref=))
-         (not-missing
-           (set-difference missing undocumented :test #'xref=))
-         (undeclared-missing
-           (set-difference undocumented missing :test #'xref=))
-         (package (find-package package-name))
-         (*package* (find-package :cl)))
-    (dolist (dref (sort-xrefs not-missing))
-      (format t "NOT MISSING: (~S ~S) is ~A.~%"
-              (xref-name dref) (xref-locative dref)
-              (or (nth-value 1 (undocumentedp dref))
-                  "not defined")))
-    (dolist (dref (sort-xrefs undeclared-missing))
-      (let ((name (xref-name dref)))
-        (format t "UNDECLARED MISSING: (~S ~S) is not in the manual.~%"
-                name (xref-locative dref))
-        (unless (eq (symbol-package name) package)
-          (format t "  (exported from ~S)~%"
-                  (package-name package)))))
-    (assert (zerop (length undeclared-missing)))
-    (assert (zerop (length not-missing)))))
+(defun check-documented (package-name undocumented not-needed missing)
+  (unless undocumented
+    (let* ((not-needed (->xrefs not-needed))
+           (missing (->xrefs missing))
+           (undocumented
+             (set-difference (list-undocumented-in-package package-name)
+                             not-needed :test #'xref=))
+           (undocumented
+             (remove-if (lambda (xref)
+                          (member (xref-locative-type xref) '(section)))
+                        undocumented))
+           (not-missing
+             (set-difference missing undocumented :test #'xref=))
+           (undeclared-missing
+             (set-difference undocumented missing :test #'xref=))
+           (package (find-package package-name))
+           (*package* (find-package :cl)))
+      (dolist (dref (sort-xrefs not-missing))
+        (format t "NOT MISSING: (~S ~S) is ~A.~%"
+                (xref-name dref) (xref-locative dref)
+                (or (nth-value 1 (undocumentedp dref))
+                    "not defined")))
+      (dolist (dref (sort-xrefs undeclared-missing))
+        (let ((name (xref-name dref)))
+          (format t "UNDECLARED MISSING: (~S ~S) is not in the manual.~%"
+                  name (xref-locative dref))
+          (unless (eq (symbol-package name) package)
+            (format t "  (exported from ~S)~%"
+                    (package-name package)))))
+      (assert (zerop (length undeclared-missing)))
+      (assert (zerop (length not-missing))))))
 
 #.(cons 'progn
         (loop
           for entry in *public-packages*
-          collect (destructuring-bind (package-name &key not-needed missing)
+          collect (destructuring-bind (package-name &key undocumented not-needed
+                                       missing)
                       entry
                     `(test-util:with-test (:name (:documented-public-package
                                                   ,package-name))
-                       (check-documented ',package-name ',not-needed
-                                         ',missing)))))
+                       (check-documented ',package-name ',undocumented
+                                         ',not-needed ',missing)))))
