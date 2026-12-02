@@ -125,7 +125,7 @@
   (float-arg state 'double-float double-reg-sc-number double-stack-sc-number))
 ;;;
 
-(defknown sign-extend ((signed-byte 64) t) fixnum
+(defknown sign-extend ((signed-byte 64) t) (signed-byte 32)
     (foldable flushable movable))
 
 (defoptimizer (sign-extend derive-type) ((x size))

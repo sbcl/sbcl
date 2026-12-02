@@ -68,8 +68,7 @@
 
 ;;;; classes
 
-(sb-xc:deftype name-for-class () t) ; FIXME: disagrees w/ LEGAL-CLASS-NAME-P
-(defknown find-classoid (name-for-class &optional t)
+(defknown find-classoid (symbol &optional t)
   (or classoid null) ())
 (defknown classoid-of (t) classoid (flushable))
 (defknown layout-of (t) layout (flushable))
@@ -102,7 +101,7 @@
 
 (defknown boundp (symbol) boolean (flushable))
 (defknown fboundp ((or symbol cons)) (or null function) (unsafely-flushable))
-(defknown special-operator-p (symbol) t
+(defknown special-operator-p (symbol) boolean
   ;; The set of special operators never changes.
   (movable foldable flushable))
 (defknown set (symbol t) t ()
@@ -286,8 +285,12 @@
     (fixnum t fixnum) boolean
     (foldable flushable movable no-verify-arg-count))
 
-(defknown (two-arg-gcd two-arg-lcm two-arg-and two-arg-ior two-arg-xor two-arg-eqv)
+(defknown (two-arg-and two-arg-ior two-arg-xor two-arg-eqv)
   (integer integer) integer
+  (no-verify-arg-count))
+
+(defknown (two-arg-lcm two-arg-gcd)
+  (integer integer) unsigned-byte
   (no-verify-arg-count))
 
 (defknown conjugate (number) number
@@ -506,7 +509,7 @@
 (defknown single-float-copysign (single-float single-float)
   single-float (movable foldable flushable))
 
-(defknown complex (real &optional real) number
+(defknown complex (real &optional real) (or complex rational)
   (movable foldable flushable))
 
 (defknown (realpart imagpart) (number) real (movable foldable flushable))
@@ -627,9 +630,11 @@
 (defknown (char-upcase char-downcase) (character) character
   (movable foldable flushable))
 (defknown digit-char (unsigned-byte &optional (integer 2 36))
-  (or character null) (movable foldable flushable))
+  (or (character-set ((48 . 102))) null)
+ (movable foldable flushable))
 (defknown char-int (character) %char-code (movable foldable flushable))
-(defknown char-name (character) (or simple-base-string null)
+(defknown char-name (character)
+    simple-base-string ;; can return NIL, but currently it formats Uxxxx
   (movable foldable flushable))
 (defknown name-char (string-designator) (or character null)
   (movable foldable flushable))
@@ -687,7 +692,7 @@
   :result-arg 0)
 (defknown sb-impl::list-nreverse (list) list (important-result no-verify-arg-count)
   :result-arg 0)
-(defknown sb-impl::vector-reverse (vector) vector (no-verify-arg-count))
+(defknown sb-impl::vector-reverse (vector) (simple-array * (*)) (no-verify-arg-count))
 (defknown sb-impl::list-reverse (list) list (no-verify-arg-count))
 
 (defknown make-sequence (type-specifier index
@@ -1076,7 +1081,7 @@
 (defknown sb-impl::stable-sort-list (list function function) list
   (call important-result no-verify-arg-count))
 (defknown sb-impl::sort-vector (vector index index function (or function null))
-  * ; SORT-VECTOR works through side-effect
+  null ; SORT-VECTOR works through side-effect
   (call no-verify-arg-count))
 
 (defknown sb-impl::stable-sort-vector
@@ -1149,8 +1154,8 @@
 (defknown nthcdr (unsigned-byte list) t (foldable unsafely-flushable))
 
 (defknown last (list &optional unsigned-byte) t (foldable flushable))
-(defknown %last0 (list) t (foldable flushable no-verify-arg-count))
-(defknown %last1 (list) t (foldable flushable no-verify-arg-count))
+(defknown %last0 (list) atom (foldable flushable no-verify-arg-count))
+(defknown %last1 (list) list (foldable flushable no-verify-arg-count))
 (defknown %lastn/fixnum (list (and unsigned-byte fixnum)) t (foldable flushable no-verify-arg-count))
 (defknown %lastn/bignum (list (and unsigned-byte bignum)) t (foldable flushable no-verify-arg-count))
 
@@ -1899,7 +1904,7 @@
 ;;; FIXME: complicated MODIFYING
 (defknown format ((or (member nil t) stream string)
                   (or string function) &rest t)
-  (or string null)
+  (or simple-string null)
     (mv-deriver))
 (defknown sb-format::format-error* (string list &rest t &key &allow-other-keys)
     nil)
@@ -1927,11 +1932,11 @@
                            (member nil :host :device
                                    :directory :name
                                    :type :version))
-  generalized-boolean
+  boolean
   ())
 
 (defknown pathname-match-p (pathname-designator pathname-designator)
-  generalized-boolean
+  boolean
   ())
 
 (defknown translate-pathname (pathname-designator
@@ -1943,7 +1948,7 @@
 (defknown logical-pathname (pathname-designator) logical-pathname ())
 (defknown translate-logical-pathname (pathname-designator &key) pathname
   (recursive))
-(defknown load-logical-pathname-translations (string) t ())
+(defknown load-logical-pathname-translations (string) boolean ())
 (defknown logical-pathname-translations (logical-host-designator) list ())
 
 (defknown pathname (pathname-designator) pathname ())
@@ -2024,7 +2029,7 @@
                        (:external-format external-format-designator)
                        (:auto-close t)
                        #+win32 (:overlapped t))
-  (or stream null))
+  (or fd-stream null))
 
 (defknown rename-file (pathname-designator filename)
   (values pathname pathname pathname))
@@ -2059,8 +2064,8 @@
 (defknown %simple-error (condition-designator-head t &rest t) nil)
 (defknown %simple-type-error (condition-designator-head t t t &rest t) nil)
 (defknown cerror (format-control condition-designator-head &rest t) null)
-(defknown invalid-method-error (t format-control &rest t) *) ; FIXME: first arg is METHOD
-(defknown method-combination-error (format-control &rest t) *)
+(defknown invalid-method-error (t format-control &rest t) nil) ; FIXME: first arg is METHOD
+(defknown method-combination-error (format-control &rest t) nil)
 (defknown assert-error (t &rest t) null)
 (defknown check-type-error (t t type-specifier &optional (or null string)) t)
 (defknown check-type-error-trap (t t t) t)
@@ -2181,8 +2186,12 @@
 (defknown identity (t) t (movable foldable flushable)
   :derive-type #'result-type-first-arg)
 
-(defknown constantly (t) function (movable flushable))
-(defknown complement (function) function (movable flushable))
+(defknown constantly (t)
+    (function * (values t &optional))
+    (movable flushable))
+(defknown complement (function)
+    (function * (values boolean &optional))
+    (movable flushable))
 
 ;;;; miscellaneous extensions
 
@@ -2335,7 +2344,7 @@
 (defknown %with-array-data/fp (array index (or index null))
   (values (simple-array * (*)) index index index)
   (foldable flushable no-verify-arg-count))
-(defknown %set-symbol-package ((and symbol (not null)) (or package null)) t ())
+(defknown %set-symbol-package ((and symbol (not null)) (or package null)) (or package null) ())
 (defknown (%coerce-callable-to-fun %coerce-callable-for-call)
     (function-designator)
     function (flushable no-verify-arg-count))
@@ -2477,7 +2486,7 @@
   (movable flushable))
 
 (defknown foreign-symbol-address (simple-string &optional boolean)
-  (values integer boolean)
+  (values integer (eql t))
   (movable flushable))
 
 ;;;; miscellaneous internal utilities
@@ -2603,7 +2612,7 @@
 
 (defknown finalize
     (t (function-designator () *) &key (:dont-save t))
-    *)
+    t)
 
 (defknown (sb-impl::%with-standard-io-syntax
            sb-impl::%with-rebound-io-syntax

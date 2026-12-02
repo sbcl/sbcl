@@ -1815,9 +1815,10 @@ and the number of 0 bits if INTEGER is negative."
 ;;; about "small bignum" zeros.
 (defun two-arg-gcd (u v)
   (declare (muffle-conditions compiler-note)
-           (inline fixnum-gcd))
-  (cond ((eql u 0) (abs v))
-        ((eql v 0) (abs u))
+           (inline fixnum-gcd)
+           (explicit-check))
+  (cond ((eql u 0) (abs (the integer v)))
+        ((eql v 0) (abs (the integer u)))
         (t
          (number-dispatch ((u integer) (v integer))
            ((fixnum fixnum)

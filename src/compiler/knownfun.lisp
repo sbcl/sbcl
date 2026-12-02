@@ -275,11 +275,14 @@
               key-annotation
               return-annotation
               (read-only 0))
-          (labels ((annotation-p (x)
-                     (or (typep x '(or (cons (member function function-designator modifying
-                                              inhibit-flushing))
-                                    (member type-specifier proper-sequence proper-list
-                                     proper-or-dotted-list proper-or-circular-list)))
+          (labels ((annotation-p (x &optional fun-type)
+                     (or (if fun-type
+                             (typep x '(or (cons (member modifying inhibit-flushing))
+                                        #1=(member type-specifier proper-sequence proper-list
+                                            proper-or-dotted-list proper-or-circular-list)))
+                             (typep x '(or (cons (member function function-designator modifying
+                                                  inhibit-flushing))
+                                        #1#)))
                          (when (and foldable-call
                                     (member x '(function-designator function)))
                            (error "Missing function annotation for a foldable function: ~a" name))))
@@ -319,7 +322,7 @@
                            (t
                             type)))
                    (process-return (type)
-                     (cond ((annotation-p type)
+                     (cond ((annotation-p type t)
                             (setf return-annotation (ensure-list type))
                             (strip-annotation type))
                            (t
