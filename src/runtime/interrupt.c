@@ -1617,16 +1617,57 @@ void reset_thread_binding_stack_guard_page(struct thread *th)
     fprintf(stderr, "\n");
 }
 
+#ifndef LISP_FEATURE_WIN32
+static void
+fallback_sigsegv_handler(__attribute__((unused)) int signal,
+                         siginfo_t *info, os_context_t *context)
+{
+    // This calls corruption_warning_and_maybe_lose.
+    lisp_memory_fault_error(context, arch_get_bad_addr(signal, info, context));
+}
+
+void (*sbcl_fallback_sigsegv_handler)  // Settable by user.
+       (int, siginfo_t*, os_context_t*) = fallback_sigsegv_handler;
+#endif
+
+static int stack_guard_p(struct thread *th, os_vm_address_t addr)
+{
+    unsigned int guardsize = os_reported_page_size;
+#if !(defined LISP_FEATURE_WIN32 && defined LISP_FEATURE_C_STACK_IS_CONTROL_STACK)
+#ifdef LISP_FEATURE_STACK_GROWS_DOWNWARD_NOT_UPWARD
+    if (addr >= CONTROL_STACK_HARD_GUARD_PAGE(th) &&
+        addr < CONTROL_STACK_RETURN_GUARD_PAGE(th) + os_vm_page_size)
+        return 1;
+#else
+    if (addr >= CONTROL_STACK_RETURN_GUARD_PAGE(th) &&
+        addr < CONTROL_STACK_HARD_GUARD_PAGE(th) + guardsize)
+        return 1;
+#endif
+#endif
+    if (addr >= BINDING_STACK_RETURN_GUARD_PAGE(th) &&
+        addr < BINDING_STACK_HARD_GUARD_PAGE(th) + guardsize)
+        return 2;
+    if (addr >= ALIEN_STACK_HARD_GUARD_PAGE(th) &&
+        addr < ALIEN_STACK_RETURN_GUARD_PAGE(th) + guardsize)
+        return 3;
+    return 0;
+}
+
 bool handle_guard_page_triggered(os_context_t *context,os_vm_address_t addr)
 {
-    struct thread *th = get_sb_vm_thread();
+  if (addr >= undefined_alien_address &&
+      addr < undefined_alien_address + os_reported_page_size) {
+      arrange_return_to_lisp_function
+          (context, StaticSymbolFunction(UNDEFINED_ALIEN_VARIABLE_ERROR));
+      return 1;
+  }
 
-    unsigned int astk_guard_size = os_reported_page_size; // alien
-    unsigned int bstk_guard_size = os_reported_page_size; // binding
-    __attribute__((unused)) unsigned int
-                 cstk_guard_size = os_vm_page_size;       // control
-
+  struct thread *th = get_sb_vm_thread();
+  switch (stack_guard_p(th, addr)) {
+  case 0:
+    return 0;
 #if !(defined LISP_FEATURE_WIN32 && defined LISP_FEATURE_C_STACK_IS_CONTROL_STACK)
+  case 1: // Control stack
     if(addr >= CONTROL_STACK_HARD_GUARD_PAGE(th) &&
        addr < CONTROL_STACK_HARD_GUARD_PAGE(th) + os_reported_page_size) {
 #ifndef LISP_FEATURE_C_STACK_IS_CONTROL_STACK
@@ -1638,7 +1679,7 @@ bool handle_guard_page_triggered(os_context_t *context,os_vm_address_t addr)
              addr, (void*)os_context_pc(context));
     }
     else if(addr >= CONTROL_STACK_GUARD_PAGE(th) &&
-            addr < CONTROL_STACK_GUARD_PAGE(th) + cstk_guard_size) {
+            addr < CONTROL_STACK_GUARD_PAGE(th) + os_vm_page_size) {
         /* We hit the end of the control stack: disable guard page
          * protection so the error handler has some headroom, protect the
          * previous page so that we can catch returns from the guard page
@@ -1672,10 +1713,8 @@ bool handle_guard_page_triggered(os_context_t *context,os_vm_address_t addr)
 #endif
         arrange_return_to_lisp_function
             (context, StaticSymbolFunction(CONTROL_STACK_EXHAUSTED_ERROR));
-        return 1;
     }
-    else if(addr >= CONTROL_STACK_RETURN_GUARD_PAGE(th) &&
-            addr < CONTROL_STACK_RETURN_GUARD_PAGE(th) + cstk_guard_size) {
+    else {
         /* We're returning from the guard page: reprotect it, and
          * unprotect this one. This works even if we somehow missed
          * the return-guard-page, and hit it on our way to new
@@ -1683,17 +1722,15 @@ bool handle_guard_page_triggered(os_context_t *context,os_vm_address_t addr)
         if (th->state_word.control_stack_guard_page_protected)
             lose("control_stack_guard_page_protected not NIL");
         reset_thread_control_stack_guard_page(th);
-        return 1;
     }
-    else
+    break;
 #endif // !LISP_FEATURE_WIN32
-    if(addr >= BINDING_STACK_HARD_GUARD_PAGE(th) &&
-       addr < BINDING_STACK_HARD_GUARD_PAGE(th) + bstk_guard_size) {
+
+  case 2: // Binding stack
+    if (addr >= BINDING_STACK_HARD_GUARD_PAGE(th)) {
         lose("Binding stack exhausted");
     }
-    else if(addr >= BINDING_STACK_GUARD_PAGE(th) &&
-            addr < BINDING_STACK_GUARD_PAGE(th) + bstk_guard_size) {
-
+    else if (addr >= BINDING_STACK_GUARD_PAGE(th)) {
         lower_thread_binding_stack_guard_page(th);
 
         if (lose_on_corruption_p) {
@@ -1706,19 +1743,17 @@ bool handle_guard_page_triggered(os_context_t *context,os_vm_address_t addr)
         unblock_signals_in_context_and_maybe_warn(context);
         arrange_return_to_lisp_function
             (context, StaticSymbolFunction(BINDING_STACK_EXHAUSTED_ERROR));
-        return 1;
     }
-    else if(addr >= BINDING_STACK_RETURN_GUARD_PAGE(th) &&
-            addr < BINDING_STACK_RETURN_GUARD_PAGE(th) + bstk_guard_size) {
+    else {
         reset_thread_binding_stack_guard_page(th);
-        return 1;
     }
-    else if(addr >= ALIEN_STACK_HARD_GUARD_PAGE(th) &&
-            addr < ALIEN_STACK_HARD_GUARD_PAGE(th) + astk_guard_size) {
+    break;
+
+  case 3: // Alien stack
+    if (addr < ALIEN_STACK_GUARD_PAGE(th)) {
         lose("Alien stack exhausted");
     }
-    else if(addr >= ALIEN_STACK_GUARD_PAGE(th) &&
-            addr < ALIEN_STACK_GUARD_PAGE(th) + astk_guard_size) {
+    else if (addr < ALIEN_STACK_RETURN_GUARD_PAGE(th)) {
         lower_thread_alien_stack_guard_page(th);
 
         /* For the unfortunate case, when the alien stack is
@@ -1726,22 +1761,22 @@ bool handle_guard_page_triggered(os_context_t *context,os_vm_address_t addr)
         unblock_signals_in_context_and_maybe_warn(context);
         arrange_return_to_lisp_function
             (context, StaticSymbolFunction(ALIEN_STACK_EXHAUSTED_ERROR));
-        return 1;
     }
-    else if(addr >= ALIEN_STACK_RETURN_GUARD_PAGE(th) &&
-            addr < ALIEN_STACK_RETURN_GUARD_PAGE(th) + astk_guard_size) {
+    else {
         reset_thread_alien_stack_guard_page(th);
-
-        return 1;
     }
-    else if (addr >= undefined_alien_address &&
-             addr < undefined_alien_address + os_reported_page_size) {
-        arrange_return_to_lisp_function
-            (context, StaticSymbolFunction(UNDEFINED_ALIEN_VARIABLE_ERROR));
-        return 1;
-    }
-    else return 0;
+  }
+  return 1;
 }
+
+#ifndef LISP_FEATURE_WIN32
+void handle_guard_or_memfault(int signal, siginfo_t *info,
+                              os_context_t *context, os_vm_address_t addr)
+{
+    if (!handle_guard_page_triggered(context, addr))
+        sbcl_fallback_sigsegv_handler(signal, info, context);
+}
+#endif
 
 #ifndef LISP_FEATURE_WIN32
 extern void restore_sbcl_signals () {

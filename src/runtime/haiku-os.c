@@ -55,8 +55,7 @@ char *os_get_runtime_executable_path()
 void os_init() {}
 
 static void
-sigsegv_handler(__attribute__((unused)) int signal,
-                siginfo_t *info, os_context_t *context)
+sigsegv_handler(int signal, siginfo_t *info, os_context_t *context)
 {
     /*fprintf(stderr, "SIGSEGV: pc=%p addr=%p\n",
            context->uc_mcontext.rip, info->si_addr);*/
@@ -70,10 +69,7 @@ sigsegv_handler(__attribute__((unused)) int signal,
     if (handle_tls_deref_trap(context, addr)) return;
 #endif
 
-    if (!handle_guard_page_triggered(context, addr)) {
-        //interrupt_handle_now(signal, info, context);
-        lisp_memory_fault_error(context, addr);
-    }
+    handle_guard_or_memfault(signal, info, context, addr);
 }
 
 void

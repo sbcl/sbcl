@@ -140,6 +140,9 @@ extern void handle_trap(os_context_t *context, int trap);
 #ifndef LISP_FEATURE_WIN32
 extern void lisp_memory_fault_error(os_context_t *context,
                                     os_vm_address_t addr);
+extern void handle_guard_or_memfault(int signal, siginfo_t *info,
+                                     os_context_t *context,
+                                     os_vm_address_t addr);
 #endif
 
 #include "thread.h"

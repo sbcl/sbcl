@@ -68,8 +68,7 @@ sigsegv_handler(int signal, siginfo_t *info, os_context_t *context)
     if (handle_tls_deref_trap(context, fault_addr)) return;
 #endif
 
-    if (!handle_guard_page_triggered(context, fault_addr))
-            lisp_memory_fault_error(context, fault_addr);
+    handle_guard_or_memfault(signal, info, context, fault_addr);
 }
 
 void
