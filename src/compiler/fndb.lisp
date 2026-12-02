@@ -1796,8 +1796,9 @@
   :derive-type (read-elt-type-deriver nil 'character t))
 
 (defknown read-delimited-list (character &optional stream-designator t) list ())
-;; FIXME: add a type-deriver => (values (or string eof-value) boolean)
-(defknown read-line (&optional stream-designator t t t) (values t boolean) ())
+(defknown read-line (&optional stream-designator t t t) (values t boolean)
+    ()
+  :derive-type (read-elt-type-deriver nil 'string nil))
 (defknown unread-char (character &optional stream-designator) null ())
 (defknown peek-char (&optional (or character (member nil t))
                                stream-designator t t t) t
