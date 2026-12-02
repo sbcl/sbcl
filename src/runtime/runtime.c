@@ -847,9 +847,8 @@ initialize_lisp(int argc, char *argv[], char *envp[])
      * If not movable, it was already mapped in allocate_spaces(). */
     /* (How seriously should we worry "random malloc() calls" before
      * we get here? There will have been several in dynamic_init();
-     * interrupt_init() can calloc(); dyndebug_init() strdup()s;
-     * gc_init() calloc()s. And any preceding stdio usage might have
-     * malloc()ed too.) */
+     * interrupt_init() can calloc(); gc_init() calloc()s. And any
+     * preceding stdio usage might have malloc()ed too.) */
     struct initfunctions initfun
         = load_core_file(core_string, embedded_core_offset, merge_core_pages);
     if (!initfun.lispfun) lose("couldn't find initial function");

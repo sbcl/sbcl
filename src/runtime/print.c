@@ -61,31 +61,31 @@ dyndebug_init()
         fprintf(stderr, "Bug in dyndebug_init\n");
 
     char *featurelist = getenv("SBCL_DYNDEBUG");
+    int len;
     if (featurelist) {
         int err = 0;
-        featurelist = strdup(featurelist);
         char *ptr = featurelist;
         for (;;) {
-            char *token = strtok(ptr, " ");
-            if (!token) break;
+            ptr += strspn(ptr, " ");
+            if (!(*ptr)) break;
+            len = strcspn(ptr, " ");
             int i;
-            if (!strcmp(token, "all"))
+            if (!strncmp(ptr, "all", len))
                 for (i = 0; i < n_output_flags; i++)
                     *ptrs[i] = 1;
             else {
                 for (i = 0; i < (int)DYNDEBUG_NFLAGS; i++)
-                    if (!strcmp(token, names[i])) {
+                    if (!strncmp(ptr, names[i], len)) {
                         *ptrs[i] = 1;
                         break;
                     }
                 if (i == DYNDEBUG_NFLAGS) {
-                    fprintf(stderr, "No such dyndebug flag: `%s'\n", token);
+                    fprintf(stderr, "No such dyndebug flag: `%.*s'\n", len, ptr);
                     err = 1;
                 }
             }
-            ptr = 0;
+            ptr += len;
         }
-        free(featurelist);
         if (err) {
             fprintf(stderr, "Valid flags are:\n");
             fprintf(stderr, "  all  ;enables all of the following:\n");
