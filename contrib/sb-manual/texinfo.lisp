@@ -36,6 +36,8 @@
       ((setf)
        (or (sb-int:info :setf :expander name)
            (ignore-errors (fdefinition `(setf ,name)))))
+      ((alien-type)
+       (sb-int:info :source-location :alien-type name))
       (t
        (cond ((eq locative-type (dummy 'macro))
               (ignore-errors (macro-function name)))
@@ -53,7 +55,8 @@
 ;;; Texinfo output.
 (defun %arglist (xref)
   (case (xref-locative-type xref)
-    ((package constant variable type structure class condition declaration nil)
+    ((package constant variable type structure class condition alien-type
+              declaration nil)
      nil)
     (method
      ;; Add the specializers to method arglists. Cargo-culted from
@@ -164,7 +167,7 @@
                  (documentation name 'function))
                 ((method)
                  (documentation (lookup-method-xref xref) t))
-                ((type class structure condition)
+                ((type class structure condition alien-type)
                  (documentation name 'type))
                 ((setf)
                  (documentation name 'setf))
@@ -209,6 +212,8 @@
      (values "Declaration" "ddindex"))
     (setf
      (values "Setf" "ffindex"))
+    (alien-type
+     (values "Alien type" "ttindex"))
     (t
      (cond
        ((eq locative-type (dummy 'constant))

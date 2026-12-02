@@ -141,6 +141,7 @@
   system (patches welcome), here is an enumeration of all supported
   Lisp objects corresponding to supported POSIX structures, and the
   supported slots for those structures."
+  (sb-posix:dirent alien-type)
   #-(or android win32)
   (sb-posix:flock class)
   #-(or android win32)

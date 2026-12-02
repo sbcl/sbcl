@@ -225,6 +225,10 @@ system (patches welcome), here is an enumeration of all supported
 Lisp objects corresponding to supported POSIX structures, and the
 supported slots for those structures.
 
+@anchor{Alien type sb-posix dirent}
+@ttindex @sortas{dirent sb-posix} dirent [sb-posix]
+@deffn{Alien type} sb-posix:dirent
+@end deffn
 @anchor{Class sb-posix flock}
 @ttindex @sortas{flock sb-posix} flock [sb-posix]
 @deffn{Class} sb-posix:flock
