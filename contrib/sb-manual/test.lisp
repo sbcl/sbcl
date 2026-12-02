@@ -563,19 +563,16 @@
       (sb-manual)
       #+#.(sb-manual::when-package/reader "SB-MD5")
       (sb-md5
-       :missing
+       :not-needed
+       ;; Low-level interface with (SAFETY 0) (DEBUG 0), which makes
+       ;; it unsafe and loses the arglists.
        ((sb-md5:fill-block function)
         (sb-md5:fill-block-char function)
         (sb-md5:fill-block-ub8 function)
-        (sb-md5:finalize-md5-state function)
         (sb-md5:initial-md5-regs function)
-        (sb-md5:make-md5-state function)
         (sb-md5:md5-regs type)
-        (sb-md5:md5-state structure)
-        (sb-md5:md5-state-p function)
         (sb-md5:md5regs-digest function)
-        (sb-md5:update-md5-block function)
-        (sb-md5:update-md5-state function)))
+        (sb-md5:update-md5-block function)))
       #+#.(sb-manual::when-package/reader "SB-MPFR")
       (sb-mpfr :undocumented t)
       #+#.(sb-manual::when-package/reader "SB-PERF")

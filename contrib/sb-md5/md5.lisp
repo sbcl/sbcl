@@ -110,7 +110,7 @@
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defmacro assemble-ub32 (a b c d)
-    "Assemble an ub32 value from the given (unsigned-byte 8) values,
+    "Assemble an ub32 value from the given (UNSIGNED-BYTE 8) values,
 where a is the intended low-order byte and d the high-order byte."
     #+lw-int32
     `(lw-int32-no-overflow
@@ -357,7 +357,7 @@ B, C, and D accordingly."
 
 (declaim (inline fill-block fill-block-ub8 fill-block-char))
 (defun fill-block-ub8 (block buffer offset)
-  "Convert a complete 64 (unsigned-byte 8) input vector segment
+  "Convert a complete 64 (UNSIGNED-BYTE 8) input vector segment
 starting from OFFSET into the given 16 word MD5 block."
   (declare (type (integer 0 #.(- most-positive-fixnum 64)) offset)
            (type md5-block block)
@@ -411,7 +411,7 @@ starting from OFFSET into the given 16 word MD5 block."
 
 (defun fill-block (block buffer offset)
   "Convert a complete 64 byte input vector segment into the given 16
-word MD5 block.  This currently works on (unsigned-byte 8) and
+word MD5 block.  This currently works on (UNSIGNED-BYTE 8) and
 character simple-arrays, via the functions FILL-BLOCK-UB8 and
 FILL-BLOCK-CHAR respectively.  Note that it will not work correctly
 on character simple-arrays if CHAR-CODE-LIMIT is greater than 256."
@@ -431,7 +431,7 @@ on character simple-arrays if CHAR-CODE-LIMIT is greater than 256."
 (declaim (inline md5regs-digest))
 (defun md5regs-digest (regs)
   "Create the final 16 byte message-digest from the MD5 working state
-in REGS.  Returns a (simple-array (unsigned-byte 8) (16))."
+in REGS.  Returns a `(SIMPLE-ARRAY (UNSIGNED-BYTE 8) (16))`."
   (declare (optimize (speed 3) (safety 0) (space 0) (debug 0)
                      #+lw-int32 (float 0) #+lw-int32 (hcl:fixnum-safety 0))
            (type md5-regs regs))
@@ -511,7 +511,7 @@ starting at BUFFER-OFFSET."
 
 (defun update-md5-state (state sequence &key (start 0) (end (length sequence)))
   "Update the given md5-state from SEQUENCE, which is either a
-simple-string or a simple-array with element-type (unsigned-byte 8),
+simple-string or a simple-array with element-type (UNSIGNED-BYTE 8),
 bounded by START and END, which must be numeric bounding-indices.
 Note that usage on simple-strings is DEPRECATED, since this will not
 work correctly if CHAR-CODE-LIMIT is more than 256.  String input
@@ -591,7 +591,7 @@ by processing any remaining input in its buffer, with suitable padding
 and appended bit-length, as specified by the MD5 standard.
 
 The resulting MD5 message-digest is returned as an array of sixteen
-(unsigned-byte 8) values.  Calling UPDATE-MD5-STATE after a call to
+(UNSIGNED-BYTE 8) values.  Calling UPDATE-MD5-STATE after a call to
 FINALIZE-MD5-STATE results in unspecified behavior."
   (declare (type md5-state state)
            (optimize (speed 3) (safety 1) (space 0) (debug 1) #+lw-int32 (float 0)))
@@ -634,9 +634,7 @@ FINALIZE-MD5-STATE results in unspecified behavior."
 
 (defun md5sum-sequence (sequence &key (start 0) end)
   "Calculate the MD5 message-digest of data in SEQUENCE, which should
-be a 1d SIMPLE-ARRAY with element type (UNSIGNED-BYTE 8). On CMUCL
-and SBCL non-simple and non-1d arrays with this element-type are also
-supported."
+be an ARRAY with element type (UNSIGNED-BYTE 8)."
   (declare (optimize (speed 3) (safety 3) (space 0) (debug 1))
            (type (vector (unsigned-byte 8)) sequence) (type fixnum start))
   (locally
@@ -667,10 +665,9 @@ supported."
 (defun md5sum-string (string &key (external-format :default) (start 0) end)
   "Calculate the MD5 message-digest of the binary representation of
 STRING (as octets) in the external format specified by
-EXTERNAL-FORMAT. The boundaries START and END refer to character
-positions in the string, not to octets in the resulting binary
-representation.  The permissible external format specifiers are
-determined by the underlying implementation."
+EXTERNAL-FORMAT (see SB-MANUAL:@SUPPORTED-EXTERNAL-FORMATS). The
+boundaries START and END refer to character positions in the string,
+not to octets in the resulting binary representation."
   (declare (optimize (speed 3) (safety 3) (space 0) (debug 1))
            (type string string) (type fixnum start)
            (ignorable external-format))

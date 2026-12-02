@@ -3,8 +3,11 @@
 @node sb md5
 @section sb-md5
 
-The @code{sb-md5} module implements the RFC1321 MD5 Message Digest
-Algorithm.
+The @code{sb-md5} module implements the @uref{https://www.rfc-editor.org/info/rfc1321/, RFC1321 MD5 Message
+Digest Algorithm}, based
+on version 2.0.4 of @uref{https://github.com/pmai/md5, Pierre Mai's MD5 library}.
+
+@strong{High-level interface}
 
 @anchor{Function sb-md5 md5sum-file}
 @ffindex @sortas{md5sum-file sb-md5} md5sum-file [sb-md5]
@@ -15,9 +18,7 @@ Calculate the MD5 message-digest of the file specified by @code{pathname}.
 @ffindex @sortas{md5sum-sequence sb-md5} md5sum-sequence [sb-md5]
 @deffn{Function} sb-md5:md5sum-sequence sequence &key (start 0) end
 Calculate the MD5 message-digest of data in @code{sequence}, which should
-be a 1d @code{simple-array} with element type (@code{unsigned-byte} 8). On CMUCL
-and SBCL non-simple and non-1d arrays with this element-type are also
-supported.
+be an @code{array} with element type (@code{unsigned-byte} 8).
 @end deffn
 @anchor{Function sb-md5 md5sum-stream}
 @ffindex @sortas{md5sum-stream sb-md5} md5sum-stream [sb-md5]
@@ -32,16 +33,51 @@ DEPRECATED, as this will not work correctly on implementations with
 @deffn{Function} sb-md5:md5sum-string string &key (external-format :default) (start 0) end
 Calculate the MD5 message-digest of the binary representation of
 @code{string} (as octets) in the external format specified by
-@code{external-format}. The boundaries @code{start} and @code{end} refer to character
-positions in the string, not to octets in the resulting binary
-representation.  The permissible external format specifiers are
-determined by the underlying implementation.
+@code{external-format} (see @ref{supported external formats}). The
+boundaries @code{start} and @code{end} refer to character positions in the string,
+not to octets in the resulting binary representation.
 @end deffn
-The implementation for CMUCL was largely done by Pierre Mai, with help
-from members of the @code{cmucl-help} mailing list. Since CMUCL and SBCL
-are similar in many respects, it was not too difficult to extend the
-low-level implementation optimizations for CMUCL to SBCL. Following
-this, SBCL's compiler was extended to implement efficient
+@strong{Lower-level interface}
+
+@anchor{Function sb-md5 make-md5-state}
+@ffindex @sortas{make-md5-state sb-md5} make-md5-state [sb-md5]
+@deffn{Function} sb-md5:make-md5-state
+@end deffn
+@anchor{Structure sb-md5 md5-state}
+@ttindex @sortas{md5-state sb-md5} md5-state [sb-md5]
+@deffn{Structure} sb-md5:md5-state
+@end deffn
+@anchor{Function sb-md5 md5-state-p}
+@ffindex @sortas{md5-state-p sb-md5} md5-state-p [sb-md5]
+@deffn{Function} sb-md5:md5-state-p object
+@end deffn
+@anchor{Function sb-md5 update-md5-state}
+@ffindex @sortas{update-md5-state sb-md5} update-md5-state [sb-md5]
+@deffn{Function} sb-md5:update-md5-state state sequence &key (start 0) (end (length sequence))
+Update the given md5-state from @code{sequence}, which is either a
+simple-string or a simple-array with element-type (@code{unsigned-byte} 8),
+bounded by @code{start} and @code{end}, which must be numeric bounding-indices.
+Note that usage on simple-strings is DEPRECATED, since this will not
+work correctly if @code{char-code-limit} is more than 256.  String input
+should be converted to (@code{unsigned-byte} 8) simple-arrays with
+external-format conversion routines beforehand.
+@end deffn
+@anchor{Function sb-md5 finalize-md5-state}
+@ffindex @sortas{finalize-md5-state sb-md5} finalize-md5-state [sb-md5]
+@deffn{Function} sb-md5:finalize-md5-state state
+If the given md5-state has not already been finalized, finalize it,
+by processing any remaining input in its buffer, with suitable padding
+and appended bit-length, as specified by the MD5 standard.
+
+The resulting MD5 message-digest is returned as an array of sixteen
+(@code{unsigned-byte} 8) values.  Calling @code{update-md5-state} after a call to
+@code{finalize-md5-state} results in unspecified behavior.
+@end deffn
+The original implementation for CMUCL was largely done by Pierre Mai,
+with help from members of the @code{cmucl-help} mailing list. Since CMUCL
+and SBCL are similar in many respects, it was not too difficult to
+extend the low-level implementation optimizations for CMUCL to SBCL.
+Following this, SBCL's compiler was extended to implement efficient
 compilation of modular arithmetic (@ref{modular arithmetic}), which
 enabled the implementation to be expressed in portable arithmetical
 terms, apart from the use of @ref{sb rotate byte} for bitwise rotation.
