@@ -180,7 +180,7 @@
                        (if (member :sb-xc sb-xc:*features*)
                            ;; If :sb-xc is present, then we're cross-compiling.
                            ;; CROSS-TYPEP should not see any unknowns.
-                           '()
+                           '(fd-stream) ;; or maybe just this?
                            ;; If :sb-xc is absent, then we're either running CL:COMPILE
                            ;; or CL:LOAD in make-host-1.
                            ;; It is permissible to make forward references to the following
@@ -188,7 +188,7 @@
                            '(hash-table lexenv sb-c::abstract-lexenv
                              condition restart
                              pathname sb-impl::host sb-impl::pattern
-                             synonym-stream
+                             synonym-stream fd-stream
                              ;; why on earth is LABEL needed here?
                              sb-assem:label))))
                  #+nil (format t "~&(XTYPEP '~S '~S) -> (NIL T)~%" obj spec)
