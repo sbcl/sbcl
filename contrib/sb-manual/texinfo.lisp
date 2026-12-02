@@ -8,6 +8,11 @@
       (find-method gf (butlast (xref-locative-args xref))
                    (first (last (xref-locative-args xref)))))))
 
+(defun lookup-accessor-xref (xref)
+  (let ((gf (ignore-errors (fdefinition (xref-name xref)))))
+    (when (typep gf 'generic-function)
+      (find-method gf nil (xref-locative-args xref)))))
+
 (defun xref-defined-p (xref)
   (let ((name (xref-name xref))
         (locative-type (xref-locative-type xref)))
@@ -37,6 +42,8 @@
              ((or (eq locative-type (dummy 'setf-function))
                   (eq locative-type (dummy 'setf-generic-function)))
               (ignore-errors (fdefinition name)))
+             ((eq locative-type (dummy 'accessor))
+              (lookup-accessor-xref xref))
              (t
               (assert nil () "Unexpected locative type in ~S."
                       xref)))))))
@@ -170,6 +177,8 @@
                         (documentation (fdefinition name) t))
                        ((eq locative-type (dummy 'setf-generic-function))
                         (documentation (fdefinition name) t))
+                       ((eq locative-type (dummy 'accessor))
+                        (documentation (lookup-accessor-xref xref) t))
                        (t
                         (assert nil () "Unexpected locative type in ~S."
                                 xref))))))
@@ -210,6 +219,8 @@
         (values "Setf function" "ffindex"))
        ((eq locative-type (dummy 'setf-generic-function))
         (values "Setf generic function" "ffindex"))
+       ((eq locative-type (dummy 'accessor))
+        (values "Accessor" "ffindex"))
        (t
         (assert nil () "Unexpected locative type ~S." locative-type))))))
 

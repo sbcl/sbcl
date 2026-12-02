@@ -47,6 +47,7 @@
     (macro :dref)
     (constant :dref)
     (structure-accessor :dref)
+    (accessor :dref)
     (symbol-macro :dref)
     (setf-function :dref)
     (setf-generic-function :dref)
