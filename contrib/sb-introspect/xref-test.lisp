@@ -10,9 +10,9 @@
 (in-package :sb-introspect-test/xref)
 
 (defmacro define-xref-test (name form result)
-  `(deftest ,name
-       (sort (mapcar #'first ,form) #'string< :key #'princ-to-string)
-     ,(sort (copy-list result) #'string< :key #'princ-to-string)))
+  `(with-test (:name ,(sb-int:keywordicate name))
+     (assert (equal (sort (mapcar #'first ,form) #'string< :key #'princ-to-string)
+                    ',(sort (copy-list result) #'string< :key #'princ-to-string)))))
 
 (define-xref-test who-calls.1
     (who-calls 'foo)

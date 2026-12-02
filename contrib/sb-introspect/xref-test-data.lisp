@@ -8,7 +8,7 @@
 ;;;; files for more information.
 
 (defpackage :sb-introspect-test/xref
-  (:import-from #:test-util #:deftest)
+  (:import-from #:test-util #:with-test)
   (:use "SB-INTROSPECT" "CL"))
 
 (in-package :sb-introspect-test/xref)
