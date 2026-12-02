@@ -28,9 +28,6 @@
 #include "genesis/symbol.h"
 
 #define REAL_LRA_SLOT 0
-#ifdef reg_LRA
-#define KNOWN_RETURN_P_SLOT 1
-#endif
 
 static void *compute_pc(lispobj code_obj, int pc_offset)
 {
@@ -121,8 +118,9 @@ void handle_breakpoint(os_context_t *context)
 
 void *handle_fun_end_breakpoint(os_context_t *context)
 {
-    lispobj code, lra;
+    lispobj code;
     struct code *codeptr;
+    void *return_pc;
     DX_ALLOC_SAP(context_sap, context);
 #ifdef LISP_FEATURE_TLS_BASED_MV_RETURN
     struct thread *th = get_sb_vm_thread();
@@ -153,28 +151,16 @@ void *handle_fun_end_breakpoint(os_context_t *context)
              code,
              context_sap);
 
-    lra = codeptr->constants[REAL_LRA_SLOT];
-
-#if defined LISP_FEATURE_PPC || defined LISP_FEATURE_PPC64 || defined LISP_FEATURE_SPARC
-    /* These return with the LRA in reg_LRA, which the caller computes
-     * its CODE from, so restore the one the breakpoint rerouted from
-     * the component and offset the starter stored.  MIPS should as
-     * well, but hasn't been fixed yet. */
-    {
-        void *return_pc = compute_pc(lra, fixnum_value(codeptr->constants[REAL_LRA_SLOT+1]));
-        *os_context_register_addr(context, reg_LRA) = (uword_t)return_pc;
-        lra = (lispobj)return_pc;
-    }
-#else
+    /* The return the breakpoint rerouted, from the code and offset
+     * the starter stored. */
+    return_pc = compute_pc(codeptr->constants[REAL_LRA_SLOT],
+                           fixnum_value(codeptr->constants[REAL_LRA_SLOT+1]));
+    /* The caller may compute its CODE from the address it returned
+     * with, which is still the one into the breakpoint's code. */
 #ifdef reg_LRA
-    /*
-     * With the known-return convention, we definitely do NOT want to
-     * mangle the CODE register because it isn't pointing to the bogus
-     * LRA but to the actual routine.
-     */
-    if (codeptr->constants[KNOWN_RETURN_P_SLOT] == NIL)
-        *os_context_register_addr(context, reg_CODE) = lra;
-#endif
+    *os_context_register_addr(context, reg_LRA) = (uword_t)return_pc;
+#elif defined reg_RA
+    *os_context_register_addr(context, reg_RA) = (uword_t)return_pc;
 #endif
 
     undo_fake_foreign_function_call(context);
@@ -184,18 +170,14 @@ void *handle_fun_end_breakpoint(os_context_t *context)
     th->state_word.mv_count = saved_mv_count;
     th->breakpoint_misc = old_misc;
 #endif
-#if defined LISP_FEATURE_PPC || defined LISP_FEATURE_PPC64
-    return (void *)lra;
-#elif defined LISP_FEATURE_SPARC
+#ifdef LISP_FEATURE_SPARC
     /* The LRA is the address of the JMPL of the call, which returns
      * past it and its delay slot.  The code of the breakpoint left
      * the values in the multiple value convention, whose return is
      * the first. */
-    return (void *)(lra + 8);
-#elif defined(reg_LRA)
-    return (void *)(lra-OTHER_POINTER_LOWTAG+sizeof(lispobj));
+    return (char *)return_pc + 8;
 #else
-    return compute_pc(lra, fixnum_value(codeptr->constants[REAL_LRA_SLOT+1]));
+    return return_pc;
 #endif
 }
 
