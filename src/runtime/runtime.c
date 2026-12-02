@@ -64,9 +64,22 @@
 struct timespec lisp_init_time;
 
 static char libpath[] = "../lib/sbcl";
+/* Lisp consults these at some point or other. */
 char *sbcl_runtime_home;
 char *sbcl_runtime;
+char *core_string;
+#ifdef LISP_FEATURE_WIN32
+    wchar_t
+#else
+    char
+#endif
+    **posix_argv;
 
+/* These are just stray globals that get frobbed during runtime
+ * startup. */
+static os_vm_offset_t embedded_core_offset;
+static int merge_core_pages;
+static bool disable_lossage_handler_p;
 
 /*
  * helper functions for dealing with command line args
@@ -367,14 +380,6 @@ parse_size_arg(char *arg, char *arg_name)
   return res;
 }
 
-#ifdef LISP_FEATURE_WIN32
-    wchar_t
-#else
-    char
-#endif
-    **posix_argv;
-
-char *core_string;
 
 static void print_environment(int argc, char *argv[], char *envp[])
 {
@@ -659,50 +664,35 @@ parse_argv(struct memsize_options memsize_options,
     return o;
 }
 
-void dyndebug_init(void);
-
-int
-initialize_lisp(int argc, char *argv[], char *envp[])
+/* Configure many globals that can be set from or affected by argv,
+ * environ, our runtime file's contents, or other file system
+ * state. At present, these are:
+ *
+ * dynamic_space_size
+ * thread_control_stack_size
+ * dynamic_values_bytes
+ * noinform (techically a struct member, but it's the only member)
+ * lossage_handler
+ * lose_on_corruption_p
+ * sbcl_runtime
+ * sbcl_runtime_home
+ * posix_argv
+ * core_string
+ * embedded_core_offset
+ * merge_core_pages
+ * disable_lossage_handler_p
+ */
+void
+dynamic_init(int argc, char **argv, char **envp)
 {
-#ifdef LISP_FEATURE_WIN32
-    /* Exception handling support structure. Evil Win32 hack. */
-    struct lisp_exception_frame exception_frame;
-#endif
-#ifdef LISP_FEATURE_UNIX
-#ifdef LISP_FEATURE_OS_PROVIDES_CLOCK_GETTIME
-    clock_gettime(
-#ifdef LISP_FEATURE_LINUX
-        CLOCK_MONOTONIC_COARSE
-#else
-        CLOCK_MONOTONIC
-#endif
-        , &lisp_init_time);
-#else
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    lisp_init_time.tv_sec = tv.tv_sec;
-    lisp_init_time.tv_nsec = tv.tv_usec * 1000;
-#endif
-#endif
-
-    /* the name of the core file we're to execute. Note that this is
-     * a malloc'ed string which should be freed eventually. */
     char *core = 0;
 
-    os_vm_offset_t embedded_core_offset = 0;
+    embedded_core_offset = 0;
+    merge_core_pages = -1;
+    disable_lossage_handler_p = -1;
 
     struct memsize_options memsize_options;
     memsize_options.present_in_core = 0;
-    extern void sb_query_os_page_size();
-    sb_query_os_page_size();
-
-    bool have_hardwired_spaces = os_preinit(argv, envp);
-
-    interrupt_init();
-#ifdef LISP_FEATURE_UNIX
-    /* Use SETMASK instead of BLOCK to clear the inhereted sigmask. */
-    thread_sigmask(SIG_SETMASK, &blockable_sigset, 0);
-#endif
 
     /* Check early to see if this executable has an embedded core,
      * which also populates runtime_options if the core has runtime
@@ -753,14 +743,6 @@ initialize_lisp(int argc, char *argv[], char *envp[])
 #endif
     thread_control_stack_size &= ~(sword_t)(CONTROL_STACK_ALIGNMENT_BYTES-1);
 
-    os_init();
-    dyndebug_init();
-    // FIXME: if the 'have' flag is 0 and you've disabled disabling of ASLR
-    // then we haven't done an exec(), nor unmapped the mappings that were obtained
-    // already obtained (if any) so it is unhelpful to try again here.
-    if (!have_hardwired_spaces) allocate_hardwired_spaces(1);
-    gc_init();
-
     /* If no core file was specified, look for one. */
     core = options.core;
     if (!core && !(core = search_for_core())) {
@@ -786,11 +768,6 @@ initialize_lisp(int argc, char *argv[], char *envp[])
     if (embedded_core_offset)
         lisp_startup_options.noinform = 1;
 
-    if (!lisp_startup_options.noinform) {
-        print_banner();
-        fflush(stdout);
-    }
-
     if (embedded_core_offset == 0) {
         /* Here we make a last attempt at recognizing an embedded core,
          * so that a file with an embedded core is a valid argument to
@@ -804,21 +781,84 @@ initialize_lisp(int argc, char *argv[], char *envp[])
             embedded_core_offset = offset;
     }
 
+    /* Pass core filename and the processed argv into Lisp. They'll
+     * need to be processed further there, to do locale conversion.
+     */
+    core_string = core;
+    posix_argv = options.argv;
+}
+
+void dyndebug_init(void);
+
+int
+initialize_lisp(int argc, char *argv[], char *envp[])
+{
+#ifdef LISP_FEATURE_WIN32
+    /* Exception handling support structure. Evil Win32 hack. */
+    struct lisp_exception_frame exception_frame;
+#endif
+#ifdef LISP_FEATURE_UNIX
+#ifdef LISP_FEATURE_OS_PROVIDES_CLOCK_GETTIME
+    clock_gettime(
+#ifdef LISP_FEATURE_LINUX
+        CLOCK_MONOTONIC_COARSE
+#else
+        CLOCK_MONOTONIC
+#endif
+        , &lisp_init_time);
+#else
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    lisp_init_time.tv_sec = tv.tv_sec;
+    lisp_init_time.tv_nsec = tv.tv_usec * 1000;
+#endif
+#endif
+
+    extern void sb_query_os_page_size();
+    sb_query_os_page_size();
+
+    bool have_hardwired_spaces = os_preinit(argv, envp);
+
+    interrupt_init();
+#ifdef LISP_FEATURE_UNIX
+    /* Use SETMASK instead of BLOCK to clear the inhereted sigmask. */
+    thread_sigmask(SIG_SETMASK, &blockable_sigset, 0);
+#endif
+
+    dynamic_init(argc, argv, envp);
+    os_init();
+    dyndebug_init();
+    // FIXME: if the 'have' flag is 0 and you've disabled disabling of ASLR
+    // then we haven't done an exec(), nor unmapped the mappings that were obtained
+    // already obtained (if any) so it is unhelpful to try again here.
+    if (!have_hardwired_spaces) allocate_hardwired_spaces(1);
+    gc_init();
+
+    if (!lisp_startup_options.noinform) {
+        print_banner();
+        fflush(stdout);
+    }
+
     globals_init();
 
     /* Doing this immediately after the core has been located
      * and before any random malloc() calls occur improves the chance
      * of mapping dynamic space at our preferred address (if movable).
      * If not movable, it was already mapped in allocate_spaces(). */
+    /* (How seriously should we worry "random malloc() calls" before
+     * we get here? There will have been several in dynamic_init();
+     * interrupt_init() can calloc(); dyndebug_init() strdup()s;
+     * gc_init() calloc()s. And any preceding stdio usage might have
+     * malloc()ed too.) */
     struct initfunctions initfun
-        = load_core_file(core, embedded_core_offset, options.merge_core_pages);
+        = load_core_file(core_string, embedded_core_offset, merge_core_pages);
     if (!initfun.lispfun) lose("couldn't find initial function");
 
 #if defined(SVR4) || defined(__linux__) || defined(__NetBSD__) || defined(__HAIKU__)
     tzset();
 #endif
 
-    if (!options.disable_lossage_handler_p)
+    if (disable_lossage_handler_p)
         enable_lossage_handler();
 
 #ifdef LISP_FEATURE_OS_PROVIDES_DLOPEN
@@ -854,12 +894,6 @@ initialize_lisp(int argc, char *argv[], char *envp[])
 /*     wos_install_interrupt_handlers(handler); */
     wos_install_interrupt_handlers(&exception_frame);
 #endif
-
-    /* Pass core filename and the processed argv into Lisp. They'll
-     * need to be processed further there, to do locale conversion.
-     */
-    core_string = core;
-    posix_argv = options.argv;
 
     create_main_lisp_thread(initfun.lispfun);
     return 0;
