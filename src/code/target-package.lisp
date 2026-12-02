@@ -1140,6 +1140,7 @@ Experimental: interface subject to change."
                (new-length (min (+ current-length 10) +package-id-overflow+))
                (new-vector (make-array new-length :initial-element nil)))
           (replace new-vector vector)
+          (sb-thread:barrier (:write))
           (setf *id->package* new-vector)
           (setf new-id current-length
                 vector new-vector)))
@@ -1159,10 +1160,12 @@ Experimental: interface subject to change."
           for hash in new-hashes
           do (setf (aref new-keys i) name)
              (setf (aref new-keys (1+ i)) hash))
+    (sb-thread:barrier (:write))
     (when namelist
       (let* ((old-table *all-packages*)
              (new-table (pkgtable-insert old-table package new-keys)))
         (unless (eq old-table new-table)
+          (sb-thread:barrier (:write))
           (setq *all-packages* new-table))
         ;; Do these assignments only when NAMELIST is non-nil - i.e. if not deleting
         ;; the package - so that we don't see a nameless package in the table.
