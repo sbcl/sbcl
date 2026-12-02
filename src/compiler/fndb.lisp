@@ -1820,6 +1820,12 @@
           (:end sequence-end)
           (:preserve-whitespace t))
   (values t index))
+
+(defknown (sb-impl::%read-from-string sb-impl::%read-from-string/safe)
+    (string t t index (or null index) t)
+    (values t index)
+    (no-verify-arg-count))
+
 (defknown parse-integer
   (string &key
           (:start index)

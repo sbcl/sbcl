@@ -4613,6 +4613,12 @@
       (index-into-sequence-derive-type sequence start end)
     (make-numeric-type 'integer min max)))
 
+(defoptimizers derive-type (sb-impl::%read-from-string sb-impl::%read-from-string/safe)
+    ((string eof-error-p eof-value start end preserve-whitespace))
+  (multiple-value-bind (min max)
+      (index-into-sequence-derive-type string start end)
+    (make-values-type (list *universal-type* (make-numeric-type 'integer min max)))))
+
 (defoptimizers constants
     (nth nthcdr
      %adjoin %adjoin-eq %adjoin-key %adjoin-test %adjoin-key-eq %adjoin-key-test %adjoin-key-test-not
