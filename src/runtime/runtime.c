@@ -697,33 +697,50 @@ dynamic_init(int argc, char **argv, char **envp)
     /* Check early to see if this executable has an embedded core,
      * which also populates runtime_options if the core has runtime
      * options */
-    sbcl_runtime = os_get_runtime_executable_path();
-    if (sbcl_runtime) {
-        os_vm_offset_t offset = search_for_embedded_core(sbcl_runtime, &memsize_options);
+    char *os_pn, *fs_pn = NULL;
+    os_vm_offset_t offset;
+    if ((os_pn = os_get_runtime_executable_path())) {
+        offset = search_for_embedded_core(os_pn, &memsize_options);
         if (offset != -1) {
-            core = sbcl_runtime;
+            sbcl_runtime = os_pn;
+            core = os_pn;
             embedded_core_offset = offset;
         }
     }
 
-    if (!core) {
-        char *exe_path = search_for_executable(argv[0]);
-        if (exe_path && !(sbcl_runtime && strcmp(sbcl_runtime, exe_path) == 0)) {
-            os_vm_offset_t offset = search_for_embedded_core(exe_path, &memsize_options);
+    /* The OS method can return the dynamic linker's pathname if we're
+     * invoked by '/lib/ld.so <executable>'. So try one found in $PATH
+     * when it's not the same string we got from the OS. */
+    if (!core && (fs_pn = search_for_executable(argv[0]))) {
+        if (!os_pn || strcmp(os_pn, fs_pn)) {
+            offset = search_for_embedded_core(fs_pn, &memsize_options);
             if (offset != -1) {
-                free(core);
-                sbcl_runtime = exe_path;
-                core = exe_path;
+                core = fs_pn;
                 embedded_core_offset = offset;
-            } else {
-                if (!sbcl_runtime)
-                    sbcl_runtime = exe_path;
-                else
-                    free(exe_path);
             }
-        } else {
-            free(exe_path);
         }
+    }
+    /* After this point, sbcl_runtime gets used as an input to finding
+     * SBCL's homedir, and then, indirectly, for the fasl shebang line
+     * and saving a standalone executable. For the last 2, the user
+     * can set *RUNTIME-PATHNAME* if sbcl_runtime comes out NULL, but
+     * we do want to find the homedir as automatically as possible.
+     *
+     * But because os_pn can be untrustworthy, let's always prefer the
+     * one from search_for_executable(). */
+    sbcl_runtime = NULL;
+    if (fs_pn) {
+        sbcl_runtime = fs_pn;
+        free(os_pn);
+    } else {
+        /* XXX: in general, os_get_runtime_executable_path() is pretty
+         * messy across Unices, so we probably shouldn't be using its
+         * result for anything other than trying to open the runtime
+         * itself. But we need to on Windows: we don't do
+         * search_for_executable() there, and may have fewer reasons
+         * to mistrust GetModuleFileNameA() there. */
+        sbcl_runtime = os_pn;
+        free(fs_pn);
     }
 
     sbcl_runtime_home = dir_name(argv[0]);
