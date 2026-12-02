@@ -23,7 +23,10 @@
   (sb-aclrepl:*prompt* variable)
   (sb-aclrepl:*exit-on-eof* variable)
   (sb-aclrepl:*use-short-package-name* variable)
-  (sb-aclrepl:*max-history* variable))
+  (sb-aclrepl:*max-history* variable)
+  (sb-aclrepl:alias macro)
+  (sb-aclrepl:remove-alias function)
+  (sb-aclrepl:make-repl-fun function))
 
 (defsection @sb-aclrepl-example-initialization (:title "Example Initialization")
   "Here's a longer example of a `~/.sbclrc` file that shows off

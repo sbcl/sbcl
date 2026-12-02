@@ -1,10 +1,12 @@
 ;;;; Test that everything is documented in public packages
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (require 'sb-manual)
-  (require 'sb-sprof))
+  (require 'sb-manual))
 
 (in-package :sb-manual)
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (load-all-contribs))
 
 (defun sb-introspect-type-to-locative (type)
   (case type
@@ -75,6 +77,12 @@
   (loop for dref in (dref-apropos* package)
         when (undocumentedp dref)
           collect dref))
+
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defun when-package/reader (package-name)
+    (if (find-package package-name)
+        '(and)
+        '(or))))
 
 ;;; Public packages and documentation statuses
 ;;;
@@ -229,7 +237,6 @@
        :missing
        ((sb-sequence:canonize-key function)
         (sb-sequence:canonize-test function)))
-      (sb-sprof)
       (sb-profile)
       #+(and x86-64 sb-thread)
       (sb-aprof
@@ -455,7 +462,12 @@
         (sb-sys:system-condition-context function)
         (sb-sys:system-internal-run-time function)
         (sb-sys:update-alien-linkage-table function)
-        (sb-sys:with-code-pages-pinned macro))))))
+        (sb-sys:with-code-pages-pinned macro)))
+      ;; Contribs
+      #+#.(sb-manual::when-package/reader "SB-ACLREPL")
+      (sb-aclrepl)
+      #+#.(sb-manual::when-package/reader "SB-SPROF")
+      (sb-sprof))))
 
 (defun ->xrefs (refs)
   (let ((xrefs ()))

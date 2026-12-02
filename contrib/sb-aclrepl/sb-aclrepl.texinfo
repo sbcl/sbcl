@@ -36,7 +36,7 @@ The following customization variables are available:
 @anchor{Variable sb-aclrepl *command-char*}
 @vvindex @sortas{command-char* sb-aclrepl} *command-char* [sb-aclrepl]
 @deffn{Variable} sb-aclrepl:*command-char*
-Prefix character for a top-level command
+Prefix character for top-level commands.
 @end deffn
 @anchor{Variable sb-aclrepl *prompt*}
 @vvindex @sortas{prompt* sb-aclrepl} *prompt* [sb-aclrepl]
@@ -56,7 +56,51 @@ When @code{t}, use the shortest package nickname in a prompt.
 @anchor{Variable sb-aclrepl *max-history*}
 @vvindex @sortas{max-history* sb-aclrepl} *max-history* [sb-aclrepl]
 @deffn{Variable} sb-aclrepl:*max-history*
-Maximum number of history commands to remember
+Maximum number of history commands to remember.
+@end deffn
+@anchor{Macro sb-aclrepl alias}
+@ffindex @sortas{alias sb-aclrepl} alias [sb-aclrepl]
+@deffn{Macro} sb-aclrepl:alias name-param args &rest body
+Define a top-level @code{repl} alias (a user-defined command).
+
+@code{name-param} may be a symbol or string naming the
+alias (case-insensitive), or a list of the form @code{(name &rest
+options)}, where @code{options} may include:
+
+@itemize
+@item A positive integer: minimum prefix length for command abbreviation.
+
+@item A string: short description displayed by @code{:aliases}.
+
+@item @code{:string}: pass the trimmed remainder of the command line as a
+    single string argument (or no arguments if empty), instead of
+    reading whitespace-separated Lisp forms.
+
+@item @code{:case-sensitive} is also accepted for Allegro CL compatibility
+    but currently has no effect.
+@end itemize
+
+@code{args} is a lambda list receiving the parsed command arguments, and
+@code{body} forms are evaluated when the alias is invoked. Returns @code{name}.
+@end deffn
+@anchor{Function sb-aclrepl remove-alias}
+@ffindex @sortas{remove-alias sb-aclrepl} remove-alias [sb-aclrepl]
+@deffn{Function} sb-aclrepl:remove-alias &rest aliases
+Delete the definition of @code{aliases} (established by @code{alias}) or all aliases
+if @code{:all} is among @code{aliases}.
+
+@code{aliases} is a list of @code{string}s and @code{symbol}s denoting strings. They are
+compared case-insensitively to the names of existing aliases.
+@end deffn
+@anchor{Function sb-aclrepl make-repl-fun}
+@ffindex @sortas{make-repl-fun sb-aclrepl} make-repl-fun [sb-aclrepl]
+@deffn{Function} sb-aclrepl:make-repl-fun
+Return a function of one argument, @code{noprint}, that runs a
+top-level @code{repl} loop with local dynamic bindings for sb-aclrepl state
+variables (@code{*history*}, @code{*cmd-number*}, @code{*dir-stack*}, @code{*prompt*}, etc).
+
+When this contrib is loaded, it sets @code{sb-impl::*repl-fun-generator*}
+to this function, so new @code{repl} sessions will be sb-aclrepls.
 @end deffn
 @node sb aclrepl example initialization
 @subsection Example Initialization

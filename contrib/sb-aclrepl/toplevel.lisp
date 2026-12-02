@@ -8,6 +8,7 @@
    "*USE-SHORT-PACKAGE-NAME*" "*COMMAND-CHAR*"
    ;; user-level customization of functionality
    "ALIAS"
+   "REMOVE-ALIAS"
    ;; internalsish, but the documented way to make a new repl "object"
    ;; such that it inherits the current state of the repl but has its
    ;; own independent state subsequently.

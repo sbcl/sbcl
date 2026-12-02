@@ -28,6 +28,9 @@
        (find-class name nil))
       ((type)
        (sb-ext:defined-type-name-p name))
+      ((setf)
+       (or (sb-int:info :setf :expander name)
+           (ignore-errors (fdefinition `(setf ,name)))))
       (t
        (cond ((eq locative-type (dummy 'macro))
               (ignore-errors (macro-function name)))
@@ -156,6 +159,8 @@
                  (documentation (lookup-method-xref xref) t))
                 ((type class structure condition)
                  (documentation name 'type))
+                ((setf)
+                 (documentation name 'setf))
                 (t
                  (cond ((eq locative-type (dummy 'constant))
                         (documentation name 'variable))
@@ -193,6 +198,8 @@
      (values "Type" "ttindex"))
     (declaration
      (values "Declaration" "ddindex"))
+    (setf
+     (values "Setf" "ffindex"))
     (t
      (cond
        ((eq locative-type (dummy 'constant))
