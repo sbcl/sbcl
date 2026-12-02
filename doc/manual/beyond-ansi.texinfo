@@ -1129,6 +1129,7 @@ AMOP; at present, they are:
 @menu
 * Iterator Protocol: exseq iterator protocol.
 * Simple Iterator Protocol: exseq simple iterator protocol.
+* Extensible Sequence Utilities: exseq utilities.
 @end menu
 
 ANSI Common Lisp has a class @code{sequence} with subclasses @code{list} and
@@ -1593,6 +1594,25 @@ as three values:
 
 The returned iterator can be used with the generic iterator
 functions described in @ref{exseq simple iterator protocol}.
+@end deffn
+@node exseq utilities
+@subsection Extensible Sequence Utilities
+
+These helper functions are meant for implementing methods on sequence
+operations. They are neither intended for direct end-user calls nor
+designed to be extensible.
+
+@anchor{Function sb-sequence canonize-key}
+@ffindex @sortas{canonize-key sb-sequence} canonize-key [sb-sequence]
+@deffn{Function} sb-sequence:canonize-key key
+Return the key function to be used in a sequence function when it's
+invoked with @code{key}. The logic follows CLHS 17.2.1 and 17.2.2.
+@end deffn
+@anchor{Function sb-sequence canonize-test}
+@ffindex @sortas{canonize-test sb-sequence} canonize-test [sb-sequence]
+@deffn{Function} sb-sequence:canonize-test test test-not
+Return the test function to be used in a sequence function with a
+two-argument test following CLHS 17.2.1.
 @end deffn
 @node unix support
 @section Unix Support

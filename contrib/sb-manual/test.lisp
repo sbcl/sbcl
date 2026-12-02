@@ -260,10 +260,7 @@
         (sb-alien:struct class)
         #+(or arm64 x86-64)
         (sb-alien:ensure-kcfi-callable function)))
-      (sb-sequence
-       :missing
-       ((sb-sequence:canonize-key function)
-        (sb-sequence:canonize-test function)))
+      (sb-sequence)
       (sb-profile)
       #+(and x86-64 sb-thread)
       (sb-aprof

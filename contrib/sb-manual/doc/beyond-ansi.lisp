@@ -726,7 +726,8 @@
   (sb-sequence:remove-duplicates generic-function)
   (sb-sequence:delete-duplicates generic-function)
   (@exseq-iterator-protocol section)
-  (@exseq-simple-iterator-protocol section))
+  (@exseq-simple-iterator-protocol section)
+  (@exseq-utilities section))
 
 (defsection @exseq-iterator-protocol (:title "Iterator Protocol")
   "The general iterator protocol allows subsequently accessing some or
@@ -759,6 +760,13 @@
   "Iterator objects implementing the above simple iteration protocol are
   created by calling the following generic function:"
   (sb-sequence:make-simple-sequence-iterator generic-function))
+
+(defsection @exseq-utilities (:title "Extensible Sequence Utilities")
+  "These helper functions are meant for implementing methods on sequence
+  operations. They are neither intended for direct end-user calls nor
+  designed to be extensible."
+  (sb-sequence:canonize-key function)
+  (sb-sequence:canonize-test function))
 
 (defsection @unix-support (:title "Unix Support")
   (sb-ext:*posix-argv* (variable "<varies>"))

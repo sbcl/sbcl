@@ -456,6 +456,8 @@ have dynamic extent."
           ,@body)))))
 
 (defun sequence:canonize-test (test test-not)
+  "Return the test function to be used in a sequence function with a
+  two-argument test following CLHS 17.2.1."
   (cond
     (test (if (functionp test) test (fdefinition test)))
     (test-not (if (functionp test-not)
@@ -464,6 +466,8 @@ have dynamic extent."
     (t #'eql)))
 
 (defun sequence:canonize-key (key)
+  "Return the key function to be used in a sequence function when it's
+  invoked with KEY. The logic follows CLHS 17.2.1 and 17.2.2."
   (or (and key (if (functionp key) key (fdefinition key))) #'identity))
 
 ;;;; LOOP support.  (DOSEQUENCE support is present in the core SBCL
