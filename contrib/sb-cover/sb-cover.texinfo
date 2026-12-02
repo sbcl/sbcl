@@ -106,3 +106,13 @@ state produced by @code{save-coverage}.
 @code{read} the contents of the file designated by @code{pathname} and pass the
 result to @code{merge-coverage}.
 @end deffn
+@anchor{Function sb-cover lcov-report}
+@ffindex @sortas{lcov-report sb-cover} lcov-report [sb-cover]
+@deffn{Function} sb-cover:lcov-report pathname
+Write an LCOV tracefile summarizing current code coverage data to
+@code{pathname} (creating or superseding the file).
+
+For each instrumented source file, emits source file (SF), line
+execution (DA), and branch coverage (BA) records suitable for use with
+LCOV tools such as @code{genhtml}.
+@end deffn

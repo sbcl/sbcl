@@ -844,6 +844,12 @@ of the deepest (i.e. smallest) possible form is returned."
     (if (or executed not-executed) (if not-executed 0 1))))
 
 (defun lcov-report (pathname)
+  "Write an LCOV tracefile summarizing current code coverage data to
+PATHNAME (creating or superseding the file).
+
+For each instrumented source file, emits source file (SF), line
+execution (DA), and branch coverage (BA) records suitable for use with
+LCOV tools such as `genhtml`."
   (refresh-coverage-bits)
   (with-open-file (stream pathname :direction :output :if-does-not-exist :create
                                    :if-exists :supersede)

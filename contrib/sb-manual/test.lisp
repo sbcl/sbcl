@@ -548,10 +548,11 @@
       (sb-concurrency)
       #+#.(sb-manual::when-package/reader "SB-COVER")
       (sb-cover
-       :missing
-       ((sb-cover:enable-coverage-logging function)
-        (sb-cover:get-coverage function)
-        (sb-cover:lcov-report function)))
+       :not-needed
+       (;; FIXME: "Not ready for general consumption" -> unexport?
+        (sb-cover:enable-coverage-logging function)
+        ;; Its comment wants to get rid of it.
+        (sb-cover:get-coverage function)))
       #+#.(sb-manual::when-package/reader "SB-EXECUTABLE")
       (sb-executable :undocumented t)
       #+#.(sb-manual::when-package/reader "SB-GMP")

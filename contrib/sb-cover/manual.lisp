@@ -39,4 +39,5 @@
   (sb-cover:restore-coverage function)
   (sb-cover:restore-coverage-from-file function)
   (sb-cover:merge-coverage function)
-  (sb-cover:merge-coverage-from-file function))
+  (sb-cover:merge-coverage-from-file function)
+  (sb-cover:lcov-report function))
