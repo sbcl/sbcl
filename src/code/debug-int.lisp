@@ -3221,7 +3221,8 @@
        (etypecase what
          (compiled-code-location
           ;; This slot is filled in due to calling CODE-LOCATION-UNKNOWN-P.
-          (when (eq (compiled-code-location-kind what) :unknown-return)
+          (when (and (eq (compiled-code-location-kind what) :unknown-return)
+                     (plusp single-value-return-byte-offset))
             (let ((other-bpt (%make-breakpoint hook-fun what
                                                :unknown-return-partner
                                                info)))
