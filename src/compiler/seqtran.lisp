@@ -396,14 +396,14 @@
 
 
 ;;; Arrays with a fill-pointer check bounds differently in ELT.
-(deftransform elt ((s i) (simple-array t) *)
-  '(aref s i))
+(deftransform elt ((array index) (simple-array t) * :node node)
+  (aref-transform array index node))
 
 (deftransform elt ((s i) (list t))
   '(elt-list s i))
 
-(deftransform %setelt ((s i v) ((simple-array * (*)) t t) *)
-  '(setf (aref s i) v))
+(deftransform %setelt ((array index new-value) ((simple-array * (*)) t t) * :node node)
+  (setf-aref-transform array index node))
 
 (deftransform %setelt ((s i v) (list t t))
   '(%setelt-list s i v))

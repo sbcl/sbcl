@@ -2609,7 +2609,8 @@
 ;; lets us do a significantly more efficient check for simple-arrays
 ;; without bloating the code. If we already know the type of the array
 ;; with sufficient precision, skip directly to DATA-VECTOR-REF.
-(deftransform aref ((array index) (t t) * :node node)
+
+(defun aref-transform (array index node)
   (let* ((type (lvar-type array))
          (element-ctype (array-type-upgraded-element-type type))
          (declared-element-ctype (declared-array-element-type type)))
@@ -2628,8 +2629,8 @@
               (cast (node-dest node)))
          (if (or (eq declared-element-ctype element-ctype)
                  ;; Don't check if there's a TRULY-THE around the aref.
-                 (and (cast-p cast)
-                      (eq (cast-asserted-type cast) declared-element-ctype)))
+                   (and (cast-p cast)
+                        (eq (cast-asserted-type cast) declared-element-ctype)))
              bare-form
              `(the ,declared-element-ctype ,bare-form))))
       ((policy node (zerop insert-array-bounds-checks))
@@ -2637,7 +2638,7 @@
       (t
        (the-unwild declared-element-ctype `(hairy-data-vector-ref/check-bounds array index))))))
 
-(deftransform (setf aref) ((new-value array index) (t t t) * :node node)
+(defun setf-aref-transform (array index node)
   (let* ((type (lvar-type array))
          (declared-element-ctype (declared-array-element-type type))
          (element-ctype (array-type-upgraded-element-type type))
@@ -2665,6 +2666,12 @@
         `(hairy-data-vector-set array index ,(the-unwild declared-element-ctype 'new-value)))
        (t
         `(hairy-data-vector-set/check-bounds array index ,(the-unwild declared-element-ctype 'new-value)))))))
+
+(deftransform aref ((array index) (t t) * :node node)
+  (aref-transform array index node))
+
+(deftransform (setf aref) ((new-value array index) (t t t) * :node node)
+  (setf-aref-transform array index node))
 
 (deftransform (cas aref) ((old new array index)
                           (t t (or (simple-array (unsigned-byte 8) (*))
