@@ -21,6 +21,7 @@
 #include "interr.h"
 #include "breakpoint.h"
 #include "pseudo-atomic.h"
+#include <unistd.h>
 
 void arch_skip_instruction(os_context_t *context)
 {
@@ -46,20 +47,124 @@ void arch_clear_pseudo_atomic_interrupted(struct thread *thread) {
     clear_pseudo_atomic_interrupted(thread);
 }
 
+/* Traps are an EBREAK followed by a word with the trap code, but a
+ * breakpoint has only the word of the instruction it replaces, all
+ * Lisp instructions being 32 bits wide: there it is a C.EBREAK with
+ * the code in the other half of the word. */
+#define EBREAK 0x00100073
+#define C_EBREAK 0x9002
+
 unsigned int arch_install_breakpoint(void *pc)
 {
-#warning "Implement."
-    return 0;
+    unsigned int *ptr = (unsigned int *)pc;
+    unsigned int result = *ptr;
+
+    *ptr = C_EBREAK | trap_Breakpoint << 16;
+    os_flush_icache((os_vm_address_t)ptr, sizeof(unsigned int));
+    return result;
 }
 
 void arch_remove_breakpoint(void *pc, unsigned int orig_inst)
 {
-#warning "Implement."
+    *(unsigned int *)pc = orig_inst;
+    os_flush_icache((os_vm_address_t)pc, sizeof(unsigned int));
 }
 
+static inline sword_t sign_extend(uword_t value, int n_bits)
+{
+    int shift = N_WORD_BITS - n_bits;
+    return (sword_t)(value << shift) >> shift;
+}
+
+/* Register 0 of the context is the pc, not the zero register. */
+static inline uword_t context_reg(os_context_t *context, int reg)
+{
+    return reg ? *os_context_register_addr(context, reg) : 0;
+}
+
+static inline void set_context_reg(os_context_t *context, int reg, uword_t value)
+{
+    if (reg) *os_context_register_addr(context, reg) = value;
+}
+
+/* Execute the instruction a breakpoint replaced, at its own address
+ * if it depends on it, and continue after it. */
 void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
 {
-#warning "Implement."
+    uword_t pc = OS_CONTEXT_PC(context);
+    uword_t next_pc = pc + 4;
+    int rd = (orig_inst >> 7) & 0x1f;
+    uword_t rs1 = context_reg(context, (orig_inst >> 15) & 0x1f);
+    uword_t rs2 = context_reg(context, (orig_inst >> 20) & 0x1f);
+
+    switch (orig_inst & 0x7f) {
+    case 0x6f: /* JAL */
+        set_context_reg(context, rd, pc + 4);
+        next_pc = pc + sign_extend((orig_inst >> 31 & 1) << 20
+                                   | (orig_inst >> 12 & 0xff) << 12
+                                   | (orig_inst >> 20 & 1) << 11
+                                   | (orig_inst >> 21 & 0x3ff) << 1,
+                                   21);
+        break;
+    case 0x67: /* JALR */
+        set_context_reg(context, rd, pc + 4);
+        next_pc = (rs1 + sign_extend(orig_inst >> 20, 12)) & ~(uword_t)1;
+        break;
+    case 0x63: { /* BEQ, BNE, BLT, BGE, BLTU, BGEU */
+        bool taken;
+        switch (orig_inst >> 12 & 7) {
+        case 0: taken = rs1 == rs2; break;
+        case 1: taken = rs1 != rs2; break;
+        case 4: taken = (sword_t)rs1 < (sword_t)rs2; break;
+        case 5: taken = (sword_t)rs1 >= (sword_t)rs2; break;
+        case 6: taken = rs1 < rs2; break;
+        case 7: taken = rs1 >= rs2; break;
+        default: lose("Unknown branch instruction %08x", orig_inst);
+        }
+        if (taken)
+            next_pc = pc + sign_extend((orig_inst >> 31 & 1) << 12
+                                       | (orig_inst >> 7 & 1) << 11
+                                       | (orig_inst >> 25 & 0x3f) << 5
+                                       | (orig_inst >> 8 & 0xf) << 1,
+                                       13);
+        break;
+    }
+    case 0x17: /* AUIPC */
+        set_context_reg(context, rd, pc + sign_extend(orig_inst & 0xfffff000, 32));
+        break;
+    default: {
+        /* Execute it in a trampoline, whose trap continues at the
+         * address after it. */
+        size_t size = getpagesize();
+        struct thread *th = get_sb_vm_thread();
+        unsigned int *trampoline = th->breakpoint_misc;
+
+        if (!trampoline) {
+            trampoline = mmap(NULL, size, PROT_READ | PROT_WRITE,
+                              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+            if (trampoline == MAP_FAILED)
+                lose("Can't allocate a page for breakpoints");
+            th->breakpoint_misc = trampoline;
+        } else
+            os_protect((os_vm_address_t)trampoline, size,
+                       OS_VM_PROT_READ | OS_VM_PROT_WRITE);
+        trampoline[0] = orig_inst;
+        trampoline[1] = C_EBREAK | trap_AfterBreakpoint << 16;
+        *(uword_t *)&trampoline[2] = next_pc;
+        os_flush_icache((os_vm_address_t)trampoline,
+                        2 * sizeof(unsigned int) + sizeof(uword_t));
+        os_protect((os_vm_address_t)trampoline, size,
+                   OS_VM_PROT_READ | OS_VM_PROT_EXECUTE);
+        next_pc = (uword_t)trampoline;
+    }
+    }
+    OS_CONTEXT_PC(context) = next_pc;
+}
+
+void
+arch_handle_after_breakpoint(os_context_t *context)
+{
+    OS_CONTEXT_PC(context) = *(uword_t *)(OS_CONTEXT_PC(context) + 4);
 }
 
 void
@@ -104,12 +209,14 @@ sigtrap_handler(int signal, siginfo_t *info, os_context_t *context)
     }
     if (sigaction_workaround == 1) thread_sigmask(SIG_BLOCK, &blockable_sigset, 0);
 
-    if (trap_instruction != 0x100073) {
+    unsigned char code;
+    if (trap_instruction == EBREAK)
+        code = *((unsigned char *)(4 + OS_CONTEXT_PC(context)));
+    else if ((trap_instruction & 0xffff) == C_EBREAK)
+        code = trap_instruction >> 16;
+    else
         lose("Unrecognized trap instruction %08x in sigtrap_handler()",
              trap_instruction);
-    }
-
-    unsigned char code = *((unsigned char *)(4 + OS_CONTEXT_PC(context)));
 
     handle_trap(context, code);
 }
