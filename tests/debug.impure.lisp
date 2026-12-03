@@ -243,6 +243,30 @@
       (mapc #'sb-di:delete-breakpoint breakpoints))
     (assert (plusp hits))))
 
+(declaim (notinline breakpoint-many-values))
+(defun breakpoint-many-values (&rest values)
+  (values-list values))
+
+(defun breakpoint-after-many-values ()
+  (declare (optimize debug))
+  (multiple-value-list (breakpoint-many-values 1 2 3 4 5 6 7 8)))
+
+(with-test (:name (:breakpoint :after-many-values)
+            . #.*breakpoint-tracing-expectations*)
+  (let ((breakpoints '()))
+    (sb-di:do-debug-fun-blocks
+        (block (sb-di:fun-debug-fun #'breakpoint-after-many-values))
+      (sb-di:do-debug-block-locations (location block)
+        (push (sb-di:make-breakpoint (lambda (frame breakpoint)
+                                       (declare (ignore frame breakpoint))
+                                       (breakpoint-many-values :a :b :c :d :e :f :g :h))
+                                     location)
+              breakpoints)))
+    (mapc #'sb-di:activate-breakpoint breakpoints)
+    (unwind-protect
+         (assert (equal (breakpoint-after-many-values) '(1 2 3 4 5 6 7 8)))
+      (mapc #'sb-di:delete-breakpoint breakpoints))))
+
 (defun trace-and-fmakunbound-this (x)
   x)
 
