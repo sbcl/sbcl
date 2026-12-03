@@ -119,166 +119,6 @@ condition_holds(os_context_t *context, unsigned int cond)
     return cond & 1 ? !result : result;
 }
 
-static void
-set_condition_flags(os_context_t *context, bool n, bool z, bool c, bool v)
-{
-#ifdef LISP_FEATURE_LINUX
-    unsigned int flags = context->uc_mcontext.arm_cpsr;
-    flags = (flags & ~((1 << N_BIT) | (1 << Z_BIT) | (1 << C_BIT) | (1 << V_BIT)))
-        | (n << N_BIT) | (z << Z_BIT) | (c << C_BIT) | (v << V_BIT);
-    context->uc_mcontext.arm_cpsr = flags;
-#else
-    lose("Writing the condition flags is not implemented.");
-#endif
-}
-
-/* The second operand of a data processing instruction, and the carry
- * it produces, following an immediate or a register shift. */
-static uword_t
-arm_operand2(os_context_t *context, unsigned int inst, bool *carry)
-{
-    unsigned int value;
-    if (inst & 0x02000000) { /* Immediate */
-        unsigned int rotate = (inst >> 8) & 0xF;
-        value = inst & 0xFF;
-        *carry = (value >> (rotate ? 2 * rotate - 1 : 31)) & 1;
-        value = value >> 2 * rotate | (rotate ? value << (32 - 2 * rotate) : 0);
-    } else {
-        unsigned int shift = (inst >> 7) & 0x1F;
-        value = *os_context_register_addr(context, inst & 0xF);
-        switch ((inst >> 5) & 3) {
-        case 0: /* LSL */
-            *carry = (value << shift) >> 31;
-            value = value << shift;
-            break;
-        case 1: /* LSR */
-            *carry = shift ? value >> (shift - 1) & 1 : (value >> 31) & 1;
-            value = shift ? value >> shift : 0;
-            break;
-        case 2: /* ASR */
-            *carry = shift ? (uword_t)((sword_t)value >> (shift - 1)) & 1
-                : (value >> 31) & 1;
-            value = shift ? (uword_t)((sword_t)value >> shift)
-                : (uword_t)((sword_t)value >> 31);
-            break;
-        case 3: /* ROR, RRX with a shift of zero */
-            if (shift) {
-                *carry = value >> (shift - 1) & 1;
-                value = value >> shift | value << (32 - shift);
-            } else {
-                bool c = (os_context_flags(context) >> C_BIT) & 1;
-                *carry = c;
-                value = value >> 1 | c << 31;
-            }
-            break;
-        }
-    }
-    return value;
-}
-
-/* Execute a data processing instruction; the S variant updates the
- * condition flags of the context.  Returns whether the instruction
- * branched by writing PC. */
-static bool
-arm_data_processing(os_context_t *context, unsigned int inst)
-{
-    unsigned int opcode = (inst >> 21) & 0xF;
-    bool s = inst & 0x00100000;
-    unsigned int rd = (inst >> 12) & 0xF;
-    uword_t rn = *os_context_register_addr(context, (inst >> 16) & 0xF);
-    bool carry_out = 0;
-    uword_t operand2 = arm_operand2(context, inst, &carry_out);
-    uword_t result;
-    bool c = 0, v = 0;
-
-    switch (opcode) {
-    case 0: /* AND */
-        result = rn & operand2; c = carry_out;
-        break;
-    case 1: /* EOR */
-        result = rn ^ operand2; c = carry_out;
-        break;
-    case 2: /* SUB */
-        result = rn - operand2;
-        c = rn >= operand2;
-        v = ((sword_t)(operand2 ^ rn) & (sword_t)(result ^ rn)) < 0;
-        break;
-    case 3: /* RSB */
-        result = operand2 - rn;
-        c = operand2 >= rn;
-        v = ((sword_t)(operand2 ^ rn) & (sword_t)(result ^ operand2)) < 0;
-        break;
-    case 4: /* ADD */
-        result = rn + operand2;
-        c = result < rn;
-        v = ((sword_t)~(rn ^ operand2) & (sword_t)(result ^ rn)) < 0;
-        break;
-    case 5: { /* ADC */
-        bool carry_in = (os_context_flags(context) >> C_BIT) & 1;
-        uword_t sum = rn + operand2;
-        result = sum + carry_in;
-        c = sum < rn || result < sum;
-        v = ((sword_t)~(rn ^ operand2) & (sword_t)(result ^ rn)) < 0;
-        break;
-    }
-    case 6: { /* SBC */
-        bool carry_in = (os_context_flags(context) >> C_BIT) & 1;
-        result = rn - operand2 - !carry_in;
-        c = rn >= operand2 && (rn > operand2 || carry_in);
-        v = ((sword_t)(operand2 ^ rn) & (sword_t)(result ^ rn)) < 0;
-        break;
-    }
-    case 7: { /* RSC */
-        bool carry_in = (os_context_flags(context) >> C_BIT) & 1;
-        result = operand2 - rn - !carry_in;
-        c = operand2 >= rn && (operand2 > rn || carry_in);
-        v = ((sword_t)(operand2 ^ rn) & (sword_t)(result ^ operand2)) < 0;
-        break;
-    }
-    case 8: /* TST */
-        result = rn & operand2; c = carry_out;
-        break;
-    case 9: /* TEQ */
-        result = rn ^ operand2; c = carry_out;
-        break;
-    case 10: /* CMP */
-        result = rn - operand2;
-        c = rn >= operand2;
-        v = ((sword_t)(operand2 ^ rn) & (sword_t)(result ^ rn)) < 0;
-        break;
-    case 11: /* CMN */
-        result = rn + operand2;
-        c = result < rn;
-        v = ((sword_t)~(rn ^ operand2) & (sword_t)(result ^ rn)) < 0;
-        break;
-    case 12: /* ORR */
-        result = rn | operand2; c = carry_out;
-        break;
-    case 13: /* MOV */
-        result = operand2; c = carry_out;
-        break;
-    case 14: /* BIC */
-        result = rn & ~operand2; c = carry_out;
-        break;
-    case 15: /* MVN */
-        result = ~operand2; c = carry_out;
-        break;
-    }
-
-    if (opcode >= 8 && opcode <= 11)
-        return false;
-    else if (rd == 15) {
-        OS_CONTEXT_PC(context) = result & ~1u;
-        return true;
-    }
-    else
-        *os_context_register_addr(context, rd) = result;
-
-    if (s)
-        set_condition_flags(context, result >> 31, result == 0, c, v);
-    return false;
-}
-
 void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
 {
     unsigned int *pc = (unsigned int *)OS_CONTEXT_PC(context);
@@ -324,13 +164,21 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
         else
             *os_context_register_addr(context, rd) = value;
     }
-    else if ((orig_inst & 0x0C000000) == 0x00000000
-             && (orig_inst & 0x90) != 0x90) {
-        if (condition_holds(context, orig_inst >> 28)
-            ? !arm_data_processing(context, orig_inst)
-            : true)
-            OS_CONTEXT_PC(context) = (uword_t)next_pc;
-        return;
+    else if (((orig_inst & 0x0FFF0000) == 0x028F0000      /* ADD Rd, PC, #imm */
+              || (orig_inst & 0x0FFF0000) == 0x024F0000)  /* SUB Rd, PC, #imm */
+             && condition_holds(context, orig_inst >> 28)) {
+        /* Functions read the pc in data processing instructions only
+         * to compute addresses. */
+        unsigned int rd = (orig_inst >> 12) & 0xF;
+        unsigned int rotate = (orig_inst >> 7) & 0x1E;
+        uword_t imm = orig_inst & 0xFF;
+        if (rotate)
+            imm = imm >> rotate | imm << (32 - rotate);
+        uword_t value = (uword_t)pc + 8 + (orig_inst & 0x00800000 ? imm : -imm);
+        if (rd == 15)
+            next_pc = value & ~1u;
+        else
+            *os_context_register_addr(context, rd) = value;
     }
     else {
         /* The instruction does not depend on its own position:

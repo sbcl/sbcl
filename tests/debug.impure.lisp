@@ -213,6 +213,36 @@
             (mapc #'sb-di:delete-breakpoint breakpoints))
           (assert (= hooks-run 1)))))))
 
+;;; A breakpoint where a throw lands keeps the thrown value.
+(declaim (notinline breakpoint-at-catch-thrower))
+(defun breakpoint-at-catch-thrower ()
+  (throw 'breakpoint-at-catch :thrown))
+
+(defun breakpoint-at-catch ()
+  (declare (optimize debug))
+  (list (catch 'breakpoint-at-catch (breakpoint-at-catch-thrower))))
+
+(with-test (:name (:breakpoint :non-local-entry)
+            . #.*breakpoint-tracing-expectations*)
+  (let* ((debug-fun (sb-di:fun-debug-fun #'breakpoint-at-catch))
+         (start (sb-di:debug-fun-start-location debug-fun))
+         (hits 0)
+         (breakpoints '()))
+    (sb-di:do-debug-fun-blocks (block debug-fun)
+      (sb-di:do-debug-block-locations (location block)
+        (when (and (eq (sb-di:code-location-kind location) :non-local-entry)
+                   (not (sb-di:code-location= location start)))
+          (push (sb-di:make-breakpoint (lambda (frame breakpoint)
+                                         (declare (ignore frame breakpoint))
+                                         (incf hits))
+                                       location)
+                breakpoints))))
+    (mapc #'sb-di:activate-breakpoint breakpoints)
+    (unwind-protect
+         (assert (equal (breakpoint-at-catch) '(:thrown)))
+      (mapc #'sb-di:delete-breakpoint breakpoints))
+    (assert (plusp hits))))
+
 (defun trace-and-fmakunbound-this (x)
   x)
 
