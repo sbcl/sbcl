@@ -405,12 +405,12 @@
   (setf (%doc-info x 'variable) new-value))
 
 ;;; extra-standard methods, for getting at slot documentation
-(defmethod documentation ((slotd standard-slot-definition) (doc-type (eql 't)))
+(defmethod documentation ((slotd slot-definition) (doc-type (eql 't)))
   (declare (ignore doc-type))
   (slot-value slotd '%documentation))
 
 (defmethod (setf documentation)
-    (new-value (slotd standard-slot-definition) (doc-type (eql 't)))
+    (new-value (slotd slot-definition) (doc-type (eql 't)))
   (setf (slot-value slotd '%documentation) (canonical-docstring new-value)))
 
 ;;; declarations
