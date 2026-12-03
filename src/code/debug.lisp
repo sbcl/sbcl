@@ -1599,14 +1599,17 @@ relative to the current frame's environment without the need of debugger
 forms that explicitly control this kind of evaluation.")
 
 (defun debug-eval (expr)
-  (cond ((not (and (fboundp 'compile) *auto-eval-in-frame*))
-         (eval expr))
-        ((frame-has-debug-vars-p *current-frame*)
-         (sb-di:eval-in-frame *current-frame* expr))
-        (t
-         (format *debug-io* "; No debug variables for current frame: ~
-                               using EVAL instead of EVAL-IN-FRAME.~%")
-         (eval expr))))
+  ;; The user's forms stop at breakpoints, even when the debugger runs
+  ;; from a breakpoint hook.
+  (let ((sb-di::*handling-breakpoint* nil))
+    (cond ((not (and (fboundp 'compile) *auto-eval-in-frame*))
+           (eval expr))
+          ((frame-has-debug-vars-p *current-frame*)
+           (sb-di:eval-in-frame *current-frame* expr))
+          (t
+           (format *debug-io* "; No debug variables for current frame: ~
+                                 using EVAL instead of EVAL-IN-FRAME.~%")
+           (eval expr)))))
 
 (defun debug-eval-print (expr)
   (/noshow "entering DEBUG-EVAL-PRINT" expr)

@@ -526,10 +526,17 @@
   ;; * For backends without LRA: one boxed constant holds the code
   ;;   object to which to return, one holds the displacement into that
   ;;   object.
-  ;; All backends have an additional slot to hold the cookie.
-  (+ code-constants-offset 3))
+  ;; All backends have an additional slot to hold the cookie, and one
+  ;; to hold the :FUN-END breakpoints whose hooks the trap invokes.
+  (+ code-constants-offset 4))
 (defconstant real-lra-slot code-constants-offset)
 (defconstant cookie-slot (+ code-constants-offset 2))
+(defconstant bpt-lra-breakpoints-slot (+ code-constants-offset 3))
+
+(define-load-time-global *breakpoint-datas-lock*
+    (sb-thread:make-mutex :name "breakpoint data"))
+(define-load-time-global *bpt-lras* '())
+(declaim (list *bpt-lras*))
 
 (declaim (inline control-stack-pointer-valid-p))
 (defun control-stack-pointer-valid-p (x &optional (aligned t))
@@ -3271,15 +3278,15 @@
   (lambda (frame breakpoint)
     (declare (ignore breakpoint)
              (type frame frame))
-    (multiple-value-bind (lra bpt-codeblob offset)
+    (multiple-value-bind (lra bpt-codeblob)
         (make-bpt-lra (frame-saved-lra frame debug-fun)
                       known-return-p)
+      (with-system-mutex (*breakpoint-datas-lock*)
+        (push bpt-codeblob *bpt-lras*))
       (setf (frame-saved-lra frame debug-fun) lra)
       (let ((end-bpts (breakpoint-%info starter-bpt)))
-        (let ((data (breakpoint-data bpt-codeblob offset)))
-          (setf (breakpoint-data-breakpoints data) end-bpts)
-          (dolist (bpt end-bpts)
-            (setf (breakpoint-internal-data bpt) data)))
+        (setf (code-header-ref bpt-codeblob bpt-lra-breakpoints-slot)
+              end-bpts)
         (let ((cookie (make-fun-end-cookie lra debug-fun)))
           (setf (code-header-ref bpt-codeblob cookie-slot) cookie)
           (dolist (bpt end-bpts)
@@ -3495,66 +3502,84 @@
 
 ;;;; breakpoint handlers (layer between C and exported interface)
 
-;;; This maps components to a mapping of offsets to BREAKPOINT-DATAs.
-;;; FIXME: these data should hang off of the component itself.
-(define-load-time-global *component-breakpoint-offsets*
-    (make-hash-table :test 'eq :synchronized t))
+;;; The BREAKPOINT-DATAs of the breakpoint instructions installed in
+;;; code.  Writers replace the list whole while holding the lock, so
+;;; that the breakpoint trap handler can read it without locking
+;;; themselves.
+(define-load-time-global *breakpoint-datas* '())
+(declaim (list *breakpoint-datas*))
+
+;;; Return the BREAKPOINT-DATA for OFFSET in COMPONENT, or NIL.
+(declaim (inline find-breakpoint-data))
+(defun find-breakpoint-data (component offset)
+  (declare (index offset))
+  (dolist (data *breakpoint-datas*)
+    (when (and (eq (breakpoint-data-component data) component)
+               (eql (breakpoint-data-offset data) offset))
+      (return data))))
 
 ;;; This returns the BREAKPOINT-DATA object associated with component cross
 ;;; offset. If none exists, this makes one, installs it, and returns it.
 (defun breakpoint-data (component offset &optional (create t))
   (aver component)
-  (flet ((install-breakpoint-data ()
-           ;; Well, this has at least these three problems if not more:
-           ;; 1. For the double-checked lock pattern to be correct we have to
-           ;;    re-check whether a key is in the table within the scope of the lock.
-           ;; 2. The push should probably be a PUSHNEW, but even better, it too
-           ;;    needs to be locked or else dups can occur. Maybe use our newfangled
-           ;;    ordered lockfree linked lists.
-           ;; 3. The hash-table should probably be weak keyed
-           (when create
-             (let ((data (make-breakpoint-data component offset)))
-               (push (cons offset data)
-                     (gethash component *component-breakpoint-offsets*))
-               data))))
-    (let ((offsets (gethash component *component-breakpoint-offsets*)))
-      (if offsets
-          (let ((data (assoc offset offsets)))
-            (if data
-                (cdr data)
-                (install-breakpoint-data)))
-          (install-breakpoint-data)))))
+  (or (find-breakpoint-data component offset)
+      (when create
+        (with-system-mutex (*breakpoint-datas-lock*)
+          (or (find-breakpoint-data component offset)
+              (let ((data (make-breakpoint-data component offset)))
+                (setf *breakpoint-datas* (cons data *breakpoint-datas*))
+                data))))))
 
 ;;; We use this when there are no longer any active breakpoints
 ;;; corresponding to DATA.
 (defun delete-breakpoint-data (data)
-  ;; Again, this looks brittle. Is there no danger of being interrupted
-  ;; here?
-  (let* ((component (breakpoint-data-component data))
-         (offsets (delete (breakpoint-data-offset data)
-                          (gethash component *component-breakpoint-offsets*)
-                          :key #'car)))
-    (if offsets
-        (setf (gethash component *component-breakpoint-offsets*) offsets)
-        (remhash component *component-breakpoint-offsets*)))
+  (with-system-mutex (*breakpoint-datas-lock*)
+    (setf *breakpoint-datas* (remove data *breakpoint-datas*)))
   (values))
+
+;;; True while this thread handles a breakpoint trap.
+(defvar *handling-breakpoint* nil)
 
 ;;; The C handler for interrupts calls this when it has a
 ;;; debugging-tool break instruction. This does *not* handle all
 ;;; breaks; for example, it does not handle breaks for internal
 ;;; errors.
 (defun handle-breakpoint (offset component signal-context)
-  (let ((data (breakpoint-data component offset nil)))
-    (unless data
-      (error "unknown breakpoint in ~S at offset ~S"
-              (debug-fun-name (debug-fun-from-pc component offset))
-              offset))
-    (let ((breakpoints (breakpoint-data-breakpoints data)))
-      (if (or (null breakpoints)
-              (eq (breakpoint-kind (car breakpoints)) :fun-end))
-          (handle-fun-end-breakpoint-aux breakpoints data signal-context)
-          (handle-breakpoint-aux breakpoints data
-                                 offset component signal-context)))))
+  (declare (index offset))
+  (if (eq (%code-debug-info component) :bpt-lra)
+      (let ((nested *handling-breakpoint*)
+            (*handling-breakpoint* t))
+        (unless nested
+          (handle-fun-end-breakpoint-aux
+           (code-header-ref component bpt-lra-breakpoints-slot)
+           component signal-context))
+        (with-system-mutex (*breakpoint-datas-lock*)
+          (setf *bpt-lras* (delete component *bpt-lras*))))
+      (let ((data (find-breakpoint-data component offset)))
+        (unless data
+          (error "unknown breakpoint in ~S at offset ~S"
+                 (debug-fun-name (debug-fun-from-pc component offset))
+                 offset))
+        (unless *handling-breakpoint*
+          (let ((*handling-breakpoint* t))
+            (handle-breakpoint-aux (breakpoint-data-breakpoints data) data
+                                   signal-context))
+          ;; The hooks may have deactivated breakpoints here, and if
+          ;; they deactivated them all, DATA is deleted and the
+          ;; normal instruction is back, so look it up again.
+          (setf data (find-breakpoint-data component offset)))
+        (when (and data (breakpoint-data-breakpoints data))
+          ;; The breakpoint is still active, so we need to execute the
+          ;; displaced instruction and leave the breakpoint instruction
+          ;; behind. The best way to do this is different on each
+          ;; machine, so we just leave it up to the C code.
+          (breakpoint-do-displaced-inst signal-context
+                                        (breakpoint-data-instruction data))
+          ;; Some platforms have no usable sigreturn() call.  If your
+          ;; implementation of arch_do_displaced_inst() _does_
+          ;; sigreturn(), it's polite to warn here
+          #+(and sparc solaris)
+          (error "BREAKPOINT-DO-DISPLACED-INST returned?")))))
 
 ;;; This holds breakpoint-datas while invoking the breakpoint hooks
 ;;; associated with that particular component and location. While they
@@ -3566,34 +3591,13 @@
 
 ;;; This handles code-location and DEBUG-FUN :FUN-START
 ;;; breakpoints.
-(defun handle-breakpoint-aux (breakpoints data offset component signal-context)
+(defun handle-breakpoint-aux (breakpoints data signal-context)
   (unless breakpoints
     (bug "breakpoint that nobody wants"))
   (unless (member data *executing-breakpoint-hooks*)
     (let ((*executing-breakpoint-hooks* (cons data
                                               *executing-breakpoint-hooks*)))
-      (invoke-breakpoint-hooks breakpoints signal-context)))
-  ;; At this point breakpoints may not hold the same list as
-  ;; BREAKPOINT-DATA-BREAKPOINTS since invoking hooks may have allowed
-  ;; a breakpoint deactivation. In fact, if all breakpoints were
-  ;; deactivated then data is invalid since it was deleted and so the
-  ;; correct one must be looked up if it is to be used. If there are
-  ;; no more breakpoints active at this location, then the normal
-  ;; instruction has been put back, and we do not need to
-  ;; DO-DISPLACED-INST.
-  (setf data (breakpoint-data component offset nil))
-  (when (and data (breakpoint-data-breakpoints data))
-    ;; The breakpoint is still active, so we need to execute the
-    ;; displaced instruction and leave the breakpoint instruction
-    ;; behind. The best way to do this is different on each machine,
-    ;; so we just leave it up to the C code.
-    (breakpoint-do-displaced-inst signal-context
-                                  (breakpoint-data-instruction data))
-    ;; Some platforms have no usable sigreturn() call.  If your
-    ;; implementation of arch_do_displaced_inst() _does_ sigreturn(),
-    ;; it's polite to warn here
-    #+(and sparc solaris)
-    (error "BREAKPOINT-DO-DISPLACED-INST returned?")))
+      (invoke-breakpoint-hooks breakpoints signal-context))))
 
 (defun invoke-breakpoint-hooks (breakpoints signal-context)
   (let* ((frame (signal-context-frame signal-context)))
@@ -3613,33 +3617,16 @@
          (cfp (int-sap (context-register scp sb-vm::cfp-offset))))
     (compute-calling-frame cfp (context-pc scp) nil)))
 
-(defun handle-fun-end-breakpoint (offset component context)
-  (let ((data (breakpoint-data component offset nil)))
-    (unless data
-      (error "unknown breakpoint in ~S at offset ~S"
-              (debug-fun-name (debug-fun-from-pc component offset))
-              offset))
-    (let ((breakpoints (breakpoint-data-breakpoints data)))
-      (when breakpoints
-        (aver (eq (breakpoint-kind (car breakpoints)) :fun-end))
-        (handle-fun-end-breakpoint-aux breakpoints data context)))))
-
-;;; Either HANDLE-BREAKPOINT calls this for :FUN-END breakpoints
-;;; [old C code] or HANDLE-FUN-END-BREAKPOINT calls this directly
-;;; [new C code].
-(defun handle-fun-end-breakpoint-aux (breakpoints data signal-context)
-  ;; FIXME: This looks brittle: what if we are interrupted somewhere
-  ;; here? ...or do we have interrupts disabled here?
-  (delete-breakpoint-data data)
-  (let* ((scp (sb-alien:sap-alien signal-context (* os-context-t)))
-         (frame (signal-context-frame signal-context))
-         (component (breakpoint-data-component data))
-         (cookie (code-header-ref component cookie-slot)))
-    (dolist (bpt breakpoints)
-      (funcall (breakpoint-hook-fun bpt)
-               frame bpt
-               (get-fun-end-breakpoint-values bpt scp)
-               cookie))))
+(defun handle-fun-end-breakpoint-aux (breakpoints component signal-context)
+  (when breakpoints
+    (let* ((scp (sb-alien:sap-alien signal-context (* os-context-t)))
+           (frame (signal-context-frame signal-context))
+           (cookie (code-header-ref component cookie-slot)))
+      (dolist (bpt breakpoints)
+        (funcall (breakpoint-hook-fun bpt)
+                 frame bpt
+                 (get-fun-end-breakpoint-values bpt scp)
+                 cookie)))))
 
 (defun get-fun-end-breakpoint-values (bpt scp)
   (let ((ocfp (int-sap (context-register
