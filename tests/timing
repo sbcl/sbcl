@@ -148,7 +148,7 @@
 ("integerdiv.pure" 448)
 ("concurrent-syscalls.impure" 10115)
 ("lambda-list.pure" 166)
-("kill-non-lisp-thread.impure" 263)
+("signal-redirect.impure" 263)
 ("join-thread-timeout.impure" 365)
 ("layouts.pure" 203)
 ("load.impure-cload" 84)

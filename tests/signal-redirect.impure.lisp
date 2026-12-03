@@ -29,12 +29,12 @@
     output))
 
 (defvar *delete* nil)
-(unless (probe-file "kill-non-lisp-thread.so")
+(unless (probe-file "signal-redirect.so")
   (run "/bin/sh" "run-compiler.sh" "-sbcl-pic" "-sbcl-shared"
        "-O3" "-I" "../src/runtime/"
-       "kill-non-lisp-thread.c" "-o" "kill-non-lisp-thread.so")
+       "signal-redirect.c" "-o" "signal-redirect.so")
   (setq *delete* t))
-(load-shared-object (truename "kill-non-lisp-thread.so"))
+(load-shared-object (truename "signal-redirect.so"))
 
 (define-alien-routine kill-non-lisp-thread void)
 
@@ -58,7 +58,7 @@
         (sb-alien:load-shared-object ~S)~
         (setf (sb-alien:extern-alien \"sbcl_fallback_sigsegv_handler\" sb-alien:word) ~
               (sb-sys:find-foreign-symbol-address \"custom_sigsegvhand\")))"
-      (namestring (truename "kill-non-lisp-thread.so"))))
+      (namestring (truename "signal-redirect.so"))))
 
 (defun cause-memfault (form expected-msg)
   (let* ((err (make-string-output-stream))
@@ -115,4 +115,4 @@
   (cause-memfault "(labels ((f () (f) (f))) (f))"
                   "Lisp Control stack exhausted"))
 
-(when *delete* (delete-file "kill-non-lisp-thread.so"))
+(when *delete* (delete-file "signal-redirect.so"))

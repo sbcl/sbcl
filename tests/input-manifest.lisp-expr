@@ -9,6 +9,11 @@
   "src/code/shaketree.lisp")
  ("avltree.pure.lisp" "tests/bbtree-test-util.lisp")
  ("bit-vector.impure.lisp" "contrib/sb-posix.fasl")
+ ("block-compile.impure.lisp"
+  "tests/package-test-1.lisp"
+  "tests/package-test-2.lisp"
+  "tests/package-test-3.lisp"
+  "tests/package-test-4.lisp")
  ("brothertree.impure.lisp"
   "src/code/brothertree.lisp")
  ("case.pure.lisp" "tests/case-test.lisp")
@@ -37,12 +42,9 @@
   "tests/block-compile-test-4.lisp"
   "tests/block-compile-test-5.lisp")
  ("debug.impure.lisp" "tests/bug-414.lisp")
- ("block-compile.impure.lisp"
-  "tests/package-test-1.lisp"
-  "tests/package-test-2.lisp"
-  "tests/package-test-3.lisp"
-  "tests/package-test-4.lisp")
  ("defstruct.impure-cload.lisp" "tests/block-compile-defstruct-test.lisp")
+ ("describe.impure.lisp"
+  "contrib/sb-manual.fasl")
  ("elfcore.test.sh" "src/runtime/shrinkwrap-sbcl")
  ("exit-hang.impure.lisp" "tests/fcb-threads.so")
  ("fcb-threads.impure.lisp" "tests/fcb-threads.so")
@@ -57,7 +59,6 @@
   "contrib/sb-introspect.fasl"
   "tests/custom-sysinit.lisp"
   "tests/custom-userinit.lisp")
- ("kill-non-lisp-thread.impure.lisp" "tests/kill-non-lisp-thread.so")
  ("load.impure.lisp"
   "tests/parallel-fasl-load-test.lisp"
   "tests/data/wonky1.lisp"
@@ -109,6 +110,8 @@
   "../contrib/sb-mpfr/tests.lisp")
  ("sb-posix.impure.lisp" "contrib/sb-posix.fasl"
   "../contrib/sb-posix/posix-tests.lisp" "../contrib/sb-posix/libc-tests.lisp")
+ ("sb-rotate-byte.impure.lisp" "contrib/sb-rotate-byte.fasl"
+  "../contrib/sb-rotate-byte/rotate-byte-tests.lisp")
  ("sb-simd.impure.lisp" "contrib/sb-simd.fasl"
   "../contrib/sb-simd/test-suite/packages.lisp"
   "../contrib/sb-simd/test-suite/numbers.lisp"
@@ -128,10 +131,9 @@
   "../contrib/sb-simd/test-suite/test-packages.lisp")
  ("sb-simple-streams.impure.lisp" "contrib/sb-simple-streams.fasl" "contrib/sb-bsd-sockets.fasl"
   "../contrib/sb-simple-streams/simple-stream-tests.lisp")
- ("sb-rotate-byte.impure.lisp" "contrib/sb-rotate-byte.fasl"
-  "../contrib/sb-rotate-byte/rotate-byte-tests.lisp")
  ("sb-sprof.impure.lisp" "contrib/sb-sprof.fasl"
   "../contrib/sb-sprof/test.lisp" "../contrib/sb-sprof/graph.lisp")
+ ("signal-redirect.impure.lisp" "tests/signal-redirect.so")
  ("signals.impure.lisp" "contrib/sb-posix.fasl")
  ("stream.impure.lisp" "contrib/sb-posix.fasl" "tests/zero")
  ("stream.pure.lisp" "tests/zero")
@@ -139,6 +141,9 @@
   "tests/alloca.so"
   "tests/threads-foreign.so")
  ("threads.test.sh" "tests/condition-wait-sigcont.lisp")
+ ("undefined-classoid-bug.test.sh"
+  "tests/undefined-classoid-bug-1.lisp"
+  "tests/undefined-classoid-bug-2.lisp")
  ("unicode-breaking.pure.lisp"
   "tests/data/GraphemeBreakTest.txt"
   "tests/data/WordBreakTest.txt"
@@ -160,12 +165,7 @@
   "tests/data/GraphemeBreakProperty.txt"
   "tests/data/WordBreakProperty.txt"
   "tests/data/SentenceBreakProperty.txt")
- ("undefined-classoid-bug.test.sh"
-  "tests/undefined-classoid-bug-1.lisp"
-  "tests/undefined-classoid-bug-2.lisp")
  ("utf-8.impure.lisp" "contrib/sb-posix.fasl")
  ("x86-64-codegen.impure.lisp"
   "tests/typep-golden-data.txt")
- ("describe.impure.lisp"
-  "contrib/sb-manual.fasl")
   )

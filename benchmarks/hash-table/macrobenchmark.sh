@@ -153,7 +153,7 @@ bench_run_tests () {
         fi
     done
     for i in `ls -1 ${a_test_dir}/*.impure.lisp | xargs -n 1 basename`; do
-        if [ "$i" != "kill-non-lisp-thread.impure.lisp" -a \
+        if [ "$i" != "signal-redirect.impure.lisp" -a \
              "$i" != "deadline.impure.lisp" -a \
              "$i" != "finalize.impure.lisp" -a \
              "$i" != "finalize-2.impure.lisp" ]; then
