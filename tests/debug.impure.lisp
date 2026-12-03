@@ -139,7 +139,7 @@
 
 (defparameter *breakpoint-tracing-expectations*
   '(:fails-on :mips
-    :broken-on (or :loongarch64 :freebsd)))
+    :broken-on :freebsd))
 
 ;;; bug 379
 (with-test (:name (trace :encapsulate nil)

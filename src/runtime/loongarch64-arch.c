@@ -65,141 +65,118 @@ void arch_remove_breakpoint(void *pc, unsigned int orig_inst)
     os_flush_icache((os_vm_address_t) pc, sizeof(unsigned int));
 }
 
-static int sign_extend_u(int16_t value, int n_bits) {
-    int shift = 32 - n_bits;
-    return (value << shift) >> shift;
+static inline sword_t sign_extend(uword_t value, int n_bits)
+{
+    int shift = N_WORD_BITS - n_bits;
+    return (sword_t)(value << shift) >> shift;
 }
 
-static bool is_load_store_pc_rel(unsigned int inst) {
-    unsigned int opcode = (inst >> 22) & 0x3FF;
-    switch(opcode) {
-        case 0b0010100000: // LD.B
-        case 0b0010100001: // LD.H
-        case 0b0010100010: // LD.W
-        case 0b0010100011: // LD.D
-        case 0b0010101000: // LD.BU
-        case 0b0010101001: // LD.HU
-        case 0b0010101010: // LD.WU
-        case 0b0010100100: // ST.B
-        case 0b0010100101: // ST.H
-        case 0b0010100110: // ST.W
-        case 0b0010100111: // ST.D
-            return true;
-        default:
-            return false;
-    }
+static inline uword_t context_reg(os_context_t *context, int reg)
+{
+    return reg ? *os_context_register_addr(context, reg) : 0;
 }
 
-#define BREAKPOINT_TEMP_REG reg_T7
+static inline void set_context_reg(os_context_t *context, int reg, uword_t value)
+{
+    if (reg) *os_context_register_addr(context, reg) = value;
+}
 
+/* Execute the instruction a breakpoint replaced, at its own address
+ * if it depends on it, and continue after it. */
 void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
 {
-    unsigned int *pc = (unsigned int *)OS_CONTEXT_PC(context);
-    unsigned int *next_pc = pc;
+    uword_t pc = OS_CONTEXT_PC(context);
+    uword_t next_pc = pc + 4;
+    int rd = orig_inst & 0x1f;
+    uword_t rj = context_reg(context, orig_inst >> 5 & 0x1f);
+    uword_t offs16 = (orig_inst >> 10 & 0xffff) << 2;
+    uword_t offs21 = ((orig_inst & 0x1f) << 16 | (orig_inst >> 10 & 0xffff)) << 2;
+    uword_t offs26 = ((orig_inst & 0x3ff) << 16 | (orig_inst >> 10 & 0xffff)) << 2;
+    uword_t si20 = orig_inst >> 5 & 0xfffff;
+    bool taken = false;
 
-    if (((orig_inst >> 26) & 0x3F) >= 0b010110 && ((orig_inst >> 26) & 0x3F) <= 0b011011) {
-        int rj = (orig_inst >> 5) & 0x1F;
-        int rd = (orig_inst >> 0) & 0x1F;
-        int16_t imm16 = orig_inst & 0xFFFF;
-        int offset = sign_extend_u(imm16, 16);
-
-        uword_t val_j = *os_context_register_addr(context, rj);
-        uword_t val_d = *os_context_register_addr(context, rd);
-
-        int take_branch = 0;
-        switch ((orig_inst >> 26) & 0x3F) {
-            case 0b010110: take_branch = (val_j == val_d); break;          // BEQ
-            case 0b010111: take_branch = (val_j != val_d); break;          // BNE
-            case 0b011000: take_branch = ((sword_t)val_j < (sword_t)val_d); break; // BLT
-            case 0b011001: take_branch = ((sword_t)val_j >= (sword_t)val_d); break; // BGE
-            case 0b011010: take_branch = (val_j < val_d); break;           // BLTU
-            case 0b011011: take_branch = (val_j >= val_d); break;          // BGEU
-            default: lose("Unknown conditional branch");
+    switch (orig_inst >> 26) {
+    case 0x10: /* BEQZ */
+        if (rj == 0) next_pc = pc + sign_extend(offs21, 23);
+        break;
+    case 0x11: /* BNEZ */
+        if (rj != 0) next_pc = pc + sign_extend(offs21, 23);
+        break;
+    case 0x12: /* BCEQZ, BCNEZ */
+        lose("Can't step over a branch on a floating-point condition");
+    case 0x13: /* JIRL */
+        set_context_reg(context, rd, pc + 4);
+        next_pc = rj + sign_extend(offs16, 18);
+        break;
+    case 0x15: /* BL */
+        set_context_reg(context, 1, pc + 4);
+        /* fall through */
+    case 0x14: /* B */
+        next_pc = pc + sign_extend(offs26, 28);
+        break;
+    case 0x16: case 0x17: case 0x18: case 0x19: case 0x1a: case 0x1b: {
+        uword_t rd_value = context_reg(context, rd);
+        switch (orig_inst >> 26) {
+        case 0x16: taken = rj == rd_value; break; /* BEQ */
+        case 0x17: taken = rj != rd_value; break; /* BNE */
+        case 0x18: taken = (sword_t)rj < (sword_t)rd_value; break; /* BLT */
+        case 0x19: taken = (sword_t)rj >= (sword_t)rd_value; break; /* BGE */
+        case 0x1a: taken = rj < rd_value; break; /* BLTU */
+        case 0x1b: taken = rj >= rd_value; break; /* BGEU */
         }
-
-        if (take_branch)
-            next_pc += offset;
-        else
-            next_pc += 1;
+        if (taken) next_pc = pc + sign_extend(offs16, 18);
+        break;
     }
+    default:
+        switch (orig_inst >> 25) {
+        case 0x0c: /* PCADDI */
+            set_context_reg(context, rd, pc + sign_extend(si20 << 2, 22));
+            break;
+        case 0x0d: /* PCALAU12I */
+            set_context_reg(context, rd,
+                            (pc + sign_extend(si20 << 12, 32)) & ~(uword_t)0xfff);
+            break;
+        case 0x0e: /* PCADDU12I */
+            set_context_reg(context, rd, pc + sign_extend(si20 << 12, 32));
+            break;
+        case 0x0f: /* PCADDU18I */
+            set_context_reg(context, rd, pc + sign_extend(si20 << 18, 38));
+            break;
+        default: {
+            /* Execute it in a trampoline, whose trap continues at the
+             * address after it. */
+            size_t size = getpagesize();
+            struct thread *th = get_sb_vm_thread();
+            unsigned int *trampoline = th->breakpoint_misc;
 
-    // JIRL
-    else if (((orig_inst >> 26) & 0x3F) == 0b010011) {
-        int rj = (orig_inst >> 5) & 0x1F;
-        int rd = (orig_inst >> 0) & 0x1F;
-        int16_t imm16 = orig_inst & 0xFFFF;
-        int offset = sign_extend_u(imm16, 16);
-
-        uword_t target = *os_context_register_addr(context, rj) + offset;
-
-        if (rd != 0)
-            *os_context_register_addr(context, rd) = (uword_t)(pc + 2);
-        next_pc = (unsigned int *)target;
-    }
-
-    // Load/Store PC-relative
-    else if (is_load_store_pc_rel(orig_inst)) {
-        int rd = orig_inst & 0x1F;
-        int rj = (orig_inst >> 5) & 0x1F;
-        int16_t si12 = (orig_inst >> 10) & 0xFFF;
-        int offset = sign_extend_u(si12, 12);
-        uword_t addr = *os_context_register_addr(context, rj) + offset;
-
-        switch ((orig_inst >> 22) & 0x3FF) {
-            case 0b0010100000: *os_context_register_addr(context, rd) = (sword_t)*(int8_t *)addr; break;   // LD.B
-            case 0b0010100001: *os_context_register_addr(context, rd) = (sword_t)*(int16_t *)addr; break;  // LD.H
-            case 0b0010100010: *os_context_register_addr(context, rd) = (sword_t)*(int32_t *)addr; break;  // LD.W
-            case 0b0010100011: *os_context_register_addr(context, rd) = *(uword_t *)addr; break;          // LD.D
-            case 0b0010101000: *os_context_register_addr(context, rd) = *(uint8_t *)addr; break;          // LD.BU
-            case 0b0010101001: *os_context_register_addr(context, rd) = *(uint16_t *)addr; break;         // LD.HU
-            case 0b0010101010: *os_context_register_addr(context, rd) = *(uint32_t *)addr; break;         // LD.WU
-            case 0b0010100100: *(int8_t *)addr = (int8_t)*os_context_register_addr(context, rd); break;  // ST.B
-            case 0b0010100101: *(int16_t *)addr = (int16_t)*os_context_register_addr(context, rd); break; // ST.H
-            case 0b0010100110: *(int32_t *)addr = (int32_t)*os_context_register_addr(context, rd); break; // ST.W
-            case 0b0010100111: *(uword_t *)addr = *os_context_register_addr(context, rd); break;          // ST.D
-            default: lose("Unknown load/store instruction");
+            if (!trampoline) {
+                trampoline = mmap(NULL, size, PROT_READ | PROT_WRITE,
+                                  MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+                if (trampoline == MAP_FAILED)
+                    lose("Can't allocate a page for breakpoints");
+                th->breakpoint_misc = trampoline;
+            } else
+                os_protect((os_vm_address_t)trampoline, size,
+                           OS_VM_PROT_READ | OS_VM_PROT_WRITE);
+            trampoline[0] = orig_inst;
+            trampoline[1] = BREAK_INST | trap_AfterBreakpoint;
+            *(uword_t *)&trampoline[2] = next_pc;
+            os_flush_icache((os_vm_address_t)trampoline,
+                            2 * sizeof(unsigned int) + sizeof(uword_t));
+            os_protect((os_vm_address_t)trampoline, size,
+                       OS_VM_PROT_READ | OS_VM_PROT_EXECUTE);
+            next_pc = (uword_t)trampoline;
         }
-
-        next_pc += 1;
-    }
-
-    // Trampoline
-    else {
-        size_t size = getpagesize();
-        struct thread *th = get_sb_vm_thread();
-        unsigned int *trampoline = (unsigned int *)th->breakpoint_misc;
-
-        if (!trampoline) {
-            trampoline = mmap(NULL, size,
-                              PROT_READ | PROT_WRITE,
-                              MAP_PRIVATE | MAP_ANONYMOUS,
-                              -1, 0);
-            th->breakpoint_misc = trampoline;
-        } else {
-            os_protect((os_vm_address_t)trampoline, size, PROT_READ | PROT_WRITE);
         }
-
-        unsigned int *inst_ptr = trampoline;
-
-        next_pc += 1;
-
-        *inst_ptr++ = orig_inst;
-
-        *inst_ptr++ = 0x1C000000 | BREAKPOINT_TEMP_REG;
-        *inst_ptr++ = 0x28C00000 | BREAKPOINT_TEMP_REG << 5 | BREAKPOINT_TEMP_REG | 12 << 10;
-        *inst_ptr++ = 0x4C000000  | BREAKPOINT_TEMP_REG << 5;
-
-        *(uword_t *)inst_ptr++ = (uword_t)next_pc;
-
-        OS_CONTEXT_PC(context) = (uword_t)trampoline;
-        os_flush_icache((os_vm_address_t)trampoline, (char*)inst_ptr - (char*)trampoline);
-        os_protect((os_vm_address_t)trampoline, size, PROT_READ | PROT_EXEC);
-        return;
     }
-
-    OS_CONTEXT_PC(context) = (uword_t)next_pc;
+    OS_CONTEXT_PC(context) = next_pc;
 }
 
+void
+arch_handle_after_breakpoint(os_context_t *context)
+{
+    OS_CONTEXT_PC(context) = *(uword_t *)(OS_CONTEXT_PC(context) + 4);
+}
 
 void
 arch_handle_breakpoint(os_context_t *context)

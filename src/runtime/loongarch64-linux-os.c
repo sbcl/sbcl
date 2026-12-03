@@ -55,6 +55,10 @@ arch_os_thread_init(struct thread *thread)
 int
 arch_os_thread_cleanup(struct thread *thread)
 {
+    if (thread->breakpoint_misc) {
+        os_deallocate((os_vm_address_t)thread->breakpoint_misc, getpagesize());
+        thread->breakpoint_misc = 0;
+    }
     return 1;                  /* success */
 }
 
