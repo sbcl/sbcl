@@ -91,7 +91,8 @@ arch_insn_with_bdelay_p(unsigned int insn)
 /* Find the next instruction in the control flow. For a instruction
    with branch delay slot, this is the branch/jump target if the branch
    is taken, and PC + 8 if it is not taken. For other instructions it
-   is PC + 4. */
+   is PC + 4. Branch targets are relative to the delay slot, which is
+   also the region of jump targets. */
 static unsigned int
 next_insn_addr(os_context_t *context, unsigned int inst)
 {
@@ -99,9 +100,15 @@ next_insn_addr(os_context_t *context, unsigned int inst)
     unsigned int r1 = (inst >> 21) & 0x1f;
     unsigned int r2 = (inst >> 16) & 0x1f;
     unsigned int r3 = (inst >> 11) & 0x1f;
+    unsigned int pc = (unsigned)OS_CONTEXT_PC(context);
     unsigned int disp = ((inst&(1<<15)) ? inst | (-1 << 16) : inst&0x7fff) << 2;
-    unsigned int jtgt = ((unsigned)OS_CONTEXT_PC(context) & ~0x0fffffff) | (inst&0x3ffffff) << 2;
-    unsigned int tgt = (unsigned)OS_CONTEXT_PC(context);
+    unsigned int jtgt = ((pc + INSN_LEN) & ~0x0fffffff) | (inst&0x3ffffff) << 2;
+    unsigned int taken = pc + INSN_LEN + disp;
+    unsigned int not_taken = pc + 2 * INSN_LEN;
+    /* The registers are 32 bits, and branches compare them signed. */
+    int s1 = os_context_register(context, r1);
+    int s2 = os_context_register(context, r2);
+    unsigned int tgt = pc + INSN_LEN;
 
     switch(opcode) {
     case 0x0: /* jr, jalr */
@@ -111,11 +118,7 @@ next_insn_addr(os_context_t *context, unsigned int inst)
             break;
         case 0x09: /* jalr */
             tgt = os_context_register(context, r1);
-            *os_context_register_addr(context, r3)
-                = (unsigned)OS_CONTEXT_PC(context) + INSN_LEN;
-            break;
-        default:
-            tgt += INSN_LEN;
+            *os_context_register_addr(context, r3) = not_taken;
             break;
         }
         break;
@@ -123,38 +126,21 @@ next_insn_addr(os_context_t *context, unsigned int inst)
         switch(r2) {
         case 0x00: /* bltz */
         case 0x02: /* bltzl */
-            if(os_context_register(context, r1) < 0)
-                tgt += disp;
-            else
-                tgt += INSN_LEN;
+            tgt = s1 < 0 ? taken : not_taken;
             break;
         case 0x01: /* bgez */
         case 0x03: /* bgezl */
-            if(os_context_register(context, r1) >= 0)
-                tgt += disp;
-            else
-                tgt += INSN_LEN;
+            tgt = s1 >= 0 ? taken : not_taken;
             break;
         case 0x10: /* bltzal */
         case 0x12: /* bltzall */
-            if(os_context_register(context, r1) < 0) {
-                tgt += disp;
-                *os_context_register_addr(context, 31)
-                    = (unsigned)OS_CONTEXT_PC(context) + INSN_LEN;
-            } else
-                tgt += INSN_LEN;
+            tgt = s1 < 0 ? taken : not_taken;
+            *os_context_register_addr(context, 31) = not_taken;
             break;
         case 0x11: /* bgezal */
         case 0x13: /* bgezall */
-            if(os_context_register(context, r1) >= 0) {
-                tgt += disp;
-                *os_context_register_addr(context, 31)
-                    = (unsigned)OS_CONTEXT_PC(context) + INSN_LEN;
-            } else
-                tgt += INSN_LEN;
-            break;
-        default:
-            tgt += INSN_LEN;
+            tgt = s1 >= 0 ? taken : not_taken;
+            *os_context_register_addr(context, 31) = not_taken;
             break;
         }
         break;
@@ -163,54 +149,30 @@ next_insn_addr(os_context_t *context, unsigned int inst)
         break;
     case 0x3: /* jal */
         tgt = jtgt;
-        *os_context_register_addr(context, 31)
-            = (unsigned)OS_CONTEXT_PC(context) + INSN_LEN;
+        *os_context_register_addr(context, 31) = not_taken;
         break;
     case 0x4: /* beq */
     case 0x14: /* beql */
-        if(os_context_register(context, r1)
-           == os_context_register(context, r2))
-            tgt += disp;
-        else
-            tgt += INSN_LEN;
+        tgt = s1 == s2 ? taken : not_taken;
         break;
     case 0x5: /* bne */
     case 0x15: /* bnel */
-        if(os_context_register(context, r1)
-           != os_context_register(context, r2))
-            tgt += disp;
-        else
-            tgt += INSN_LEN;
+        tgt = s1 != s2 ? taken : not_taken;
         break;
     case 0x6: /* blez */
     case 0x16: /* blezl */
-        if(os_context_register(context, r1)
-           <= os_context_register(context, r2))
-            tgt += disp;
-        else
-            tgt += INSN_LEN;
+        tgt = s1 <= 0 ? taken : not_taken;
         break;
     case 0x7: /* bgtz */
     case 0x17: /* bgtzl */
-        if(os_context_register(context, r1)
-           > os_context_register(context, r2))
-            tgt += disp;
-        else
-            tgt += INSN_LEN;
+        tgt = s1 > 0 ? taken : not_taken;
         break;
     case 0x10:
     case 0x11:
     case 0x12:
-        switch (r1) {
-         /* CP0/CP1/CP2 branches */
-        case 0x08:
-            /* FIXME */
-            tgt += INSN_LEN;
-            break;
-        }
-        break;
-    default:
-        tgt += INSN_LEN;
+        /* CP0/CP1/CP2 branches. FIXME: this is their delay slot,
+           which is still where a breakpoint after them is reached
+           either way. */
         break;
     }
     return tgt;

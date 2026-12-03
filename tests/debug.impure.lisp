@@ -138,8 +138,7 @@
                                       (declare (ignore f stuff))))))
 
 (defparameter *breakpoint-tracing-expectations*
-  '(:fails-on :mips
-    :broken-on :freebsd))
+  '(:broken-on :freebsd))
 
 ;;; bug 379
 (with-test (:name (trace :encapsulate nil)
@@ -480,10 +479,8 @@
     (g x)))
 
 (with-test (:name (trace :flet :known-values-return)
-            . #.(let ((x (copy-list *breakpoint-tracing-expectations*)))
-                  (setf (getf x :fails-on)
-                        (append (getf x :fails-on) '(:x86-64)))
-                  x))
+            :fails-on :x86-64
+            . #.*breakpoint-tracing-expectations*)
   (assert (equal (collecting-traces ((flet g :in fn-known-values-return))
                    (fn-known-values-return 9))
                  '((0 (flet g :in fn-known-values-return) :enter 9)
