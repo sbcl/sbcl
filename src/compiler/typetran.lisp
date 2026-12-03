@@ -179,7 +179,7 @@
               ((type= otype (type-union (specifier-type 'null) type))
                ;; If the object type is known to be (OR NULL <type>),
                ;; it is almost always cheaper to test for not EQ to NIL.
-               `(not (null object)))
+               `(if object t nil))
               ((typep type 'alien-type-type)
                ;; We don't transform alien type tests until here, because
                ;; once we do that the rest of the type system can no longer

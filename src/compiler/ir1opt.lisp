@@ -1493,10 +1493,10 @@
       t)))
 
 ;;; Do IR1 optimizations on a COMBINATION node.
-(defun ir1-optimize-combination (node &aux (show *show-transforms-p*))
+(defun ir1-optimize-combination (node &optional (src-transform t) &aux (show *show-transforms-p*))
   (declare (type combination node))
   (when (lvar-reoptimize (basic-combination-fun node))
-    (propagate-fun-change node)
+    (propagate-fun-change node src-transform)
     (when (node-deleted node)
       (return-from ir1-optimize-combination))
     (maybe-terminate-block node nil))
@@ -1581,7 +1581,7 @@
                                           (not (fun-type-p type))))
                              (validate-call-type node type leaf)))
                          (unless (eq (basic-combination-kind node) kind)
-                           (ir1-optimize-combination node))))))))
+                           (ir1-optimize-combination node src-transform))))))))
         (:known
          (aver info)
          (clear-reoptimize-args)
@@ -1605,7 +1605,7 @@
                  (when (and (node-reoptimize node)
                             (not (node-deleted node)))
                    (setf (node-reoptimize node) nil)
-                   (ir1-optimize-combination node))
+                   (ir1-optimize-combination node src-transform))
                  (dolist (x (fun-info-transforms info))
                    (when (eq show :all)
                      (let* ((lvar (basic-combination-fun node))
@@ -1864,7 +1864,7 @@ not inlined.")
 ;;; expansion, etc. If a call to a predicate in a non-conditional
 ;;; position or to a function with a source transform, then we
 ;;; reconvert the form to give IR1 another chance.
-(defun propagate-fun-change (call)
+(defun propagate-fun-change (call &optional (source-transform t))
   (declare (type combination call))
   (let ((*compiler-error-context* call)
         (fun-lvar (basic-combination-fun call)))
@@ -1931,23 +1931,34 @@ not inlined.")
                      (leaf-has-source-name-p leaf)
                      (or (not (defined-fun-p leaf))
                          (not (eq (defined-fun-inlinep leaf) 'notinline)))
-                     (or (info :function :source-transform (leaf-source-name leaf))
-                         (and info
-                              (ir1-attributep (fun-info-attributes info)
-                                              predicate)
-                              (let ((lvar (node-lvar call)))
-                                (and lvar (not (if-p (lvar-dest lvar))))))))
-                (let ((name (leaf-source-name leaf))
+                     (and info
+                          (or (and source-transform
+                                   (setf source-transform
+                                         (info :function :source-transform (leaf-%source-name leaf))))
+                              (and (ir1-attributep (fun-info-attributes info)
+                                                   predicate)
+                                   (let ((lvar (node-lvar call)))
+                                     (and lvar (not (if-p (lvar-dest lvar)))))))))
+                (let ((name (leaf-%source-name leaf))
                       (dummies (make-gensym-list
                                 (length (combination-args call)))))
-                  (transform-call call
-                                  `(lambda ,dummies
-                                     (,@(if (symbolp name)
-                                            `(,name)
-                                            `(funcall #',name))
-                                      ,@dummies))
-                                  (leaf-source-name leaf)
-                                  nil))))))))
+                  (if (functionp source-transform)
+                      (let ((form `(,name ,@dummies)))
+                        (multiple-value-bind (transformed pass)
+                            (funcall source-transform form (node-lexenv call))
+                          (cond (pass)
+                                (t
+                                 (when (show-transform-p *show-transforms-p* name)
+                                   (show-transform "src" name transformed))
+                                 (ir1-transform-call call transformed nil dummies dummies name)))))
+                      (transform-call call
+                                      `(lambda ,dummies
+                                         (,@(if (symbolp name)
+                                                `(,name)
+                                                `(funcall #',name))
+                                          ,@dummies))
+                                      (leaf-source-name leaf)
+                                      nil)))))))))
   (values))
 
 ;;;; known function optimization
@@ -1974,145 +1985,165 @@ not inlined.")
 ;;; returning an argument
 (defun ir1-transform-call (node new-form declarations lambda-list vars fun-name)
   (let* ((lvar (node-lvar node))
-         (lambda (cond ((when (consp new-form)
-                          (let ((name (car new-form)))
-                            (cond ((eq name 'lambda)
-                                   new-form)
-                                  ((eq name 'if)
-                                   (let ((if (and lvar
-                                                  (lvar-dest lvar))))
-                                     (when (and (if-p if)
-                                                (eq (lvar-uses (if-test if)) lvar))
-                                       (destructuring-bind (test con &optional alt) (cdr new-form)
-                                         (when (and (eq con nil)
-                                                    (eq alt t))
-                                           (rotatef (if-consequent if)
-                                                    (if-alternative if))
-                                           (return-from ir1-transform-call
-                                             (ir1-transform-call node test declarations lambda-list vars fun-name)))))))
-                                  ((and (eq (info :function :kind name) :function)
-                                        (let ((st (info :function :source-transform name)))
-                                          (cond ((not st))
-                                                ((functionp st)
-                                                 (multiple-value-bind (transformed pass)
-                                                     (funcall st new-form (node-lexenv node))
-                                                   (cond (pass)
-                                                         (t
-                                                          (when (show-transform-p *show-transforms-p* name)
-                                                            (show-transform "src" name transformed))
-                                                          (return-from ir1-transform-call
-                                                            (ir1-transform-call node transformed declarations lambda-list vars fun-name))))))))
-                                        (not (info :function :inlining-data name))
-                                        (loop for (arg . rest) on (cdr new-form)
-                                              always (or
-                                                      (constantp arg)
-                                                      (and (symbolp arg)
-                                                           (member arg vars)
-                                                           ;; duplicates need to go through a LET
-                                                           (not (member arg rest))))))
-                                   (let* ((args (combination-args node))
-                                          (same-args-p
-                                            (loop with ll = lambda-list
-                                                  with c-args = args
-                                                  for arg in (cdr new-form)
-                                                  always (and ll
-                                                              (eq arg (pop ll)))
-                                                  do (pop c-args)
-                                                  finally (return (not c-args)))))
-                                     (block outer
-                                       (cond (same-args-p
-                                              (change-full-call node name)
-                                              (return-from ir1-transform-call (ir1-optimize-combination node)))
-                                             (t
-                                              (let (defaults)
-                                                (when (loop for p in lambda-list
-                                                            if (memq p '(&rest &more)) do (return-from outer)
-                                                            thereis (memq p '(&optional &key)))
-                                                  (setf (values lambda-list args defaults) (%transform-&args lambda-list node t))
-                                                  (aver lambda-list))
-                                                (let ((new-args (loop for arg in (cdr new-form)
-                                                                      for pos = (position arg lambda-list)
-                                                                      collect (if pos
-                                                                                  (nth pos args)
-                                                                                  (let ((value (if (constantp arg)
-                                                                                                   (constant-form-value arg)
-                                                                                                   (loop for default in defaults
-                                                                                                         do (cond ((eq default arg)
-                                                                                                                   (return nil))
-                                                                                                                  ((listp default)
-                                                                                                                   (when (eq (car default) arg)
-                                                                                                                     (return (cadr default)))))
-                                                                                                         finally (error "No default for ~s found" arg)))))
-                                                                                    (when (producing-fasl-file)
-                                                                                      (maybe-emit-make-load-forms value))
-                                                                                    (insert-ref-before (find-constant value) node))))))
-                                                  (loop for arg in args
-                                                        unless (memq arg new-args)
-                                                        do (flush-dest arg))
-                                                  (setf (combination-args node) new-args)
-                                                  (unless (eq name fun-name)
-                                                    (change-full-call node name))
-                                                  (return-from ir1-transform-call (ir1-optimize-combination node)))))))))))))
-                       ((and (constantp new-form)
-                             ;; symbol-value on constants goes here
-                             (not (and (symbolp new-form)
-                                       (info :variable :deprecated new-form))))
-                        (replace-combination-with-constant (constant-form-value new-form) node)
-                        (return-from ir1-transform-call))
-                       ((and (symbolp new-form)
-                             (block nil
-                               (cond ((not lvar)
-                                      (flush-combination node)
-                                      (return-from ir1-transform-call))
-                                     (t
+         (lambda
+             (cond ((when (consp new-form)
+                      (flet ((transform-fun (name new-form declarations lambda-list vars)
+                               (cond ((eq name 'if)
+                                      (let ((if (and lvar
+                                                     (lvar-dest lvar))))
+                                        (when (and (if-p if)
+                                                   (not (listp (lvar-uses (if-test if)))))
+                                          (destructuring-bind (test con &optional alt) (cdr new-form)
+                                            (when (cond ((and (eq con nil)
+                                                              (eq alt t))
+                                                         (rotatef (if-consequent if)
+                                                                  (if-alternative if))
+                                                         t)
+                                                        ((and (eq con t)
+                                                              (eq alt nil))))
+                                              (replace-node-type node *wild-type*)
+                                              (return-from ir1-transform-call
+                                                (ir1-transform-call node test declarations lambda-list vars fun-name)))))))
+                                     ((not (symbolp name)) nil)
+                                     ((and (eq (info :function :kind name) :function)
+                                           (let ((st (info :function :source-transform name)))
+                                             (cond ((not st))
+                                                   ((functionp st)
+                                                    (multiple-value-bind (transformed pass)
+                                                        (funcall st new-form (node-lexenv node))
+                                                      (cond (pass)
+                                                            (t
+                                                             (when (show-transform-p *show-transforms-p* name)
+                                                               (show-transform "src" name transformed))
+                                                             (return-from ir1-transform-call
+                                                               (ir1-transform-call node transformed declarations lambda-list vars fun-name))))))))
+                                           (not (info :function :inlining-data name))
+                                           (loop for (arg . rest) on (cdr new-form)
+                                                 always (or
+                                                         (constantp arg)
+                                                         (and (symbolp arg)
+                                                              (member arg vars)
+                                                              ;; duplicates need to go through a LET
+                                                              (not (member arg rest))))))
                                       (let* ((args (combination-args node))
-                                             (arg
+                                             (same-args-p
                                                (loop with ll = lambda-list
-                                                     while args
-                                                     do (let ((var (pop ll)))
-                                                          (cond ((eq var new-form)
-                                                                 (return (pop args)))
-                                                                ((eq var '&optional))
-                                                                ((eq var '&rest)
-                                                                 (return))
-                                                                ((eq var '&key)
-                                                                 (loop named inner
-                                                                       for (key value) on args by #'cddr
-                                                                       when (eq (lvar-value key) new-form)
-                                                                       return value))
-                                                                (t
-                                                                 (pop args))))))
-                                             erase)
-                                        (unless arg
-                                          (unless (eq (info :variable :kind new-form) :unknown)
-                                            (return))
-                                          (error "Can't find ~s in ~s" new-form lambda-list))
-                                        (when (and (lvar-almost-immediately-used-p arg)
-                                                   (or (type-single-value-p (lvar-derived-type arg))
-                                                       (and (lvar-single-value-p lvar)
-                                                            (setf erase t))))
-                                          (let ((original-type (lvar-type lvar)))
-                                            (collect ((merges))
-                                              (when (return-p (lvar-dest lvar))
-                                                (do-uses (use arg)
-                                                  (when (and (basic-combination-p use)
-                                                             (not (node-to-be-deleted-p use))
-                                                             (eq (basic-combination-kind use) :local))
-                                                    (merges use))))
-                                              (substitute-lvar-uses lvar arg t)
-                                              (flush-combination node)
-                                              (when erase
-                                                (erase-lvar-single-value lvar))
-
-                                              (assert-lvar-type lvar original-type **zero-typecheck-policy**)
-                                              (dolist (merge (merges))
-                                                (merge-tail-sets merge)))
-                                            (return-from ir1-transform-call)))))))))
-                       (t
-                        `(lambda ,lambda-list
-                           (declare (ignorable ,@vars))
-                           ,@declarations
-                           ,new-form)))))
+                                                     with c-args = args
+                                                     for arg in (cdr new-form)
+                                                     always (and ll
+                                                                 (eq arg (pop ll)))
+                                                     do (pop c-args)
+                                                     finally (return (not c-args)))))
+                                        (block outer
+                                          (cond (same-args-p
+                                                 (change-full-call node name)
+                                                 (return-from ir1-transform-call (ir1-optimize-combination node nil)))
+                                                (t
+                                                 (let (defaults)
+                                                   (when (loop for p in lambda-list
+                                                               if (memq p '(&rest &more)) do (return-from outer)
+                                                               thereis (memq p '(&optional &key)))
+                                                     (setf (values lambda-list args defaults) (%transform-&args lambda-list node t))
+                                                     (aver lambda-list))
+                                                   (let ((new-args (loop for arg in (cdr new-form)
+                                                                         for pos = (position arg lambda-list)
+                                                                         collect (if pos
+                                                                                     (nth pos args)
+                                                                                     (let ((value (if (constantp arg)
+                                                                                                      (constant-form-value arg)
+                                                                                                      (loop for default in defaults
+                                                                                                            do (cond ((eq default arg)
+                                                                                                                      (return nil))
+                                                                                                                     ((listp default)
+                                                                                                                      (when (eq (car default) arg)
+                                                                                                                        (return (cadr default)))))
+                                                                                                            finally (error "No default for ~s found" arg)))))
+                                                                                       (when (producing-fasl-file)
+                                                                                         (maybe-emit-make-load-forms value))
+                                                                                       (insert-ref-before (find-constant value) node))))))
+                                                     (loop for arg in args
+                                                           unless (memq arg new-args)
+                                                           do (flush-dest arg))
+                                                     (setf (combination-args node) new-args)
+                                                     (unless (eq name fun-name)
+                                                       (change-full-call node name))
+                                                     (return-from ir1-transform-call (ir1-optimize-combination node nil))))))))))))
+                        (let ((name (car new-form)))
+                          (cond ((eq name 'lambda)
+                                 (let* ((rest (cdr new-form))
+                                        (ll (pop rest)))
+                                   (when (loop for v in ll
+                                               never (memq v lambda-list-keywords))
+                                     (multiple-value-bind (body decls) (parse-body rest t t)
+                                       (when (and (not (cdr body))
+                                                  (loop for (nil . decl) in decls
+                                                        always (loop for d in decl
+                                                                     always (typep d '(cons (eql ignore))))))
+                                         (let ((new-form (car body)))
+                                           (when (consp new-form)
+                                             (transform-fun (car new-form) new-form nil ll ll)))))))
+                                 new-form)
+                                (t
+                                 (transform-fun name new-form declarations lambda-list vars)))))))
+                   ((and (constantp new-form)
+                         ;; symbol-value on constants goes here
+                         (not (and (symbolp new-form)
+                                   (info :variable :deprecated new-form))))
+                    (replace-combination-with-constant (constant-form-value new-form) node)
+                    (return-from ir1-transform-call))
+                   ((and (symbolp new-form)
+                         (block nil
+                           (cond ((not lvar)
+                                  (flush-combination node)
+                                  (return-from ir1-transform-call))
+                                 (t
+                                  (let* ((args (combination-args node))
+                                         (arg
+                                           (loop with ll = lambda-list
+                                                 while args
+                                                 do (let ((var (pop ll)))
+                                                      (cond ((eq var new-form)
+                                                             (return (pop args)))
+                                                            ((eq var '&optional))
+                                                            ((eq var '&rest)
+                                                             (return))
+                                                            ((eq var '&key)
+                                                             (loop named inner
+                                                                   for (key value) on args by #'cddr
+                                                                   when (eq (lvar-value key) new-form)
+                                                                   return value))
+                                                            (t
+                                                             (pop args))))))
+                                         erase)
+                                    (unless arg
+                                      (unless (eq (info :variable :kind new-form) :unknown)
+                                        (return))
+                                      (error "Can't find ~s in ~s" new-form lambda-list))
+                                    (when (and (lvar-almost-immediately-used-p arg)
+                                               (or (type-single-value-p (lvar-derived-type arg))
+                                                   (and (lvar-single-value-p lvar)
+                                                        (setf erase t))))
+                                      (let ((original-type (lvar-type lvar)))
+                                        (collect ((merges))
+                                          (when (return-p (lvar-dest lvar))
+                                            (do-uses (use arg)
+                                              (when (and (basic-combination-p use)
+                                                         (not (node-to-be-deleted-p use))
+                                                         (eq (basic-combination-kind use) :local))
+                                                (merges use))))
+                                          (substitute-lvar-uses lvar arg t)
+                                          (flush-combination node)
+                                          (when erase
+                                            (erase-lvar-single-value lvar))
+                                          (assert-lvar-type lvar original-type **zero-typecheck-policy**)
+                                          (dolist (merge (merges))
+                                            (merge-tail-sets merge)))
+                                        (return-from ir1-transform-call)))))))))
+                   (t
+                    `(lambda ,lambda-list
+                       (declare (ignorable ,@vars))
+                       ,@declarations
+                       ,new-form)))))
     (transform-call node lambda fun-name)))
 
 ;;; Attempt to transform NODE using TRANSFORM-FUNCTION, subject to the
@@ -2312,7 +2343,7 @@ not inlined.")
     ;; This is mainly to call PROPAGATE-LET-ARGS so that the
     ;; newly converted code gets to better types sooner.
     (setf (node-reoptimize call) nil)
-    (ir1-optimize-combination call)))
+    (ir1-optimize-combination call nil)))
 
 ;;; Remove &key and &optional args,
 ;;; which would normally be done by convert-more-call but after
