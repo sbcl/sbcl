@@ -64,3 +64,23 @@ kill_non_lisp_thread(void)
 #endif
 
 }
+
+void custom_sigsegvhand(int signal,
+                        __attribute__((unused)) siginfo_t *info,
+                        __attribute__((unused)) void *context) {
+    _exit(signal);
+}
+
+static void *crash_non_lisp_thread_fn(void *arg) {
+    *(volatile int *)arg = 1;
+    return NULL;
+}
+
+void segfault_in_non_lisp_thread(void *addr) {
+    pthread_t kid;
+    if (pthread_create(&kid, 0, crash_non_lisp_thread_fn, addr) != 0) {
+        perror("pthread_create");
+        _exit(1);
+    }
+    pthread_join(kid, NULL);
+}

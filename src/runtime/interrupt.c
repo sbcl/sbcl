@@ -49,6 +49,7 @@
 #include <sys/types.h>
 #ifndef LISP_FEATURE_WIN32
 #include <sys/wait.h>
+#include <unistd.h>
 #endif
 #include <errno.h>
 
@@ -1618,16 +1619,11 @@ void reset_thread_binding_stack_guard_page(struct thread *th)
 }
 
 #ifndef LISP_FEATURE_WIN32
-static void
-fallback_sigsegv_handler(__attribute__((unused)) int signal,
-                         siginfo_t *info, os_context_t *context)
-{
-    // This calls corruption_warning_and_maybe_lose.
-    lisp_memory_fault_error(context, arch_get_bad_addr(signal, info, context));
-}
-
-void (*sbcl_fallback_sigsegv_handler)  // Settable by user.
-       (int, siginfo_t*, os_context_t*) = fallback_sigsegv_handler;
+/* Settable by user: when non-null, unhandled memory faults (including stack
+ * overflow guard-page faults and SIGSEGV/SIGBUS in foreign threads when no
+ * prior handler was installed) are delegated to this handler instead of SBCL's
+ * recovery or lose(). */
+void (*sbcl_fallback_sigsegv_handler)(int, siginfo_t*, void*);
 #endif
 
 static int stack_guard_p(struct thread *th, os_vm_address_t addr)
@@ -1663,9 +1659,21 @@ bool handle_guard_page_triggered(os_context_t *context,os_vm_address_t addr)
   }
 
   struct thread *th = get_sb_vm_thread();
-  switch (stack_guard_p(th, addr)) {
-  case 0:
-    return 0;
+  int stack = stack_guard_p(th, addr);
+  if (!stack) return 0;
+#ifndef LISP_FEATURE_WIN32
+  if (sbcl_fallback_sigsegv_handler) {
+      static const char *const msgs[] = {
+          "Lisp Control stack exhausted\n",
+          "Lisp Binding stack exhausted\n",
+          "Lisp Alien stack exhausted\n",
+      };
+      const char *msg = msgs[stack - 1];
+      ignore_value(write(2, msg, strlen(msg)));
+      return 0;
+  }
+#endif
+  switch (stack) {
 #if !(defined LISP_FEATURE_WIN32 && defined LISP_FEATURE_C_STACK_IS_CONTROL_STACK)
   case 1: // Control stack
     if(addr >= CONTROL_STACK_HARD_GUARD_PAGE(th) &&
@@ -1773,8 +1781,11 @@ bool handle_guard_page_triggered(os_context_t *context,os_vm_address_t addr)
 void handle_guard_or_memfault(int signal, siginfo_t *info,
                               os_context_t *context, os_vm_address_t addr)
 {
-    if (!handle_guard_page_triggered(context, addr))
+    if (handle_guard_page_triggered(context, addr)) return;
+    if (sbcl_fallback_sigsegv_handler)
         sbcl_fallback_sigsegv_handler(signal, info, context);
+    else
+        lisp_memory_fault_error(context, addr);
 }
 #endif
 
@@ -1848,6 +1859,9 @@ low_level_handle_now_handler(int signal, siginfo_t *info, void *void_context)
             (old->sa_sigaction)(signal, info, context);
         else
             (old->sa_handler)(signal);
+    } else if ((signal == SIGBUS || signal == SIGSEGV) &&
+               sbcl_fallback_sigsegv_handler) {
+        sbcl_fallback_sigsegv_handler(signal, info, context);
     } else if (in_lisp_thread) {
         lose("Unhandled sig%d in foreign code @ %p",
              signal, (void*)os_context_pc(context));
