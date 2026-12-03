@@ -438,7 +438,7 @@
       (setf (char s i)
             (code-char (if (< (random 100.0) unicode)
                            (loop (let ((c (max 1 (random char-code-limit))))
-                                   (when (sb-unicode:scalar-p c) (return c))))
+                                   (when (sb-impl::scalar-p c) (return c))))
                            (max 1 (random 128))))))))
 
 (with-test (:name :optimized-utf8-decoder
@@ -452,11 +452,11 @@
               (sb-ext:octets-to-string octets :end (1- (length octets))))
              (readback2
               (sb-sys:with-pinned-objects (octets)
-                (sb-unicode:utf8-decode-from-sap (sb-sys:vector-sap octets))))
+                (sb-ext:utf8-decode-from-sap (sb-sys:vector-sap octets))))
              (readback3
               ;; doesn't take END or a displaced string. It could, but if you need
               ;; such capability, the SAP interface will do.
-              (sb-unicode:utf8-decode-from-octets
+              (sb-ext:utf8-decode-from-octets
                (subseq octets 0 (1- (length octets))))))
         (when (= percent-ascii 100)
           (assert (not (sb-kernel:simple-base-string-p readback1)))

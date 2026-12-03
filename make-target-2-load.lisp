@@ -409,7 +409,8 @@ Please check that all strings which were not recognizable to the compiler
                             sb-impl::make-sxstate sxstate-limit
                             sb-impl::sxstate-max-chain-length
                             sb-impl::truncated-hash-p
-                            sb-impl::flat-hash-table-p))))
+                            sb-impl::flat-hash-table-p
+                            sb-impl::scalar-p))))
       (#.(find-package "SB-THREAD")
        (or (eq accessibility :external)
            (member symbol '(sb-thread::avltree-list

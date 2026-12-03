@@ -18,7 +18,7 @@
   (declare (notinline sb-ext:octets-to-string)) ; because unsafely flushable
   (when validate ; make sure they agree
     (sb-int:dovector (x testcases)
-      (let ((way1 (sb-unicode:utf8-decode-from-octets x))
+      (let ((way1 (sb-ext:utf8-decode-from-octets x))
             (way2 (sb-ext:octets-to-string x)))
         (assert (string= way1 way2)))))
   ;; These tests cons a lot and can be easily skewed by having very random
@@ -28,7 +28,7 @@
   ;; run the new way first to give the benefit-of-doubt to the old way
   ;; in terms of bringing memory into L1 cache
   (let ((et-new (my-timing
-                 (sb-int:dovector (x testcases) (sb-unicode:utf8-decode-from-octets x)))))
+                 (sb-int:dovector (x testcases) (sb-ext:utf8-decode-from-octets x)))))
     (gc)
     (let ((et-old (my-timing
                    (sb-int:dovector (x testcases) (sb-ext:octets-to-string x)))))
@@ -40,7 +40,7 @@
       (setf (char s i)
             (code-char (if (< (random 100.0) unicode)
                            (loop (let ((c (max 1 (random char-code-limit))))
-                                   (when (sb-unicode:scalar-p c) (return c))))
+                                   (when (sb-impl::scalar-p c) (return c))))
                            (max 1 (random 128))))))))
 
 (defun bench ()

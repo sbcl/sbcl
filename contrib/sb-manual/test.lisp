@@ -254,6 +254,7 @@
         (sb-ext:simd-pack-512-p function)
         #+sb-simd-pack
         (sb-ext:simd-pack-p function)
+        (sb-ext:signed-word type)
         (sb-ext:spin-loop-hint function)
         (sb-ext:stack-allocated-p function)
         (sb-ext:step-condition condition)
@@ -270,10 +271,11 @@
         (sb-ext:typexpand function)
         (sb-ext:typexpand-1 function)
         (sb-ext:typexpand-all function)
+        (sb-ext:utf8-decode-from-octets function)
+        (sb-ext:utf8-decode-from-sap function)
         (sb-ext:valid-type-specifier-p function)
         (sb-ext:with-current-source-form macro)
-        (sb-ext:word type)
-        (sb-ext:signed-word type)))
+        (sb-ext:word type)))
       (sb-alien
        :not-needed
        (;; These are symbols in the CL package that we use as e.g.
@@ -319,11 +321,7 @@
         (sb-aprof:aprof-stop function)
         (sb-aprof:patch-all-code function)))
       (sb-thread)
-      (sb-unicode
-       :missing
-       ((sb-unicode:scalar-p function)
-        (sb-unicode:utf8-decode-from-octets function)
-        (sb-unicode:utf8-decode-from-sap function)))
+      (sb-unicode)
       (sb-gray)
       ;; Entirely undocumented. Maybe we need not document all definitions,
       ;; only the idiosyncrasies and departures from AMOP.

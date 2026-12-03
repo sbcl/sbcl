@@ -401,6 +401,7 @@
    ;; external-format support
 
    "OCTETS-TO-STRING" "STRING-TO-OCTETS"
+   "UTF8-DECODE-FROM-OCTETS" "UTF8-DECODE-FROM-SAP"
 
    ;; Whether to use the interpreter or the compiler for EVAL
 
