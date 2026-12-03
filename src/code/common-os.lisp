@@ -85,7 +85,8 @@ make sure that the value names the currently-running runtime file.")
   (/show0 "setting *RUNTIME-PATHNAME*")
   (init-var-ignoring-errors
    *runtime-pathname*
-   (native-pathname (sb-alien:extern-alien "sbcl_runtime" sb-alien:c-string)))
+   (let ((string (sb-alien:extern-alien "sbcl_runtime" sb-alien:c-string)))
+     (when string (native-pathname string))))
   (init-var-ignoring-errors
    *sbcl-homedir-pathname* (sb-impl::%sbcl-homedir-pathname))
   (/show0 "leaving OS-COLD-INIT-OR-REINIT"))
