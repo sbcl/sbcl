@@ -188,12 +188,26 @@ package: in particular, it's like the C interface except that:
 @subsection Function Return Values
 
 The return value is usually the same as for the C binding, except in
-error cases: where the C function is defined as returning some
-sentinel value and setting @code{errno} on error, we instead signal an
-error of type @code{sb-posix:syscall-error}. The actual error
-value (@code{errno}) is stored in this condition and can be accessed with
-@code{sb-posix:syscall-errno}.
+error cases.
 
+@anchor{Condition sb-posix syscall-error}
+@ttindex @sortas{syscall-error sb-posix} syscall-error [sb-posix]
+@deffn{Condition} sb-posix:syscall-error
+When a C function returns a sentinel value and
+sets @code{errno} on error, SB-POSIX signals a @code{syscall-error} instead.
+@end deffn
+@anchor{Reader sb-posix syscall-errno}
+@ffindex @sortas{syscall-errno sb-posix} syscall-errno [sb-posix]
+@deffn{Reader} sb-posix:syscall-errno (condition sb-posix:syscall-error)
+The value of the C @code{errno} variable at the time of
+signalling @code{syscall-error}.
+@end deffn
+@anchor{Reader sb-posix syscall-name}
+@ffindex @sortas{syscall-name sb-posix} syscall-name [sb-posix]
+@deffn{Reader} sb-posix:syscall-name (condition sb-posix:syscall-error)
+The name of the failing operation (a @code{symbol},
+e.g. @code{sb-posix:stat}).
+@end deffn
 We do not automatically translate the returned value into lispy
 objects -- for example, @code{sb-posix:open} returns a small integer, not a
 stream. Exception: boolean-returning functions (or, more commonly,

@@ -106,13 +106,11 @@
 
 (defsection @sb-posix-function-return-values (:title "Function Return Values")
   "The return value is usually the same as for the C binding, except in
-  error cases: where the C function is defined as returning some
-  sentinel value and setting `errno` on error, we instead signal an
-  error of type SB-POSIX:SYSCALL-ERROR. The actual error
-  value (`errno`) is stored in this condition and can be accessed with
-  SB-POSIX:SYSCALL-ERRNO.
-
-  We do not automatically translate the returned value into lispy
+  error cases."
+  (sb-posix:syscall-error condition)
+  (sb-posix:syscall-errno (reader sb-posix:syscall-error))
+  (sb-posix:syscall-name (reader sb-posix:syscall-error))
+  "We do not automatically translate the returned value into lispy
   objects -- for example, SB-POSIX:OPEN returns a small integer, not a
   stream. Exception: boolean-returning functions (or, more commonly,
   macros) do not return a C integer but instead a Lisp boolean.")

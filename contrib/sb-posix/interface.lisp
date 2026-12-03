@@ -121,12 +121,18 @@
                                      (incf array-offset)))))))
       (find-class ',name))))
 
-(define-condition sb-posix:syscall-error (error)
-  ((errno :initarg :errno :reader sb-posix:syscall-errno)
-   (name :initarg :name :initform nil :reader sb-posix:syscall-name))
+(define-condition syscall-error (error)
+  ((errno
+    :initarg :errno :reader syscall-errno
+    :documentation "The value of the C `errno` variable at the time of
+    signalling SYSCALL-ERROR.")
+   (name
+    :initarg :name :initform nil :reader syscall-name
+    :documentation "The name of the failing operation (a SYMBOL,
+    e.g. SB-POSIX:STAT)."))
   (:report (lambda (c s)
-             (let ((errno (sb-posix:syscall-errno c))
-                   (name (sb-posix:syscall-name c)))
+             (let ((errno (syscall-errno c))
+                   (name (syscall-name c)))
                (if name
                    (format s "Error in ~S: ~A (~A)"
                            name
@@ -134,7 +140,9 @@
                            errno)
                    (format s "Error in syscall: ~A (~A)"
                            (sb-int:strerror errno)
-                           errno))))))
+                           errno)))))
+  (:documentation "When a C function returns a sentinel value and
+  sets `errno` on error, SB-POSIX signals a SYSCALL-ERROR instead."))
 
 (declaim (ftype (function (&optional symbol) nil) syscall-error))
 (defun %syscall-error (&optional name)

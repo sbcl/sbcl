@@ -1,6 +1,9 @@
 ;;;; GENERATE-TEXINFO from @SBCL-MANUAL
 
 (in-package :sb-manual)
+
+
+;;;; DRef compatibility stuff
 
 (defun lookup-method-xref (xref)
   (let ((gf (ignore-errors (fdefinition (xref-name xref)))))
@@ -44,7 +47,8 @@
              ((or (eq locative-type (dummy 'setf-function))
                   (eq locative-type (dummy 'setf-generic-function)))
               (ignore-errors (fdefinition name)))
-             ((eq locative-type (dummy 'accessor))
+             ((or (eq locative-type (dummy 'accessor))
+                  (eq locative-type (dummy 'reader)))
               (lookup-accessor-xref xref))
              (t
               (assert nil () "Unexpected locative type in ~S."
@@ -58,31 +62,12 @@
     ((package constant variable type structure class condition alien-type
               declaration nil)
      nil)
-    (method
-     ;; Add the specializers to method arglists. Cargo-culted from
-     ;; DREF::ARGLIST* (METHOD (DREF-EXT:METHOD-DREF)).
-     (let* ((arglist (sb-mop:method-lambda-list (lookup-method-xref xref)))
-            (specializers (first (last (xref-locative-args xref))))
-            (n-specializers (length specializers))
-            (seen-special-p nil))
-       (values (loop for arg in arglist
-                     for i upfrom 0
-                     do (when (member arg '(&key &optional &rest &aux
-                                            &allow-other-keys))
-                          (setq seen-special-p t))
-                     collect (let ((name (if (and (not seen-special-p)
-                                                  (listp arg)
-                                                  (= (length arg) 2))
-                                             (first arg)
-                                             arg)))
-                               (if (and (< i n-specializers)
-                                        ;; Do not clutter the arglist
-                                        ;; with the superfluous T
-                                        ;; specializer.
-                                        (not (eq (elt specializers i) t)))
-                                   (list name (elt specializers i))
-                                   name)))
-               :specialized)))
+    ((method)
+     (method-arglist (sb-mop:method-lambda-list (lookup-method-xref xref))
+                     (first (last (xref-locative-args xref)))))
+    ((accessor reader)
+     (method-arglist (sb-mop:method-lambda-list (lookup-accessor-xref xref))
+                     (xref-locative-args xref)))
     (t
      (let ((name (xref-name xref)))
        (when (symbolp name)
@@ -91,6 +76,30 @@
            (if unknown
                nil
                (values ll :ordinary))))))))
+
+;;; Add the specializers to method arglists. Cargo-culted from
+;;; DREF::ARGLIST* (METHOD (DREF-EXT:METHOD-DREF)).
+(defun method-arglist (arglist specializers)
+  (let ((n-specializers (length specializers))
+        (seen-special-p nil))
+    (values (loop for arg in arglist
+                  for i upfrom 0
+                  do (when (member arg '(&key &optional &rest &aux
+                                         &allow-other-keys))
+                       (setq seen-special-p t))
+                  collect (let ((name (if (and (not seen-special-p)
+                                               (listp arg)
+                                               (= (length arg) 2))
+                                          (first arg)
+                                          arg)))
+                            (if (and (< i n-specializers)
+                                     ;; Do not clutter the arglist
+                                     ;; with the superfluous T
+                                     ;; specializer.
+                                     (not (eq (elt specializers i) t)))
+                                (list name (elt specializers i))
+                                name)))
+            :specialized)))
 
 ;;; This is PAX::ARGLIST-TO-TREE repurposed for Texinfo.
 (defun print-arglist (arglist &optional kind)
@@ -180,15 +189,27 @@
                         (documentation (fdefinition name) t))
                        ((eq locative-type (dummy 'setf-generic-function))
                         (documentation (fdefinition name) t))
-                       ((eq locative-type (dummy 'accessor))
-                        (documentation (lookup-accessor-xref xref) t))
+                       ((or (eq locative-type (dummy 'accessor))
+                            (eq locative-type (dummy 'reader)))
+                        (let ((class (first (xref-locative-args xref)))
+                              (reader-name (xref-name xref)))
+                          (documentation (find-slot-definition-for-reader
+                                          class reader-name)
+                                         t)))
                        (t
                         (assert nil () "Unexpected locative type in ~S."
                                 xref))))))
             ;; To be compatible with PAX::@PACKAGE-AND-READTABLE, we
             ;; always return a non-NIL package.
             (docstring-package xref))))
+
+(defun find-slot-definition-for-reader (class reader-name)
+  (dolist (slot-def (sb-mop:class-direct-slots (find-class class)))
+    (when (find reader-name (sb-mop:slot-definition-readers slot-def))
+      (return slot-def))))
 
+
+;;;; Texinfo
 
 (defun locative-type-to-texinfo (locative-type)
   (case locative-type
@@ -226,6 +247,8 @@
         (values "Setf generic function" "ffindex"))
        ((eq locative-type (dummy 'accessor))
         (values "Accessor" "ffindex"))
+       ((eq locative-type (dummy 'reader))
+        (values "Reader" "ffindex"))
        (t
         (assert nil () "Unexpected locative type ~S." locative-type))))))
 

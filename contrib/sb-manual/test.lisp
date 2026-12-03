@@ -594,7 +594,7 @@
       (sb-posix
        :undocumented sb-posix-groveled-xref-p
        ;; Definitions that directly mirror C definitions, but which
-       ;; are not in constants.lisp.
+       ;; are not groveled.
        :not-needed
        (("sb-posix:abort" function)
         ("sb-posix:access" function)
@@ -723,9 +723,6 @@
         ("sb-posix:strtod" function)
         ("sb-posix:symlink" function)
         ("sb-posix:sync" function)
-        ("sb-posix:syscall-errno" generic-function)
-        ("sb-posix:syscall-error" condition)
-        ("sb-posix:syscall-name" generic-function)
         ("sb-posix:tcdrain" function)
         ("sb-posix:tcflow" function)
         ("sb-posix:tcflush" function)
@@ -757,7 +754,10 @@
         ("sb-posix:write" function)
         ("sb-posix:wstopsig" function)
         ("sb-posix:wtermsig" function)
-        ("sb-posix:_exit" function)))
+        ("sb-posix:_exit" function)
+        ;; Generic functions for slot accessors
+        (sb-posix:syscall-errno generic-function)
+        (sb-posix:syscall-name generic-function)))
       #+#.(sb-manual::when-package/reader "SB-QUEUE")
       (sb-queue)
       #+#.(sb-manual::when-package/reader "SB-ROTATE-BYTE")
