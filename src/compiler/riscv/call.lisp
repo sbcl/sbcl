@@ -350,7 +350,7 @@
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst jal ra-tn target)
       (emit-label label)
       (default-unknown-values vop values nvals move-temp lip label)
@@ -385,7 +385,7 @@
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst jal ra-tn target)
       (emit-label label)
       (note-this-location vop :unknown-return)
@@ -421,7 +421,7 @@
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst jal ra-tn target)
       (note-this-location vop :known-return)
       (when cur-nfp
@@ -690,7 +690,9 @@
                    (do-next-filler)
                    (return)))
 
-             (note-this-location vop :call-site)
+             (note-this-location vop ,(if (eq return :tail)
+                                          :tail-call-site
+                                          :call-site))
              (inst jalr ,(if (eq return :tail)
                              'zero-tn
                              'ra-tn)

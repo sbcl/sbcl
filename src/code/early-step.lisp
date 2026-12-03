@@ -49,11 +49,6 @@
   (defun stepping-enabled-p ()
     (= place 1)))
 
-(defun enable-stepping ()
-  (setf (stepping) 1))
-(defun disable-stepping ()
-  (setf (stepping) 0))
-
 (defmacro with-stepping-enabled (&body body)
   (let ((orig (gensym)))
     `(let ((,orig (stepping-enabled-p)))

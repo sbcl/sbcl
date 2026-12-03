@@ -32,7 +32,7 @@
             (when cur-nfp
               (store-stack-tn ,nfp-save cur-nfp))
             (inst compute-lra-from-code ,lra code-tn lra-label ,temp)
-            (note-next-instruction ,vop :call-site)
+            (note-next-instruction ,vop :assembly-call-site)
             (load-asm-rtn-addr ,jump ',name)
             (inst mtlr ,jump)
             (inst blrl)

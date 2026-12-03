@@ -80,3 +80,32 @@
                 (get-lisp-obj-address arg-count)))
         (setf (context-register context lexenv-offset) fun-addr)
         (set-context-pc context entry)))))
+
+;;; Return the target of the call instruction in the current signal
+;;; context.
+(defun context-call-site-target (context instruction)
+  (declare (type (alien (* os-context-t)) context))
+  (flet ((sx (value bits)
+           (if (logbitp (1- bits) value)
+               (logior value (- (ash 1 bits)))
+               value)))
+    (with-pinned-context-code-object (context)
+      (let* ((pc (context-pc context))
+             (word (or instruction (sap-ref-32 pc 0))))
+        (cond
+          ((= (ldb (byte 10 22) word) #b0000001011)
+           ;; addi.d lip, function, const: the register holds the
+           ;; tagged function; the constant makes its entry point.
+           (int-sap
+            (+ (context-register context (ldb (byte 5 5) word))
+               (- (ash simple-fun-insts-offset word-shift)
+                  fun-pointer-lowtag))))
+          ((member (ldb (byte 7 25) word) '(#b0001100 #b0001110))
+           ;; pcaddi or pcaddu12i, then jirl: a local call.
+           (let ((jirl (sap-ref-32 pc 4)))
+             (sap+ pc (+ (ash (sx (ldb (byte 20 5) word) 20)
+                              (if (= (ldb (byte 7 25) word) #b0001100) 2 12))
+                         (ash (sx (ldb (byte 16 10) jirl) 16) 2)))))
+          (t
+           (error "Unrecognized call instruction: ~x, pc: ~x"
+                  word pc)))))))

@@ -36,6 +36,43 @@
   (let ((sp (context-register context sb-vm::esp-offset)))
     (sap-ref-word (int-sap sp) return-pc-save-offset)))
 
+;;; Return the address the call or jump instruction at the pc of
+;;; CONTEXT goes to.
+(defun context-call-site-target (context instruction)
+  (declare (type (alien (* os-context-t)) context))
+  (with-pinned-context-code-object (context)
+    (let ((pc (context-pc context)))
+      (labels ((byte-at (i)
+                 (if (and instruction (< i 4))
+                     (ldb (byte 8 (* i 8)) instruction)
+                     (sap-ref-8 pc i)))
+               (disp-at (i size)
+                 (let ((value (loop for j below size
+                                    sum (ash (byte-at (+ i j)) (* j 8)))))
+                   (if (logbitp (1- (* size 8)) value)
+                       (- value (ash 1 (* size 8)))
+                       value))))
+        (let* ((opcode (byte-at 0))
+               (modrm (byte-at 1))
+               (mod (ldb (byte 2 6) modrm))
+               (rm (ldb (byte 3 0) modrm)))
+          (cond ((member opcode '(#xE8 #xE9))
+                 (sap+ pc (+ 5 (disp-at 1 4))))
+                ((not (and (= opcode #xFF)
+                           (member (ldb (byte 3 3) modrm) '(2 4))))
+                 (error "Unrecognized call instruction: ~x, pc: ~x"
+                        opcode pc))
+                ((and (= mod 0) (= rm 5))
+                 (sap-ref-sap (int-sap (ldb (byte 32 0) (disp-at 2 4))) 0))
+                (t
+                 ;; The offsets of the dword registers are twice their
+                 ;; numbers.
+                 (sap-ref-sap (int-sap (context-register context (* 2 rm)))
+                              (case mod
+                                (0 0)
+                                (1 (disp-at 2 1))
+                                (2 (disp-at 2 4)))))))))))
+
 #+(or linux win32)
 (define-alien-routine ("os_context_float_register_addr" context-float-register-addr)
   (* unsigned) (context (* os-context-t)) (index int))

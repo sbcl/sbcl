@@ -392,7 +392,7 @@ default-value-8
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst call target)
       (inst nop)
       (emit-label label)
@@ -428,7 +428,7 @@ default-value-8
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst call target)
       (inst nop)
       (emit-label label)
@@ -466,7 +466,7 @@ default-value-8
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst call target)
       (inst nop)
       (emit-label label)
@@ -750,7 +750,9 @@ default-value-8
                  (do-next-filler)
                  (return)))
 
-           (note-this-location vop :call-site)
+           (note-this-location vop ,(if (eq return :tail)
+                                        :tail-call-site
+                                        :call-site))
            ,@(if (eq return :tail)
                  '((inst j function
                     (- (ash simple-fun-insts-offset word-shift) fun-pointer-lowtag)))

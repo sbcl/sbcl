@@ -29,7 +29,7 @@
                 (cur-nfp (current-nfp-tn ,vop)))
             (when cur-nfp
               (store-stack-tn ,nfp-save cur-nfp))
-            (note-next-instruction ,vop :call-site)
+            (note-next-instruction ,vop :assembly-call-site)
             (inst li fixup (make-fixup ',name :assembly-routine))
             (inst jal ,lra fixup)
             (inst nop)

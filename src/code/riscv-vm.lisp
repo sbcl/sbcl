@@ -13,6 +13,39 @@
   ;; 8?
   (+ (context-register scp ra-offset) 8))
 
+;;; Return the target of the call instruction in the current signal
+;;; context.
+(defun context-call-site-target (context instruction)
+  (declare (type (alien (* os-context-t)) context))
+  (flet ((sx (value bits)
+           (if (logbitp (1- bits) value)
+               (logior value (- (ash 1 bits)))
+               value)))
+    (with-pinned-context-code-object (context)
+      (let* ((pc (context-pc context))
+             (word (or instruction (sap-ref-32 pc 0))))
+        (case (ldb (byte 7 0) word)
+          (#b1100111
+           ;; jalr: the target is rs1 + imm.
+           (int-sap (logandc2 (+ (context-register context (ldb (byte 5 15) word))
+                                 (sx (ldb (byte 12 20) word) 12))
+                              1)))
+          (#b1101111
+           ;; jal: the target is the pc + imm.
+           (sap+ pc (sx (logior (ash (ldb (byte 1 31) word) 20)
+                                (ash (ldb (byte 8 12) word) 12)
+                                (ash (ldb (byte 1 20) word) 11)
+                                (ash (ldb (byte 10 21) word) 1))
+                        21)))
+          (#b0010111
+           ;; auipc lip, hi; jalr ra, lip, lo: a local call too far
+           ;; for jal.
+           (sap+ pc (+ (sx (logand word #xfffff000) 32)
+                       (sx (ldb (byte 12 20) (sap-ref-32 pc 4)) 12))))
+          (t
+           (error "Unrecognized call instruction: ~x, pc: ~x"
+                  word pc)))))))
+
 
 ;;; CONTEXT-FLOAT-REGISTER
 (define-alien-routine ("os_context_float_register_addr" context-float-register-addr)

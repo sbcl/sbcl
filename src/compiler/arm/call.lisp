@@ -592,7 +592,7 @@
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst bl target)
       (default-unknown-values vop values nvals move-temp temp)
       (when cur-nfp
@@ -624,7 +624,7 @@
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst bl target)
       (note-this-location vop :unknown-return)
       (receive-unknown-values values-start nvals start count)
@@ -658,7 +658,7 @@
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst bl target)
       (note-this-location vop :known-return)
       (when cur-nfp
@@ -909,11 +909,14 @@
                  (do-next-filler)
                  (return)))
 
-           (note-this-location vop :call-site)
            ,@(if (eq return :tail)
                  '((loadw lip cfp-tn lra-save-offset)
+                   ;; Note the call site at the jump, which a
+                   ;; breakpoint can decode the callee of.
+                   (note-this-location vop :tail-call-site)
                    (lisp-jump function))
-                 '((inst add lip function
+                 '((note-this-location vop :call-site)
+                   (inst add lip function
                     (- (ash simple-fun-insts-offset word-shift) fun-pointer-lowtag))
                    (inst blx lip))))
 

@@ -12,7 +12,7 @@
 (in-package "SB-DEBUG")
 
 ;;; used to communicate to debug-loop that we are at a step breakpoint
-(define-condition step*-condition (step-condition) ())
+(define-condition step*-condition (simple-condition) ())
 
 ;;;; variables and constants
 
@@ -138,6 +138,10 @@ Breakpoints and steps:
                                      Set a breakpoint.
     Abbreviations: BR, BP
   STEP* [n]                          Step to the next location or step n times.
+  STEP-INTO*                         Step into the function which is about to be called.
+    Abbreviations: SI
+  STEP-OUT*                          Step until the current frame returns.
+    Abbreviations: SO
 
 Function and macro commands:
  (SB-DEBUG:ARG n)
@@ -172,7 +176,7 @@ Other commands:
 
 ;;; a list of the types of code-locations that should not be stepped
 ;;; to and should not be listed when listing breakpoints
-(define-load-time-global *bad-code-location-types* '(:call-site :internal-error))
+(define-load-time-global *bad-code-location-types* '(:internal-error))
 (declaim (type list *bad-code-location-types*))
 
 ;;; code locations of the possible breakpoints
@@ -184,14 +188,13 @@ Other commands:
 (define-load-time-global *breakpoints* nil)
 (declaim (type list *breakpoints*))
 
-;;; a list of BREAKPOINT-INFO structures of the made and active step
-;;; breakpoints
-(define-load-time-global *step-breakpoints* nil)
+;;; the breakpoints the stepper made for the stepping in this thread,
+;;; each paired with the frame it stops in, or with NIL when it can stop
+;;; in any frame
+(sb-impl:define-thread-local *step-breakpoints* nil)
 (declaim (type list *step-breakpoints*))
 
-;;; the number of times left to step
-(defvar *number-of-steps* 1)
-(declaim (type integer *number-of-steps*))
+(declaim (special sb-ext:*stepper-hook*))
 
 ;;; This is used when listing and setting breakpoints.
 (defvar *default-breakpoint-debug-fun* nil)
@@ -278,26 +281,33 @@ Other commands:
     first-code-location))
 
 ;;; Return a list of the next code-locations following the one passed.
-;;; One of the *BAD-CODE-LOCATION-TYPES* will not be returned.
 (defun next-code-locations (code-location)
-  (let ((debug-block (sb-di:code-location-debug-block code-location))
-        (block-code-locations nil))
-    (sb-di:do-debug-block-locations (block-code-location debug-block)
-      (unless (member (sb-di:code-location-kind block-code-location)
-                      *bad-code-location-types*)
-        (push block-code-location block-code-locations)))
-    (setf block-code-locations (nreverse block-code-locations))
-    (let* ((code-loc-list (rest (member code-location block-code-locations
-                                        :test #'sb-di:code-location=)))
-           (next-list (cond (code-loc-list
-                             (list (first code-loc-list)))
-                            ((map 'list #'first-code-location
-                                  (sb-di:debug-block-successors debug-block)))
-                            (t nil))))
-      (when (and (= (length next-list) 1)
-                 (sb-di:code-location= (first next-list) code-location))
-        (setf next-list (next-code-locations (first next-list))))
-      next-list)))
+  (let ((pc (sb-di::code-location-breakpoint-pc code-location))
+        (skipped '()))
+    (labels ((following (code-location)
+               (let ((debug-block (sb-di:code-location-debug-block code-location))
+                     (block-code-locations nil))
+                 (sb-di:do-debug-block-locations (block-code-location debug-block)
+                   (unless (member (sb-di:code-location-kind block-code-location)
+                                   *bad-code-location-types*)
+                     (push block-code-location block-code-locations)))
+                 (setf block-code-locations (nreverse block-code-locations))
+                 (let ((code-loc-list (rest (member code-location block-code-locations
+                                                    :test #'sb-di:code-location=))))
+                   (if code-loc-list
+                       (list (first code-loc-list))
+                       (remove nil (map 'list #'first-code-location
+                                        (sb-di:debug-block-successors
+                                         debug-block)))))))
+             (expand (location)
+               (cond ((/= (sb-di::code-location-breakpoint-pc location) pc)
+                      (list location))
+                     ((memq location skipped)
+                      '())
+                     (t
+                      (push location skipped)
+                      (mapcan #'expand (following location))))))
+      (mapcan #'expand (following code-location)))))
 
 ;;; Return a list of code-locations of the possible breakpoints of DEBUG-FUN.
 (defun possible-breakpoints (debug-fun)
@@ -356,35 +366,67 @@ Other commands:
 
 ;;;; MAIN-HOOK-FUN for steps and breakpoints
 
-;;; This must be passed as the hook function. It keeps track of where
-;;; STEP breakpoints are.
+(declaim (inline call-site-kind-p))
+(defun call-site-kind-p (kind)
+  (memq kind '(:call-site :local-call-site :tail-call-site :assembly-call-site)))
+
+;;; This must be passed as the hook function of the breakpoints the
+;;; user makes.
 (defun main-hook-fun (current-frame breakpoint &optional return-vals
                                                          fun-end-cookie)
-  (setf *default-breakpoint-debug-fun*
-        (sb-di:frame-debug-fun current-frame))
-  (dolist (step-info *step-breakpoints*)
-    (sb-di:delete-breakpoint (breakpoint-info-breakpoint step-info))
-    (let ((bp-info (location-in-list step-info *breakpoints*)))
-      (when bp-info
-        (sb-di:activate-breakpoint (breakpoint-info-breakpoint bp-info)))))
-  (let ((*stack-top-hint* current-frame)
-        (step-hit-info
-          (location-in-list (sb-di:breakpoint-what breakpoint)
-                            *step-breakpoints*
-                            (sb-di:breakpoint-kind breakpoint)))
-        (bp-hit-info
-          (location-in-list (sb-di:breakpoint-what breakpoint)
-                            *breakpoints*
-                            (sb-di:breakpoint-kind breakpoint)))
-        (break)
-        (condition)
-        (string ""))
-    (setf *step-breakpoints* nil)
+  (breakpoint-hit current-frame breakpoint nil return-vals fun-end-cookie))
+
+;;; Whether FRAME1 and FRAME2 are the same frame.
+(defun same-frame-p (frame1 frame2)
+  (sap= (sb-di::frame-pointer frame1) (sb-di::frame-pointer frame2)))
+
+;;; Whether FRAME1 is further down the stack than FRAME2.
+(defun frame-older-p (frame1 frame2)
+  (let ((fp1 (sb-di::frame-pointer frame1))
+        (fp2 (sb-di::frame-pointer frame2)))
+    #+stack-grows-downward-not-upward (sap> fp1 fp2)
+    #-stack-grows-downward-not-upward (sap< fp1 fp2)))
+
+;;; Handle hitting BREAKPOINT in CURRENT-FRAME.  NUMBER-OF-STEPS is
+;;; the number of steps left when BREAKPOINT is one the stepper made,
+;;; and NIL otherwise.
+(defun breakpoint-hit (current-frame breakpoint number-of-steps
+                       &optional return-vals fun-end-cookie)
+  ;; Execution moved on in CURRENT-FRAME, so the breakpoints the
+  ;; stepper made for it are done with, as are those for the frames
+  ;; newer than it, which are gone: a later frame at the same address
+  ;; would stop at them otherwise.
+  (let ((live '()))
+    (dolist (entry *step-breakpoints*)
+      (if (and (cdr entry) (frame-older-p (cdr entry) current-frame))
+          (push entry live)
+          (delete-step-breakpoint (car entry))))
+    (setf *step-breakpoints* (nreverse live)))
+  (let* ((*default-breakpoint-debug-fun* (sb-di:frame-debug-fun current-frame))
+         (*stack-top-hint* current-frame)
+         (bp-hit-info (location-in-list (sb-di:breakpoint-what breakpoint)
+                                        *breakpoints*
+                                        (sb-di:breakpoint-kind breakpoint)))
+         (break (and bp-hit-info
+                     (funcall (breakpoint-info-break bp-hit-info)
+                              current-frame)))
+         (condition (and bp-hit-info
+                         (funcall (breakpoint-info-condition bp-hit-info)
+                                  current-frame)))
+         (string ""))
     (labels ((build-string (str)
                (setf string (concatenate 'string string str)))
              (print-common-info ()
                (build-string
-                (with-output-to-string (*standard-output*) ;; FIXME: nothing is actually printed to *standard-output*?
+                (with-output-to-string (*debug-io*)
+                  (multiple-value-bind (d-fun location kind)
+                      (stop-call current-frame)
+                    (when d-fun
+                      (format *debug-io* "~%About to ~A: ~S"
+                              (if (eq kind :tail-call-site) "tail call" "call")
+                              (cons (sb-di:debug-fun-name d-fun)
+                                    (call-site-args current-frame location
+                                                    d-fun)))))
                   (when fun-end-cookie
                     (format *debug-io* "~%Return values: ~S" return-vals))
                   (when condition
@@ -394,31 +436,34 @@ Other commands:
                     (dolist (print (breakpoint-info-print bp-hit-info))
                       (format *debug-io* "~& ~S = ~S" (rest print)
                               (funcall (first print) current-frame))))))))
-      (when bp-hit-info
-        (setf break (funcall (breakpoint-info-break bp-hit-info)
-                             current-frame))
-        (setf condition (funcall (breakpoint-info-condition bp-hit-info)
-                                 current-frame)))
-      (cond ((and bp-hit-info step-hit-info (= 1 *number-of-steps*))
+      (cond ((and bp-hit-info number-of-steps
+                  (or (= 1 number-of-steps) break))
              (build-string "*Step (to a breakpoint)*")
              (print-common-info)
              (break "~a" string))
-            ((and bp-hit-info step-hit-info break)
-             (build-string "*Step (to a breakpoint)*")
-             (print-common-info)
-             (break "~a" string))
-            ((and bp-hit-info step-hit-info)
+            ((and bp-hit-info number-of-steps)
              (print-common-info)
              (format *debug-io* "~A" string)
-             (decf *number-of-steps*)
-             (set-step-breakpoint current-frame))
-            ((and step-hit-info (= 1 *number-of-steps*))
-             (build-string (format nil "~&*Step*"))
-             (format *debug-io* "~A" string)
-             (%break 'break (make-condition 'step*-condition)))
-            (step-hit-info
-             (decf *number-of-steps*)
-             (set-step-breakpoint current-frame))
+             (set-step-breakpoint current-frame (1- number-of-steps)))
+            ((and number-of-steps (= 1 number-of-steps))
+             (cond ((stepper-hook-driven-p)
+                    ;; A step condition consumer stops at the forms the
+                    ;; compiler recorded stepping information for.
+                    (multiple-value-bind (d-fun location kind)
+                        (stop-call current-frame)
+                      (if (and (call-site-kind-p kind)
+                               (sb-di::code-location-steppable-p location))
+                          (signal-step-form-condition current-frame location
+                                                      d-fun)
+                          (set-step-breakpoint current-frame))))
+                   (t
+                    (build-string "*Step*")
+                    (print-common-info)
+                    (%break 'break
+                            (make-condition 'step*-condition
+                                            :format-control string)))))
+            (number-of-steps
+             (set-step-breakpoint current-frame (1- number-of-steps)))
             (bp-hit-info
              (when break
                (build-string "*Breakpoint hit*"))
@@ -428,37 +473,295 @@ Other commands:
                  (format *debug-io* "~A" string)))
             (t
              (break "unknown breakpoint"))))))
-
+
+;;;; the stepper
+
+;;; Return the code location a stop at CODE-LOCATION presents: the call
+;;; site with its breakpoint at the same pc, if there is one, since
+;;; that call is what is about to happen.  Execution reaches all the
+;;; locations with their breakpoint at one pc at once, so the stepper
+;;; stops there once.
+(defun stop-location-at (code-location)
+  (if (or (not (typep code-location 'sb-di::compiled-code-location))
+          (sb-di:code-location-unknown-p code-location)
+          (call-site-kind-p (sb-di:code-location-kind code-location)))
+      code-location
+      (let ((pc (sb-di::code-location-breakpoint-pc code-location)))
+        (block found
+          (sb-di:do-debug-fun-blocks
+              (block (sb-di:code-location-debug-fun code-location))
+            (sb-di:do-debug-block-locations (location block)
+              (when (and (= (sb-di::compiled-code-location-pc location) pc)
+                         (call-site-kind-p
+                          (sb-di:code-location-kind location)))
+                (return-from found location))))
+          code-location))))
+
+(defun stop-location (frame)
+  (stop-location-at (sb-di:frame-code-location frame)))
+
+;;; Return the function FRAME is about to call when it stops at a call
+;;; site, or NIL, along with the location of the stop and its kind.
+(defun stop-call (frame)
+  (let* ((location (stop-location frame))
+         (kind (sb-di:code-location-kind location)))
+    (values (and (call-site-kind-p kind)
+                 (ignore-errors (sb-di::frame-call-site-target frame)))
+            location
+            kind)))
+
+;;; Whether CALLEE-FRAME is the frame of the call FRAME makes from a
+;;; call site of KIND.  A tail call reuses FRAME.
+(defun call-frame-p (callee-frame frame kind)
+  (let ((caller (if (eq kind :tail-call-site)
+                    callee-frame
+                    (sb-di:frame-down callee-frame))))
+    (and caller (same-frame-p frame caller))))
+
+;;; Whether stepping is driven by a *STEPPER-HOOK* consumer speaking
+;;; the step condition protocol, which tests and editor integrations
+;;; use.
+(defun stepper-hook-driven-p ()
+  (or (let ((hook sb-ext:*stepper-hook*))
+        (and hook (neq hook 'sb-impl::single-step)))
+      (let ((probe (make-condition 'step-form-condition
+                                   :form "" :args nil)))
+        (loop for clusters on sb-kernel:*handler-clusters*
+              when (and (cdr clusters)
+                        (find-if (lambda (entry)
+                                   (let ((test (car entry)))
+                                     (if (%instancep test)
+                                         (classoid-cell-typep test probe)
+                                         (funcall test probe))))
+                                 (car clusters)))
+        return t))))
+
+;;; Whether the stepper has anything to stop at in D-FUN: a location
+;;; the compiler recorded stepping information for, or with STEP-INFO-P
+;;; NIL, any location.
+(defun debug-fun-has-step-locations-p (d-fun &optional (step-info-p t))
+  (and (typep d-fun 'sb-di::compiled-debug-fun)
+       (handler-case
+           (sb-di:do-debug-fun-blocks (block d-fun nil)
+             (unless (sb-di:debug-block-elsewhere-p block)
+               (sb-di:do-debug-block-locations (location block)
+                 (when (or (not step-info-p)
+                           (sb-di::code-location-steppable-p location))
+                   (return-from debug-fun-has-step-locations-p t)))))
+         ;; Code compiled with low debug has no locations at all.
+         (sb-di:no-debug-blocks () nil))))
+
+;;; Make and activate a breakpoint of the stepper at WHAT, a code
+;;; location in FRAME, or a debug fun to stop at the start of when
+;;; FRAME is NIL.  It takes NUMBER-OF-STEPS more steps when it is hit
+;;; in a frame which FRAME-TEST accepts.
+(defun make-step-breakpoint (what frame number-of-steps frame-test)
+  (let ((bp (sb-di:make-breakpoint
+             (lambda (current-frame breakpoint)
+               (when (funcall frame-test current-frame)
+                 (breakpoint-hit current-frame breakpoint number-of-steps)))
+             what
+             :kind (if frame :code-location :fun-start))))
+    (sb-di:activate-breakpoint bp)
+    (push (cons bp frame) *step-breakpoints*)
+    bp))
+
+;;; Delete BREAKPOINT the stepper made, and activate again the user's
+;;; breakpoint it stood in for.
+(defun delete-step-breakpoint (breakpoint)
+  (sb-di:delete-breakpoint breakpoint)
+  (let ((bp-info (location-in-list (sb-di:breakpoint-what breakpoint)
+                                   *breakpoints*
+                                   (sb-di:breakpoint-kind breakpoint))))
+    (when bp-info
+      (sb-di:activate-breakpoint (breakpoint-info-breakpoint bp-info)))))
+
+;;; Delete every breakpoint the stepper made.
+(defun clear-step-breakpoints ()
+  (dolist (entry *step-breakpoints*)
+    (delete-step-breakpoint (car entry)))
+  (setf *step-breakpoints* nil))
+
+;;; Stop at CODE-LOCATION in FRAME.
+(defun step-at (frame code-location number-of-steps)
+  (unless (or (sb-di:code-location-unknown-p code-location)
+              (sb-di:debug-block-elsewhere-p
+               (sb-di:code-location-debug-block code-location)))
+    (let* ((location (stop-location-at code-location))
+           (bp-info (location-in-list location *breakpoints*)))
+      ;; The user's breakpoint there would be hit along with the step;
+      ;; the step reports it instead.
+      (when bp-info
+        (sb-di:deactivate-breakpoint (breakpoint-info-breakpoint bp-info)))
+      (make-step-breakpoint location frame number-of-steps
+                            (lambda (current-frame)
+                              (same-frame-p frame current-frame))))))
+
+;;; Stop in the caller of FRAME when FRAME returns to it.  A :FUN-END
+;;; breakpoint cannot intercept the return of a frame which already
+;;; entered: its starter hook, which reroutes the frame's return
+;;; through the breakpoint, runs at function entry.
+(defun step-in-caller (frame number-of-steps)
+  (let ((caller (sb-di:frame-down frame)))
+    (when (and caller
+               ;; A step condition consumer has nothing to stop at in a
+               ;; caller compiled without stepping information.
+               (debug-fun-has-step-locations-p (sb-di:frame-debug-fun caller)
+                                               (stepper-hook-driven-p)))
+      (step-at caller (sb-di:frame-code-location caller) number-of-steps))))
+
+;;; Stop in FRAME where a throw out of a call it makes lands, which
+;;; the locations following the call do not cover.  The location of
+;;; the same kind at its start is where the function is entered.
+(defun step-at-non-local-entries (frame number-of-steps)
+  (let* ((d-fun (sb-di:frame-debug-fun frame))
+         (start (sb-di:debug-fun-start-location d-fun)))
+    (sb-di:do-debug-fun-blocks (block d-fun)
+      (sb-di:do-debug-block-locations (location block)
+        (when (and (eq (sb-di:code-location-kind location) :non-local-entry)
+                   (not (sb-di:code-location= location start)))
+          (step-at frame location number-of-steps))))))
+
+;;; When FRAME is about to make a call, report the values the call
+;;; returns, with a :FUN-END breakpoint on the callee.
+(defun report-call-values (frame)
+  (multiple-value-bind (d-fun location kind) (stop-call frame)
+    (when (and d-fun (sb-di::fun-end-breakpoint-supported-p d-fun))
+      (let ((call-form (cons (sb-di:debug-fun-name d-fun)
+                             (call-site-args frame location d-fun)))
+            (step-info (sb-di::compiled-code-location-step-info location))
+            (cookie nil)
+            (bp nil))
+        (setf bp
+              (sb-di:make-breakpoint
+               (lambda (callee-frame breakpoint return-vals fun-end-cookie)
+                 (declare (ignore callee-frame breakpoint))
+                 (when (eq fun-end-cookie cookie)
+                   (cond ((not (stepper-hook-driven-p))
+                          (format *debug-io*
+                                  "~%The ~A ~S returned ~:[~{~S~^, ~}~;no values~].~%"
+                                  (if (eq kind :tail-call-site) "tail call" "call")
+                                  call-form
+                                  (null return-vals)
+                                  return-vals))
+                         ((plusp (length step-info))
+                          (signal 'step-values-condition
+                                  :form step-info :result return-vals)))))
+               d-fun
+               :kind :fun-end
+               :fun-end-cookie
+               (lambda (callee-frame new-cookie)
+                 ;; Only the entry FRAME makes is the call to report;
+                 ;; leave the following ones alone.
+                 (when (call-frame-p callee-frame frame kind)
+                   (setf cookie new-cookie)
+                   (sb-di:deactivate-breakpoint bp)))))
+        (sb-di:activate-breakpoint bp)
+        ;; A tail call returns to the caller of FRAME, which it
+        ;; replaces.
+        (push (cons bp (if (eq kind :tail-call-site)
+                           (sb-di:frame-down frame)
+                           frame))
+              *step-breakpoints*)))))
+
+;;; Make a breakpoint which stops when the function FRAME is about to
+;;; call enters.  Return true when there is such a function to step
+;;; into.
+(defun step-into-frame (frame)
+  (multiple-value-bind (d-fun location kind) (stop-call frame)
+    (declare (ignore location))
+    (when (and d-fun
+               ;; Step over a function without anything to stop at,
+               ;; which for a step condition consumer means without
+               ;; stepping information.
+               (debug-fun-has-step-locations-p d-fun (stepper-hook-driven-p)))
+      (make-step-breakpoint d-fun nil 1
+                            (lambda (callee-frame)
+                              (call-frame-p callee-frame frame kind)))
+      t)))
+
 ;;; Set breakpoints at the next possible code-locations. After calling
 ;;; this, either (CONTINUE) if in the debugger or just let program flow
 ;;; return if in a hook function.
-(defun set-step-breakpoint (frame)
-  (cond
-   ((sb-di:debug-block-elsewhere-p (sb-di:code-location-debug-block
-                                    (sb-di:frame-code-location frame)))
-    (format *debug-io* "cannot step, in elsewhere code~%"))
-   (t
-    (let* ((code-location (sb-di:frame-code-location frame))
-           (next-code-locations (next-code-locations code-location)))
-      (cond
-       (next-code-locations
-        (dolist (code-location next-code-locations)
-          (let ((bp-info (location-in-list code-location *breakpoints*)))
-            (when bp-info
-              (sb-di:deactivate-breakpoint (breakpoint-info-breakpoint
-                                            bp-info))))
-          (let ((bp (sb-di:make-breakpoint #'main-hook-fun code-location
-                                           :kind :code-location)))
-            (sb-di:activate-breakpoint bp)
-            (push (create-breakpoint-info code-location bp 0)
-                  *step-breakpoints*))))
-       (t
-        (let* ((debug-fun (sb-di:frame-debug-fun frame))
-               (bp (sb-di:make-breakpoint #'main-hook-fun debug-fun
-                                          :kind :fun-end)))
-          (sb-di:activate-breakpoint bp)
-          (push (create-breakpoint-info debug-fun bp 0)
-                *step-breakpoints*))))))))
+;;;
+;;; The breakpoints stop only in FRAME, which makes stepping
+;;; re-entrant.  When FRAME is about to make a call, the values it
+;;; returns are reported as well.
+(defun set-step-breakpoint (frame &optional (number-of-steps 1))
+  (let ((code-location (sb-di:frame-code-location frame)))
+    (cond ((sb-di:debug-block-elsewhere-p
+            (sb-di:code-location-debug-block code-location))
+           ;; Elsewhere code has no locations to break at, but the frame
+           ;; still returns to its caller; stop there when it does.
+           (step-in-caller frame number-of-steps))
+          (t
+           (report-call-values frame)
+           (step-at-non-local-entries frame number-of-steps)
+           (let ((next (next-code-locations code-location)))
+             (if next
+                 (dolist (location next)
+                   (step-at frame location number-of-steps))
+                 ;; FRAME has no more locations to stop at, so it is
+                 ;; about to return.
+                 (step-in-caller frame number-of-steps)))))))
+
+;;; Return the source level argument values of the call about to
+;;; happen at CODE-LOCATION when we can determine them the source
+;;; level values, otherwise :UNKNOWN.
+(defun call-site-condition-args (frame code-location d-fun source-form)
+  (cond ((or (null d-fun)
+             (not (consp source-form)))
+         :unknown)
+        ((or (eq (sb-di:code-location-kind code-location) :local-call-site)
+             (eq (sb-di:debug-fun-name d-fun) (first source-form)))
+         (call-site-args frame code-location d-fun))
+        (t
+         :unknown)))
+
+;;; Signal the STEP-FORM-CONDITION for the call to D-FUN FRAME is about
+;;; to make at CODE-LOCATION, and step as the restart taken says.
+(defun signal-step-form-condition (frame code-location d-fun)
+  (restart-case
+      (progn
+        (let (;; For SB-DI::FIND-STEPPED-FRAME in the hook.
+              (sb-di::*step-frame* frame))
+          (signal 'step-form-condition
+                  :form (sb-di::compiled-code-location-step-info
+                         code-location)
+                  :args (call-site-condition-args
+                         frame code-location d-fun
+                         (ignore-errors
+                          (code-location-source-form code-location 0)))))
+        (set-step-breakpoint frame))
+    (step-continue ()
+      :report "Resume normal execution"
+      (clear-step-breakpoints))
+    (step-out ()
+      :report "Resume stepping after returning from this function"
+      (step-in-caller frame 1))
+    (step-next ()
+      :report "Step over call"
+      (set-step-breakpoint frame))
+    (step-into ()
+      :report "Step into call"
+      (set-step-breakpoint frame)
+      (step-into-frame frame))))
+
+;;; Arm step breakpoints at the frame we are currently stopped in,
+;;; for starting to step from a break.
+(defun sb-impl::enable-stepping ()
+  ;; The frame to start stepping from is the one which signalled the
+  ;; condition this runs from.  It sits below the handler we run in
+  ;; and below the condition signalling machinery; walk down to the
+  ;; first frame with code locations the stepper can use.
+  (do ((frame (sb-di::top-frame) (sb-di::frame-down frame)))
+      ((or (null frame)
+           (debug-fun-has-step-locations-p (sb-di:frame-debug-fun frame)))
+       (when frame
+         (set-step-breakpoint frame)))))
+
+(defun sb-impl::disable-stepping ()
+  (clear-step-breakpoints))
 
 (defun step-internal (function form)
   (when (typep function 'interpreted-function)
@@ -470,16 +773,25 @@ Other commands:
         (error "Currently only compiled code can be stepped.~%~
                 Trying to compile the passed form resulted in ~
                 the following error:~%  ~A" c))))
-  (with-debug-io-syntax ()
-    (format *debug-io* "~2&Stepping the form~%  ~S~%" form)
-    (format *debug-io* "~&using the debugger.  Type HELP for help.~2%"))
-  (let* ((debug-function (sb-di:fun-debug-fun function))
-         (bp (sb-di:make-breakpoint #'main-hook-fun debug-function
-                                    :kind :fun-start)))
-    (sb-di:activate-breakpoint bp)
-    (push (create-breakpoint-info debug-function bp 0)
-          *step-breakpoints*))
-  (funcall function))
+  (let ((hook-driven-p (stepper-hook-driven-p)))
+    (unless hook-driven-p
+      (with-debug-io-syntax ()
+        (format *debug-io* "~2&Stepping the form~%  ~S~%" form)
+        (format *debug-io* "~&using the debugger.  Type HELP for help.~2%")))
+    (make-step-breakpoint (sb-di:fun-debug-fun function) nil 1
+                          (constantly t))
+    (multiple-value-prog1
+        (unwind-protect
+             ;; The stepped form stops at breakpoints even when STEP
+             ;; runs from a breakpoint hook, as from the debugger.
+             (let ((sb-di::*handling-breakpoint* nil))
+               (funcall function))
+          (clear-step-breakpoints))
+      (when hook-driven-p
+        (restart-case
+            (signal 'step-finished-condition)
+          (continue ()
+            :report "Return from STEP"))))))
 
 ;;; This is the entry point into the breakpoint stepping mechanism,
 ;;; which used to be the original STEP macro in CMUCL.
@@ -492,7 +804,11 @@ Other commands:
    so step will try to compile the resultant anonymous function.  If this
    fails, e.g. because it closes over a non-null lexical environment, an
    error is signalled."
-  `(step-internal #'(lambda () ,form) ',form))
+  `(step-internal (named-lambda "stepping lambda" ()
+                   (declare (optimize (debug 1)
+                                      (sb-c:insert-step-conditions 3)))
+                   ,form)
+                 ',form))
 
 
 ;;;; BACKTRACE
@@ -846,23 +1162,89 @@ See PRINT-BACKTRACE for a description of the arguments."
 ;;; the other most useful possibility is 0, if you're just going to discard the args.
 ;;; Any smaller value is OK too, but "be careful what you wish for" if you're going
 ;;; to use the argument list to restart the frame.
-(defun early-frame-args (frame limit)
+(defun early-frame-args (frame limit &optional arg-count
+                                              (pointer (sb-di::frame-pointer frame)))
   (unless (zerop limit)
     (let* ((escaped (sb-di::compiled-frame-escaped frame))
-           (pointer (sb-di::frame-pointer frame))
-           (arg-count (sb-di::sub-access-debug-var-slot
-                       pointer sb-c:arg-count-sc escaped)))
+           (arg-count (or arg-count
+                          (sb-di::sub-access-debug-var-slot
+                           pointer sb-c:arg-count-sc escaped))))
       (loop for i below (min arg-count limit)
             collect (sb-di::sub-access-debug-var-slot
                      pointer
                      (sb-c:standard-arg-location-sc i)
                      escaped)))))
 
+;;; Return the number of args a full call to D-FUN passes if the call
+;;; may leave the arg count out, as SB-C::PASS-NARGS-P decides: D-FUN
+;;; doesn't verify the count and has only required args, so it reads
+;;; that many whatever the arg count location holds.
+(defun call-site-fixed-arg-count (d-fun)
+  #-(or arm64 x86-64)
+  (declare (ignore d-fun))
+  #+(or arm64 x86-64)
+  (let* ((name (sb-di:debug-fun-name d-fun))
+         (specialized-xep-p (typep name '(cons (eql specialized-xep))))
+         (name (if specialized-xep-p (second name) name)))
+    (when (legal-fun-name-p name)
+      (let ((info (info :function :info name))
+            (type (info :function :type name)))
+        (when (and (or specialized-xep-p
+                       (and info
+                            (sb-c::ir1-attributep (sb-c::fun-info-attributes info)
+                                                  sb-c::no-verify-arg-count)))
+                   (fun-type-p type)
+                   (not (fun-type-keyp type))
+                   (not (fun-type-rest type))
+                   (not (fun-type-optional type)))
+          (length (fun-type-required type)))))))
+
+;;; Return the arguments to display for the call to D-FUN about to be
+;;; made at the call site CODE-LOCATION in FRAME.  A local call has
+;;; moved the arguments into the callee's frame before the call
+;;; instruction, so the standard argument locations do not hold the
+;;; values being passed; in that case, read the values of the call
+;;; form's argument variables at the code location instead, and show
+;;; argument forms whose values cannot be determined as they are.
+(defun call-site-args (frame code-location d-fun)
+  (flet ((evaluable-p (form)
+           ;; Only forms which can be evaluated without running any
+           ;; user code.
+           (or (symbolp form) (constantp form)
+               (and (consp form) (eq (first form) 'quote)))))
+    (if (not (eq (sb-di:code-location-kind code-location) :local-call-site))
+        ;; The values being passed are in the standard argument
+        ;; locations of the frame the frame pointer points at, which at
+        ;; a full call site is already the callee's.
+        (early-frame-args frame call-arguments-limit
+                          (call-site-fixed-arg-count d-fun)
+                          (int-sap (sb-vm:context-register
+                                    (sb-di::compiled-frame-escaped frame)
+                                    sb-vm::cfp-offset)))
+        (let ((form (ignore-errors
+                      (code-location-source-form code-location 0))))
+          (if (consp form)
+              (let ((args (if (eq (first form) 'funcall)
+                              ;; A FUNCALL's function position is
+                              ;; displayed as the callee name.
+                              (rest (rest form))
+                              (rest form))))
+                (mapcar (lambda (arg)
+                          (if (evaluable-p arg)
+                              (handler-case
+                                  (funcall (sb-di:preprocess-for-eval arg
+                                                                     code-location)
+                                           frame)
+                                (error () arg))
+                              arg))
+                        args))
+              '())))))
+
 (defun frame-args-as-list (frame limit)
   (declare (type sb-di:frame frame)
            (type (and unsigned-byte fixnum) limit))
-  ;;; All args are available if the function has not proceeded beyond its external
-  ;;; entry point, so every incoming value is in its argument-passing location.
+  ;; All args are available if the function has not proceeded beyond its external
+  ;; entry point, so every incoming value is in its argument-passing location.
   (when (sb-di::all-args-available-p frame)
     (return-from frame-args-as-list (early-frame-args frame limit)))
   (handler-case
@@ -1244,20 +1626,22 @@ the current thread are replaced with dummy objects which can safely escape."
   ;; until bug 403 is fixed, PPRINT-LOGICAL-BLOCK (STREAM NIL) is
   ;; definitely preferred, because the FORMAT alternative was acting odd.
   (pprint-logical-block (stream nil)
-    #-sb-thread
-    (format stream "debugger invoked on a ~S: ~2I~_~A" (type-of condition) condition)
-    #+sb-thread
-    (format stream
-            "debugger invoked on a ~S~@[ @~x~] in thread ~_~A: ~2I~_~A"
-            (type-of condition)
-            (when (boundp '*current-internal-error-context*)
-              (if (system-area-pointer-p *current-internal-error-context*)
-                  (sb-alien:with-alien ((context (* os-context-t)
-                                                 sb-kernel:*current-internal-error-context*))
-                    (sap-int (sb-vm:context-pc context)))
-                  (sap-int (sb-vm:context-pc *current-internal-error-context*))))
-            sb-thread:*current-thread*
-            condition))
+    (if (typep condition 'step*-condition)
+        (princ condition stream)
+        #-sb-thread
+        (format stream "debugger invoked on a ~S: ~2I~_~A" (type-of condition) condition)
+        #+sb-thread
+        (format stream
+                "debugger invoked on a ~S~@[ @~x~] in thread ~_~A: ~2I~_~A"
+                (type-of condition)
+                (when (boundp '*current-internal-error-context*)
+                  (if (system-area-pointer-p *current-internal-error-context*)
+                      (sb-alien:with-alien ((context (* os-context-t)
+                                                     sb-kernel:*current-internal-error-context*))
+                        (sap-int (sb-vm:context-pc context)))
+                      (sap-int (sb-vm:context-pc *current-internal-error-context*))))
+                sb-thread:*current-thread*
+                condition)))
   (terpri stream))
 
 (defun %invoke-debugger (condition)
@@ -1314,7 +1698,7 @@ the current thread are replaced with dummy objects which can safely escape."
                           ;; to send errors which occur in interactive debugging to
                           ;; that file, and right to send them to *DEBUG-IO*.
                           (*error-output* *debug-io*))
-                      (unless (typep condition 'step-condition)
+                      (unless (typep condition '(or step-condition step*-condition))
                         (when *debug-beginner-help-p*
                           (format *debug-io*
                                   "~%~@<Type HELP for debugger help, or ~
@@ -1514,11 +1898,10 @@ SB-MANUAL:@RUNTIME-OPTIONS)."
 (defun internal-debug ()
   (let ((*in-the-debugger* t)
         (*read-suppress* nil))
-    (unless (typep *debug-condition* 'step-condition)
+    (unless (typep *debug-condition* '(or step-condition step*-condition))
       (clear-input *debug-io*))
     (let ((*suppress-frame-print*
-            (typep *debug-condition* '(and step-condition
-                                       (not step*-condition)))))
+            (typep *debug-condition* 'step-condition)))
       (funcall *debug-loop-fun*))))
 
 ;;;; DEBUG-LOOP
@@ -2069,10 +2452,38 @@ forms that explicitly control this kind of evaluation.")
 
 ;;; Step to the next code-location.
 (!def-debug-command "STEP*" ()
-  (setf *number-of-steps* (read-if-available 1))
-  (set-step-breakpoint *current-frame*)
+  (set-step-breakpoint *current-frame* (read-if-available 1))
   (continue *debug-condition*)
   (error "couldn't continue"))
+
+;;; Step into the function called at the current :call-site location.
+(!def-debug-command "STEP-INTO*" ()
+  (block nil
+    (let ((kind (sb-di:code-location-kind (stop-location *current-frame*))))
+      (unless (call-site-kind-p kind)
+        (format *debug-io* "~&No call to step into (use STEP* to advance ~
+to a call site first).~%")
+        (return))
+      (unless (step-into-frame *current-frame*)
+        (format *debug-io* "~&Couldn't step into the call. ~
+Stepping over it instead.~%")
+        (set-step-breakpoint *current-frame*)))
+    (continue *debug-condition*)
+    (error "couldn't continue")))
+
+(!def-debug-command-alias "SI" "STEP-INTO*")
+
+;;; Step out of the current frame: continue until it returns and stop
+;;; in the calling frame, at the return location of the call to the
+;;; current frame.
+(!def-debug-command "STEP-OUT*" ()
+  (if (sb-di:frame-down *current-frame*)
+      (step-in-caller *current-frame* 1)
+      (format *debug-io* "~&Cannot step out of the bottom frame.~%"))
+  (continue *debug-condition*)
+  (error "couldn't continue"))
+
+(!def-debug-command-alias "SO" "STEP-OUT*")
 
 ;;; List possible breakpoint locations, which ones are active, and
 ;;; where the CONTINUE restart will transfer control. Set

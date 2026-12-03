@@ -32,7 +32,7 @@
                 (cur-nfp (current-nfp-tn ,vop)))
             (when cur-nfp
               (store-stack-tn ,nfp-save cur-nfp))
-            (note-next-instruction ,vop :call-site)
+            (note-next-instruction ,vop :assembly-call-site)
             (inst addi ,jump null-tn (make-fixup ',name :assembly-routine))
             (emit-alignment 3 :long-nop)
             (inst mtlr ,jump)

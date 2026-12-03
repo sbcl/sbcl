@@ -508,6 +508,13 @@
   (kind :unparsed :type (or (member :unparsed) sb-c::location-kind))
   (step-info :unparsed :type (or (member :unparsed) simple-string))
   (context :unparsed))
+
+;;; Whether the compiler inserted step information at CODE-LOCATION
+;;; for the stepper to look at.
+(defun code-location-steppable-p (code-location)
+  (and (typep code-location 'compiled-code-location)
+       (let ((info (compiled-code-location-step-info code-location)))
+         (and (stringp info) (plusp (length info))))))
 
 ;;;; frames
 
@@ -881,6 +888,51 @@
         (format nil "foreign function: ~A" name)
         (format nil "foreign function: #x~X" (sap-int sap)))))
 
+;;; Resolve the DEBUG-FUN of the function the call instruction at
+;;; PC-OFFSET in the code component CODE calls, given the register
+;;; CONTEXT at the trap. NIL when the callee is a static function or
+;;; an assembly routine, which has no debug fun of its own, or when
+;;; the call instruction has a target the decoder cannot resolve.
+(defun call-site-target-debug-fun (code pc-offset context)
+  (let* ((breakpoint-data (breakpoint-data code pc-offset nil))
+         (target (context-call-site-target
+                  context
+                  ;; If there is a breakpoint set at the location,
+                  ;; get the real call instruction.
+                  (and breakpoint-data
+                       (breakpoint-data-instruction breakpoint-data))))
+         (callee-code (and target (code-header-from-pc target)))
+         (debug-fun (and callee-code
+                         (debug-fun-from-pc
+                          callee-code
+                          (with-pinned-objects (callee-code)
+                            (sap- target
+                                  (code-instructions callee-code)))))))
+    (cond ((null debug-fun) nil)
+          ((eq (debug-fun-kind debug-fun) :external)
+           (fun-debug-fun (debug-fun-fun debug-fun)))
+          ((bogus-debug-fun-p debug-fun)
+           nil)
+          (t debug-fun))))
+
+;;; Return the frame pointer the local call at PC-OFFSET in CODE passes
+;;; to its callee, interrupted at the call site in the context ESCAPED
+;;; with FP already pointing at the callee's new frame.  It is in the
+;;; callee's OLD-FP location, a register unless the callee keeps it in
+;;; its frame.
+#-fp-and-pc-standard-save
+(defun local-call-passed-fp (fp code pc-offset escaped)
+  (let ((callee (ignore-errors
+                 (call-site-target-debug-fun code pc-offset escaped))))
+    (if (compiled-debug-fun-p callee)
+        (get-lisp-obj-address
+         (sub-access-debug-var-slot
+          fp
+          (sb-c::compiled-debug-fun-old-fp
+           (compiled-debug-fun-compiler-debug-fun callee))
+          escaped))
+        (sap-ref-word fp (* sb-vm:ocfp-save-offset sb-vm:n-word-bytes)))))
+
 ;;; Return the offset of the point a call returns to in its code, given
 ;;; the offset of its LRA there.
 (declaim (inline lra-return-pc-offset))
@@ -928,29 +980,54 @@
                           code (code-header-ref code real-lra-slot)))
                    (t
                     (setq pc-offset (lra-return-pc-offset pc-offset))))))
-      (let ((d-fun (case code
-                     (:undefined-function
-                      (make-bogus-debug-fun
-                       "undefined function"))
-                     (:foreign-function
-                      (make-bogus-debug-fun
-                       (foreign-function-backtrace-name ra)))
-                     ((nil)
-                      (make-bogus-debug-fun
-                       "bogus stack frame"))
-                     (t
-                      (debug-fun-from-pc code pc-offset
-                                         ;; Assembly routines share the frame
-                                         ;; but still use call/return,
-                                         ;; and debug-fun-from-pc will
-                                         ;; match the correct location
-                                         ;; if it's at the end of a
-                                         ;; debug-fun
-                                         (unless assembly-routine-p
-                                           escaped))))))
-        (make-compiled-frame caller up-frame d-fun
-                             (code-location-from-pc d-fun pc-offset
-                                                    escaped)
+      (let* ((d-fun (case code
+                      (:undefined-function
+                       (make-bogus-debug-fun
+                        "undefined function"))
+                      (:foreign-function
+                       (make-bogus-debug-fun
+                        (foreign-function-backtrace-name ra)))
+                      ((nil)
+                       (make-bogus-debug-fun
+                        "bogus stack frame"))
+                      (t
+                       (debug-fun-from-pc code pc-offset
+                                          ;; Assembly routines share the frame
+                                          ;; but still use call/return,
+                                          ;; and debug-fun-from-pc will
+                                          ;; match the correct location
+                                          ;; if it's at the end of a
+                                          ;; debug-fun
+                                          (unless assembly-routine-p
+                                            escaped)))))
+             (loc (code-location-from-pc d-fun pc-offset escaped))
+             (kind (and escaped
+                        (compiled-debug-fun-p d-fun)
+                        (not (code-location-unknown-p loc))
+                        (code-location-kind loc)))
+             ;; Interrupted at the call site of a full or a local call,
+             ;; the frame pointer already points at the callee's new
+             ;; frame; ours is where the call passes it to the callee.
+             (caller
+               (case kind
+                 ((:call-site :local-call-site)
+                  (int-sap
+                   ;; The new frame's OCFP slot.
+                   #+(or x86 x86-64)
+                   (sap-ref-word caller
+                                 (sb-vm::frame-byte-offset sb-vm:ocfp-save-offset))
+                   #+(or arm arm64)
+                   (sap-ref-word caller
+                                 (* sb-vm:ocfp-save-offset sb-vm:n-word-bytes))
+                   #-(or x86 x86-64 arm arm64)
+                   (if (eq kind :local-call-site)
+                       (local-call-passed-fp caller code pc-offset escaped)
+                       ;; A full call passes it in the OCFP register
+                       ;; here, and the callee stores it in its frame
+                       ;; itself.
+                       (context-register escaped sb-vm::ocfp-offset))))
+                 (t caller))))
+        (make-compiled-frame caller up-frame d-fun loc
                              (if up-frame (1+ (frame-number up-frame)) 0)
                              ;; If we have an interrupt-context that's not on
                              ;; our stack at all, and we're computing the
@@ -1684,9 +1761,7 @@
                                     (sb-c:read-var-integerf blocks i)))
                     (equal-live (logtest sb-c::compiled-code-location-equal-live flags))
                     (form-number
-                      (cond ((logtest sb-c::compiled-code-location-zero-form-number flags)
-                             0)
-                            ((and equal-live
+                      (cond ((and equal-live
                                   (logtest sb-c::compiled-code-location-live flags))
                              prev-form-number)
                             (t
@@ -3254,7 +3329,7 @@
                (starter (compiled-debug-fun-end-starter what))
                (returns (sb-c::compiled-debug-fun-returns
                          (compiled-debug-fun-compiler-debug-fun what))))
-          (when (eq returns :fixed)
+          (unless (fun-end-breakpoint-supported-p what)
             (error ":FUN-END breakpoints are currently unsupported ~
                     for the known return convention on low debug."))
           (unless starter
@@ -3266,6 +3341,13 @@
           (push bpt (breakpoint-%info starter))
           (setf (breakpoint-cookie-fun bpt) fun-end-cookie)
           bpt))))))
+
+;;; Whether a :FUN-END breakpoint can be made for DEBUG-FUN.
+(defun fun-end-breakpoint-supported-p (debug-fun)
+  (and (compiled-debug-fun-p debug-fun)
+       (not (eq (sb-c::compiled-debug-fun-returns
+                 (compiled-debug-fun-compiler-debug-fun debug-fun))
+                :fixed))))
 
 ;;; These are unique objects created upon entry into a function by a
 ;;; :FUN-END breakpoint's starter hook. These are only created
@@ -3288,7 +3370,7 @@
 ;;; fake code actually breaks. Upon return from the break, the code
 ;;; provides the returnee with any values. Since the returned function
 ;;; effectively activates FUN-END-BPT on each entry to DEBUG-FUN's
-;;; function, we must establish breakpoint-data about FUN-END-BPT.
+;;; function, we must make the trap of the LRA invoke FUN-END-BPT.
 (defun fun-end-starter-hook (starter-bpt debug-fun &optional known-return-p)
   (declare (type breakpoint starter-bpt)
            (type compiled-debug-fun debug-fun))
@@ -3370,6 +3452,17 @@
          ))))
   breakpoint)
 
+;;; Return the offset in its code component of the breakpoint
+;;; instruction for CODE-LOCATION.  That of the single value return of
+;;; a call is past the instructions receiving the value, where it can
+;;; be at the next location.
+(defun code-location-breakpoint-pc (code-location)
+  (declare (type compiled-code-location code-location))
+  (+ (compiled-code-location-pc code-location)
+     (if (eq (compiled-code-location-kind code-location) :single-value-return)
+         single-value-return-byte-offset
+         0)))
+
 (defun activate-compiled-code-location-breakpoint (breakpoint)
   (declare (type breakpoint breakpoint))
   (let ((loc (breakpoint-what breakpoint)))
@@ -3378,11 +3471,9 @@
      breakpoint
      (breakpoint-data (compiled-debug-fun-component
                        (code-location-debug-fun loc))
-                      (+ (compiled-code-location-pc loc)
-                         (if (or (eq (breakpoint-kind breakpoint)
-                                     :unknown-return-partner)
-                                 (eq (compiled-code-location-kind loc)
-                                     :single-value-return))
+                      (+ (code-location-breakpoint-pc loc)
+                         (if (eq (breakpoint-kind breakpoint)
+                                 :unknown-return-partner)
                              single-value-return-byte-offset
                              0))))))
 
@@ -3954,3 +4045,17 @@
                 (flush-frames-above caller)
                 (return caller)))))
       ((or error debug-condition) ()))))
+
+;;;; breakpoint stepping support
+
+;;; Return the DEBUG-FUN of the function FRAME, stopped at a call
+;;; site, is about to call, or NIL.
+(defun frame-call-site-target (frame)
+  (declare (type frame frame))
+  (let ((location (frame-code-location frame)))
+    (etypecase location
+      (compiled-code-location
+       (call-site-target-debug-fun
+        (compiled-debug-fun-component (code-location-debug-fun location))
+        (compiled-code-location-pc location)
+        (compiled-frame-escaped frame))))))

@@ -33,7 +33,7 @@
                 (cur-nfp (current-nfp-tn ,vop)))
             (when cur-nfp
               (store-stack-tn ,nfp-save cur-nfp))
-            (note-next-instruction ,vop :call-site)
+            (note-next-instruction ,vop :assembly-call-site)
             (inst jali ,lra ,temp (make-fixup ',name :assembly-routine))
             (inst nop)
             (emit-label lra-label)

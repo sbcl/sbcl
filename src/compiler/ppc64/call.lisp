@@ -333,7 +333,7 @@
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (emit-alignment 3 :long-nop)
       (inst nop)
       (inst bl target)
@@ -371,7 +371,7 @@
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (emit-alignment 3 :long-nop)
       (inst nop)
       (inst bl target)
@@ -410,7 +410,7 @@
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (emit-alignment 3 :long-nop)
       (inst nop)
       (inst bl target)
@@ -691,7 +691,7 @@
            ,@(if (eq return :tail)
                  '((inst mtlr return-pc-pass)
                    (inst mtctr entry-point)
-                   (note-this-location vop :call-site)
+                   (note-this-location vop :tail-call-site)
                    (inst bctr))
                  '((emit-alignment 3 :long-nop)
                    (inst mtctr entry-point)

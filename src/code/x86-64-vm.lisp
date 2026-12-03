@@ -307,6 +307,48 @@
 
 (defun stepper-fun (closure) (ensure-simplistic closure nil))
 
+;;; Return the address the call or jump instruction at the pc of
+;;; CONTEXT goes to.
+(defun context-call-site-target (context instruction)
+  (declare (type (alien (* os-context-t)) context))
+  (with-pinned-context-code-object (context)
+    (let ((pc (context-pc context)))
+      (labels ((byte-at (i)
+                 (if (and instruction (< i 4))
+                     (ldb (byte 8 (* i 8)) instruction)
+                     (sap-ref-8 pc i)))
+               (disp-at (i size)
+                 (let ((value (loop for j below size
+                                    sum (ash (byte-at (+ i j)) (* j 8)))))
+                   (if (logbitp (1- (* size 8)) value)
+                       (- value (ash 1 (* size 8)))
+                       value))))
+        (let* ((rex (if (= (ash (byte-at 0) -4) 4) (byte-at 0) 0))
+               (i (if (zerop rex) 0 1))
+               (opcode (byte-at i))
+               (modrm (byte-at (1+ i)))
+               (mod (ldb (byte 2 6) modrm))
+               (rm (ldb (byte 3 0) modrm))
+               (reg (+ rm (if (logbitp 0 rex) 8 0))))
+          (cond ((member opcode '(#xE8 #xE9))
+                 (sap+ pc (+ i 5 (disp-at (1+ i) 4))))
+                ((not (and (= opcode #xFF)
+                           (member (ldb (byte 3 3) modrm) '(2 4))))
+                 (error "Unrecognized call instruction: ~x, pc: ~x"
+                        opcode pc))
+                ((= mod 3)
+                 (int-sap (context-register context reg)))
+                ((and (= mod 0) (= rm 5))
+                 (sap-ref-sap pc (+ i 6 (disp-at (+ i 2) 4))))
+                (t
+                 ;; A base of R12 takes a SIB byte with no index.
+                 (let ((disp-start (+ i (if (= rm 4) 3 2))))
+                   (sap-ref-sap (int-sap (context-register context reg))
+                                (case mod
+                                  (0 0)
+                                  (1 (disp-at disp-start 1))
+                                  (2 (disp-at disp-start 4))))))))))))
+
 ;;; Undo the effects of XEP-ALLOCATE-FRAME
 ;;; and point PC to FUNCTION
 (defun context-call-function (context function &optional arg-count)

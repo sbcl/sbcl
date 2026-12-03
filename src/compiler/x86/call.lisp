@@ -592,7 +592,7 @@
   (:node-var node)
   (:generator 5
     (move ebp-tn fp)
-    (note-this-location vop :call-site)
+    (note-this-location vop :local-call-site)
     (inst call target)
     (default-unknown-values vop values nvals node)))
 
@@ -611,7 +611,7 @@
   (:node-var node)
   (:generator 20
     (move ebp-tn fp)
-    (note-this-location vop :call-site)
+    (note-this-location vop :local-call-site)
     (inst call target)
     (note-this-location vop :unknown-return)
     (receive-unknown-values values-start nvals start count node)))
@@ -636,7 +636,7 @@
   (:vop-var vop)
   (:generator 5
     (move ebp-tn fp)
-    (note-this-location vop :call-site)
+    (note-this-location vop :local-call-site)
     (inst call target)
     (note-this-location vop :known-return)))
 
@@ -858,7 +858,9 @@
                (inst break single-step-around-trap))))
        DONE
 
-       (note-this-location vop :call-site)
+       (note-this-location vop ,(if (eq return :tail)
+                                    :tail-call-site
+                                    :call-site))
 
        (inst ,(if (eq return :tail) 'jmp 'call)
          ,(case named

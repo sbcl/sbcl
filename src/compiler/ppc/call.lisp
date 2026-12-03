@@ -390,7 +390,7 @@ default-value-8
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst bl target)
       (emit-label label)
       (default-unknown-values vop values nvals move-temp temp label)
@@ -428,7 +428,7 @@ default-value-8
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst bl target)
       (emit-label label)
       (note-this-location vop :unknown-return)
@@ -465,7 +465,7 @@ default-value-8
         (when callee-nfp
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
-      (note-this-location vop :call-site)
+      (note-this-location vop :local-call-site)
       (inst bl target)
       (emit-label label)
       (note-this-location vop :known-return)
@@ -776,7 +776,9 @@ default-value-8
                  (do-next-filler)
                  (return)))
 
-           (note-this-location vop :call-site)
+           (note-this-location vop ,(if (eq return :tail)
+                                        :tail-call-site
+                                        :call-site))
            (inst mtctr entry-point)
            ,@(if (eq return :tail)
                  '((inst mtlr return-pc-pass)

@@ -82,7 +82,7 @@
   (ecase style
     ((:raw :full-call :full-call-no-return)
      (values
-      `((note-this-location ,vop :call-site)
+      `((note-this-location ,vop :assembly-call-site)
         (invoke-asm-routine 'call ',name ,vop)
         (note-this-location ,vop :single-value-return))
       (if (eql style :raw) nil '((:save-p :compute-only)))))
