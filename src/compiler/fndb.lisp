@@ -499,8 +499,17 @@
                        (t
                         (specifier-type 'float)))))
 
-(defknown (float-digits float-precision) (float) sb-kernel::%float-digits
-  (movable foldable unsafely-flushable))
+(defknown float-digits (float)
+    (member #.sb-vm:single-float-digits
+            #.sb-vm:double-float-digits
+            #+long-float #.sb-vm:long-float-digits)
+    (movable foldable unsafely-flushable))
+
+(defknown float-precision (float)
+    (integer 0 #.(max sb-vm:double-float-digits
+                      #+long-float sb-vm:long-float-digits))
+    (movable foldable unsafely-flushable))
+
 (defknown integer-decode-float (float)
     (values double-float-significand float-int-exponent (member -1 1))
     (movable foldable unsafely-flushable))

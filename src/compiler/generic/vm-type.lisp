@@ -26,10 +26,6 @@
 ;;; worst-case values for float attributes
 (sb-xc:deftype float-exponent ()
   '(or double-float-exponent single-float-exponent #+long-float long-float-exponent))
-(sb-xc:deftype %float-digits ()
-  `(member ,sb-vm:double-float-digits
-           ,sb-vm:single-float-digits
-           #+long-float ,sb-vm:long-float-digits))
 
 ;;; Better keep this type around just in case we want to port to a machine
 ;;; that uses decimal or base 16.
