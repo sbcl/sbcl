@@ -137,10 +137,8 @@
                            errno))))))
 
 (declaim (ftype (function (&optional symbol) nil) syscall-error))
-(defun syscall-error (&optional name)
-  (error 'sb-posix:syscall-error
-         :name name
-         :errno (get-errno)))
+(defun %syscall-error (&optional name)
+  (error 'syscall-error :name name :errno (get-errno)))
 
 (defun unsupported-error (lisp-name c-name)
   (error "~S is unsupported by SBCL on this platform due to lack of ~A()."
@@ -272,7 +270,7 @@
                                                                        (function ,result-type system-area-pointer))
                                                          (sb-alien::vector-sap arg))))
                               (when (,errorp result)
-                                (syscall-error ',lisp-name))
+                                (%syscall-error ',lisp-name))
                               ;; FIXME: We'd rather return pathnames, but other
                               ;; SB-POSIX functions like this return strings...
                               (let ((pathname (sb-ext:octets-to-string
@@ -375,7 +373,7 @@
                                              (function int (* gid-t) (* gid-t) (* gid-t)))
                                (addr rgid) (addr egid) (addr sgid))))
           (if (minusp r)
-              (syscall-error 'getresgid)
+              (%syscall-error 'getresgid)
               (values rgid egid sgid)))))
     (defun getresuid ()
       (with-alien ((ruid uid-t)
@@ -386,7 +384,7 @@
                                              (function int (* uid-t) (* uid-t) (* uid-t)))
                                (addr ruid) (addr euid) (addr suid))))
           (if (minusp r)
-              (syscall-error 'getresuid)
+              (%syscall-error 'getresuid)
               (values ruid euid suid))))))
   (define-call "setegid" int minusp (gid gid-t))
   #-sunos
@@ -488,7 +486,7 @@ are running is not supported."
       (with-growing-c-string (buf size)
         (let ((count (%readlink (filename pathspec) buf size)))
           (cond ((minusp count)
-                 (syscall-error 'readlink))
+                 (%syscall-error 'readlink))
                 ((< 0 count size)
                  (buf count))))))))
 
@@ -510,7 +508,7 @@ are running is not supported."
           (cond (result
                  (buf))
                 ((/= (get-errno) sb-posix:erange)
-                 (syscall-error 'getcwd)))))))))
+                 (%syscall-error 'getcwd)))))))))
 
 #-win32
 (progn
@@ -521,7 +519,7 @@ are running is not supported."
    (with-alien ((wait (function pid-t (* int)) :extern "wait")
                 (status int))
      (let ((pid (alien-funcall wait (addr status))))
-       (when (minusp pid) (syscall-error 'wait))
+       (when (minusp pid) (%syscall-error 'wait))
        (when statusptr (setf (aref statusptr 0) status))
        (values pid status)))))
 
@@ -536,7 +534,7 @@ are running is not supported."
    (with-alien ((waitpid (function pid-t pid-t (* int) int) :extern "waitpid")
                 (status int))
      (let ((pid (alien-funcall waitpid pid (addr status) options)))
-       (when (minusp pid) (syscall-error 'waitpid))
+       (when (minusp pid) (%syscall-error 'waitpid))
        (when statusptr (setf (aref statusptr 0) status))
        (values pid status))))
  ;; waitpid macros
@@ -699,7 +697,7 @@ are running is not supported."
               (let ((errno (get-errno)))
                 (when (and (plusp errno)
                            (/= errno ENOENT))
-                  (syscall-error ',lisp-name)))
+                  (%syscall-error ',lisp-name)))
               (,conv r)))))))
   (define-enumerator-call (name assertion)
       (let ((lisp-name (intern (string-upcase name) :sb-posix)))
@@ -821,7 +819,7 @@ are running is not supported."
                     (,designator-fun ,arg)
                     a-stat)))
             (when (minusp r)
-              (syscall-error ',lisp-name))
+              (%syscall-error ',lisp-name))
             (alien-to-stat a-stat stat)))))))
 
 (define-stat-call #-win32 "stat" #+win32 "_stat"
@@ -863,7 +861,9 @@ are running is not supported."
        (with-alien ((pipe (function int (array int 2)) :extern "pipe")
                     (fds (array int 2)))
          (let ((r (alien-funcall pipe fds)))
-           (if (minusp r) (syscall-error 'pipe) (values (deref fds 0) (deref fds 1)))))
+           (if (minusp r)
+               (%syscall-error 'pipe)
+               (values (deref fds 0) (deref fds 1)))))
      (when filedes2 (setf (aref filedes2 0) fd0 (aref filedes2 1) fd1))
      (values fd0 fd1))))
 
@@ -898,7 +898,7 @@ are running is not supported."
                    (function int int int (* alien-termios)))
                   fd actions a-termios)))
          (when (minusp r)
-           (syscall-error 'tcsetattr)))
+           (%syscall-error 'tcsetattr)))
        (values))))
  (export 'tcgetattr :sb-posix)
  (declaim (inline tcgetattr))
@@ -911,7 +911,7 @@ are running is not supported."
                (file-descriptor fd)
                a-termios)))
        (when (minusp r)
-         (syscall-error 'tcgetattr))
+         (%syscall-error 'tcgetattr))
        (setf termios (alien-to-termios a-termios termios))))
    termios)
  (define-call "tcdrain" int minusp (fd file-descriptor))
@@ -931,7 +931,7 @@ are running is not supported."
                a-termios
                speed)))
        (when (minusp r)
-         (syscall-error 'cfsetispeed))
+         (%syscall-error 'cfsetispeed))
        (setf termios (alien-to-termios a-termios termios))))
    termios)
  (export 'cfsetospeed :sb-posix)
@@ -946,7 +946,7 @@ are running is not supported."
                a-termios
                speed)))
        (when (minusp r)
-         (syscall-error 'cfsetospeed))
+         (%syscall-error 'cfsetospeed))
        (setf termios (alien-to-termios a-termios termios))))
    termios)
  (export 'cfgetispeed :sb-posix)
@@ -978,7 +978,7 @@ are running is not supported."
                                                (function time-t (* time-t)))
                                  nil)))
       (if (minusp result)
-          (syscall-error 'time)
+          (%syscall-error 'time)
           result)))
   (export 'utime :sb-posix)
   (defun utime (filename &optional access-time modification-time)
@@ -993,7 +993,7 @@ are running is not supported."
                     (slot utimbuf 'modtime) (or modification-time 0))
               (let ((result (alien-funcall fun name (alien-sap utimbuf))))
                 (if (minusp result)
-                    (syscall-error 'utime)
+                    (%syscall-error 'utime)
                     result)))))))
   (export 'utimes :sb-posix)
   (defun utimes (filename &optional access-time modification-time)
@@ -1003,7 +1003,7 @@ are running is not supported."
                (values integer (cl:truncate (* fractional 1000000)))))
            (maybe-syscall-error (value)
              (if (minusp value)
-                 (syscall-error 'utimes)
+                 (%syscall-error 'utimes)
                  value)))
       (with-alien ((fun (function int (c-string :not-null t) (* (array alien-timeval 2)))
                         :extern #-(or netbsd 64-bit-time) "utimes" #+(or netbsd 64-bit-time) "sb_utimes"))

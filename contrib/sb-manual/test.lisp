@@ -725,7 +725,6 @@
         ("sb-posix:sync" function)
         ("sb-posix:syscall-errno" generic-function)
         ("sb-posix:syscall-error" condition)
-        ("sb-posix:syscall-error" function)
         ("sb-posix:syscall-name" generic-function)
         ("sb-posix:tcdrain" function)
         ("sb-posix:tcflow" function)
