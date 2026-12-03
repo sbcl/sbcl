@@ -305,7 +305,6 @@
           (setf (%funcallable-instance-fun tramp) function)))
     tramp))
 
-(defun stepper-fun (closure) (ensure-simplistic closure nil))
 
 ;;; Return the address the call or jump instruction at the pc of
 ;;; CONTEXT goes to.

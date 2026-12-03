@@ -308,8 +308,6 @@ void arch_skip_instruction(os_context_t *context)
 #endif
         case trap_PendingInterrupt:
         case trap_Halt:
-        case trap_SingleStepAround:
-        case trap_SingleStepBefore:
         case trap_InvalidArgCount:
             /* only needed to skip the Code */
             break;
@@ -414,14 +412,6 @@ arch_handle_fun_end_breakpoint(os_context_t *context)
     OS_CONTEXT_PC(context) = (uword_t)handle_fun_end_breakpoint(context);
 }
 
-void
-arch_handle_single_step_trap(os_context_t *context, int trap)
-{
-    arch_skip_instruction(context);
-    /* On x86-64 the fdefn / function is always in RAX, so we pass
-     * 0 as the register_offset. */
-    handle_single_step_trap(context, trap, 0);
-}
 
 
 void
