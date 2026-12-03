@@ -622,15 +622,17 @@
 
 (defun fun-type-change-return (type return)
   (if (fun-type-p type)
-      (make-fun-type
-       :required (fun-type-required type)
-       :optional (fun-type-optional type)
-       :rest (fun-type-rest type)
-       :keyp (fun-type-keyp type)
-       :keywords (fun-type-keywords type)
-       :allowp (fun-type-allowp type)
-       :wild-args (fun-type-wild-args type)
-       :returns return)
+      (if (eq (fun-type-returns type) return)
+          type
+          (make-fun-type
+           :required (fun-type-required type)
+           :optional (fun-type-optional type)
+           :rest (fun-type-rest type)
+           :keyp (fun-type-keyp type)
+           :keywords (fun-type-keywords type)
+           :allowp (fun-type-allowp type)
+           :wild-args (fun-type-wild-args type)
+           :returns return))
       (make-fun-type
        :wild-args t
        :returns return)))

@@ -30,9 +30,7 @@
 (defoptimizer (complement derive-type) ((fun))
   (let ((type (lvar-fun-type fun)))
     (when (fun-type-p type)
-      (specifier-type
-       (append (butlast (type-specifier type))
-               '(boolean))))))
+      (fun-type-change-return type (values-specifier-type '(values boolean &optional))))))
 
 ;;; If the function has a known number of arguments, then return a
 ;;; lambda with the appropriate fixed number of args. If the
