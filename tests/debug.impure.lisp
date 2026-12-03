@@ -189,6 +189,30 @@
               threads))
       (mapc #'sb-thread:join-thread threads))))
 
+;;; A hook which deletes another breakpoint trapping along with its
+;;; own keeps the other's hook from running.
+(defun breakpoint-deleted-by-hook (x)
+  (declare (optimize debug))
+  (list x))
+
+(with-test (:name (:breakpoint :deleted-by-earlier-hook)
+            . #.*breakpoint-tracing-expectations*)
+  (let ((debug-fun (sb-di:fun-debug-fun #'breakpoint-deleted-by-hook)))
+    (dolist (kind '(:fun-start :fun-end))
+      (let ((hooks-run 0)
+            (breakpoints '()))
+        (flet ((hook (&rest args)
+                 (declare (ignore args))
+                 (incf hooks-run)
+                 (mapc #'sb-di:delete-breakpoint breakpoints)))
+          (setf breakpoints
+                (list (sb-di:make-breakpoint #'hook debug-fun :kind kind)
+                      (sb-di:make-breakpoint #'hook debug-fun :kind kind)))
+          (mapc #'sb-di:activate-breakpoint breakpoints)
+          (unwind-protect (breakpoint-deleted-by-hook 1)
+            (mapc #'sb-di:delete-breakpoint breakpoints))
+          (assert (= hooks-run 1)))))))
+
 (defun trace-and-fmakunbound-this (x)
   x)
 

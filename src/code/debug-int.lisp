@@ -3332,8 +3332,8 @@
 
 ;;; Cause the system to invoke the breakpoint's hook function until
 ;;; the next call to DEACTIVATE-BREAKPOINT or DELETE-BREAKPOINT. The
-;;; system invokes breakpoint hook functions in the opposite order
-;;; that you activate them.
+;;; system invokes breakpoint hook functions in the order that you
+;;; activate them.
 (defun activate-breakpoint (breakpoint)
   (when (eq (breakpoint-status breakpoint) :deleted)
     (error "cannot activate a deleted breakpoint: ~S" breakpoint))
@@ -3616,18 +3616,22 @@
                                               *executing-breakpoint-hooks*)))
       (invoke-breakpoint-hooks breakpoints signal-context))))
 
+;;; The hooks of the breakpoints that trapped run in turn, so one can
+;;; delete a breakpoint whose hook is still to run; that hook is
+;;; skipped.
 (defun invoke-breakpoint-hooks (breakpoints signal-context)
   (let* ((frame (signal-context-frame signal-context)))
     (dolist (bpt breakpoints)
-      (funcall (breakpoint-hook-fun bpt)
-               frame
-               ;; If this is an :UNKNOWN-RETURN-PARTNER, then pass the
-               ;; hook function the original breakpoint, so that users
-               ;; aren't forced to confront the fact that some
-               ;; breakpoints really are two.
-               (if (eq (breakpoint-kind bpt) :unknown-return-partner)
-                   (breakpoint-unknown-return-partner bpt)
-                   bpt)))))
+      (unless (eq (breakpoint-status bpt) :deleted)
+        (funcall (breakpoint-hook-fun bpt)
+                 frame
+                 ;; If this is an :UNKNOWN-RETURN-PARTNER, then pass the
+                 ;; hook function the original breakpoint, so that users
+                 ;; aren't forced to confront the fact that some
+                 ;; breakpoints really are two.
+                 (if (eq (breakpoint-kind bpt) :unknown-return-partner)
+                     (breakpoint-unknown-return-partner bpt)
+                     bpt))))))
 
 (defun signal-context-frame (signal-context)
   (let* ((scp (sb-alien:sap-alien signal-context (* os-context-t)))
@@ -3640,10 +3644,11 @@
            (frame (signal-context-frame signal-context))
            (cookie (code-header-ref component cookie-slot)))
       (dolist (bpt breakpoints)
-        (funcall (breakpoint-hook-fun bpt)
-                 frame bpt
-                 (get-fun-end-breakpoint-values bpt scp)
-                 cookie)))))
+        (unless (eq (breakpoint-status bpt) :deleted)
+          (funcall (breakpoint-hook-fun bpt)
+                   frame bpt
+                   (get-fun-end-breakpoint-values bpt scp)
+                   cookie))))))
 
 (defun get-fun-end-breakpoint-values (bpt scp)
   (let ((ocfp (int-sap (context-register
