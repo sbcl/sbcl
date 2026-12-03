@@ -909,9 +909,13 @@
             ((not escaped)
              (multiple-value-setq (pc-offset code)
                (compute-lra-data-from-pc ra))
-             (unless code
-               (setf code :foreign-function
-                     pc-offset 0))))
+             (cond ((not code)
+                    (setf code :foreign-function
+                          pc-offset 0))
+                   ((and (code-component-p code)
+                         (eq (%code-debug-info code) :bpt-lra))
+                    (setq pc-offset (code-header-ref code (1+ real-lra-slot))
+                          code (code-header-ref code real-lra-slot))))))
       (let ((d-fun (case code
                      (:undefined-function
                       (make-bogus-debug-fun
