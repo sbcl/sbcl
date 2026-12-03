@@ -149,8 +149,12 @@ pathf(char *buffer, const char *fmt, ...)
     va_start(ap, fmt);
     end = vsnprintf(buffer, PATHSZ, fmt, ap);
     va_end(ap);
+    if (end < 0) {
+        errno = EINVAL; /* arbitrary */
+        return NULL;
+    }
     /* Nothing in this file ever wants a truncated pathname. */
-    if (end == PATHSZ) {
+    if (end >= PATHSZ) {
         errno = ENAMETOOLONG;
         return NULL;
     }
@@ -300,6 +304,8 @@ testable_search_for_executable(const char *argv0, char *buffer)
         char buffer[PATHSZ];
         if (testable_search_for_executable(argv0, buffer))
             return copied_string(buffer);
+        else
+            return NULL;
     }
     /* We've always used F_OK here. Should it be X_OK? */
     int accmode = F_OK;
@@ -688,8 +694,8 @@ dynamic_init(int argc, char **argv, char **envp)
     char *core = 0;
 
     embedded_core_offset = 0;
-    merge_core_pages = -1;
-    disable_lossage_handler_p = -1;
+    merge_core_pages = -1; /* means "default" */
+    disable_lossage_handler_p = 0; /* boolean false */
 
     struct memsize_options memsize_options;
     memsize_options.present_in_core = 0;
@@ -750,7 +756,11 @@ dynamic_init(int argc, char **argv, char **envp)
             sbcl_runtime_home = libpath;
     }
 
+    /* We ought to pick a style: pass down and/or return structs, or
+     * just clobber globals, (parse_argv() does all 3.) */
     struct cmdline_options options = parse_argv(memsize_options, argc, argv, envp, core);
+    disable_lossage_handler_p = options.disable_lossage_handler_p;
+    merge_core_pages = options.merge_core_pages;
 
     /* Align down to multiple of page_table page size, and to the appropriate
      * stack alignment. */
@@ -874,7 +884,7 @@ initialize_lisp(int argc, char *argv[], char *envp[])
     tzset();
 #endif
 
-    if (disable_lossage_handler_p)
+    if (!disable_lossage_handler_p)
         enable_lossage_handler();
 
 #ifdef LISP_FEATURE_OS_PROVIDES_DLOPEN
