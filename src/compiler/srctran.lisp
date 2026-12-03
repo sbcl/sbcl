@@ -10994,3 +10994,13 @@
                (values-specifier-type `(values integer (integer 1 (,array-dimension-limit)) &optional))
                (make-values-type (list (specifier-type 'integer)
                                        (make-numeric-type 'integer (1+ start) (1- array-dimension-limit))))))))))
+
+(defoptimizers derive-type
+    (parse-native-namestring parse-namestring)
+    ((thing &optional host defaults &key start end junk-allowed &allow-other-keys))
+  (multiple-value-bind (min max)
+      (index-into-sequence-derive-type thing start end)
+    (make-values-type (list (if (unsupplied-or-nil junk-allowed)
+                                (specifier-type 'pathname)
+                                (specifier-type '(or pathname null)))
+                            (make-numeric-type 'integer min max)))))

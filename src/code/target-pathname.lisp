@@ -1079,8 +1079,8 @@ a HOST structure or string."
 
 (defun parse-namestring (thing
                          &optional
-                         host
-                         (defaults *default-pathname-defaults*)
+                           host
+                           (defaults *default-pathname-defaults*)
                          &key (start 0) end junk-allowed)
   (declare (ftype (function * (values (or null pathname) (or null index)))
                   %parse-namestring))
@@ -1095,23 +1095,25 @@ a HOST structure or string."
                       (stream
                        (truename defaults)))))
       (declare (type pathname defaults))
-      (etypecase thing
-        (string
-         (with-array-data ((thing thing :offset-var offset) (start start) (end end)
-                           :check-fill-pointer t)
-           (multiple-value-bind (pathname position)
-               (%parse-namestring thing found-host defaults start end junk-allowed)
-             (values pathname (- position offset)))))
-        (pathname
-         (let ((defaulted-host (or found-host (%pathname-host defaults))))
-           (declare (type host defaulted-host))
-           (unless (eq defaulted-host (%pathname-host thing))
-             (error "The HOST argument doesn't match the pathname host:~%  ~
+      (flet ((parse-pathname (pathname)
+               (let ((defaulted-host (or found-host (%pathname-host defaults))))
+                 (declare (type host defaulted-host))
+                 (unless (eq defaulted-host (%pathname-host pathname))
+                   (error "The HOST argument doesn't match the pathname host:~%  ~
                     ~S and ~S."
-                    defaulted-host (%pathname-host thing))))
-         (values thing start))
-        ((or file-stream synonym-stream)
-         (values (stream-file-name-or-lose thing) nil))))))
+                          defaulted-host (%pathname-host pathname))))
+               (values pathname start)))
+        (etypecase thing
+          (string
+           (with-array-data ((thing thing :offset-var offset) (start start) (end end)
+                             :check-fill-pointer t)
+             (multiple-value-bind (pathname position)
+                 (%parse-namestring thing found-host defaults start end junk-allowed)
+               (values pathname (- position offset)))))
+          (pathname
+           (parse-pathname thing))
+          ((or file-stream synonym-stream)
+           (parse-pathname (stream-file-name-or-lose thing))))))))
 
 (defun %parse-native-namestring (namestr host defaults start end junk-allowed
                                  as-directory)
@@ -1186,26 +1188,27 @@ directory."
                        (parse-native-namestring defaults))
                       (stream
                        (truename defaults)))))
-      (declare (type pathname defaults))
-      (etypecase thing
-        (string
-         (with-array-data ((thing thing :offset-var offset) (start start) (end end)
-                           :check-fill-pointer t)
-           (multiple-value-bind (pathname position)
-               (%parse-native-namestring thing
-                                         found-host defaults start end junk-allowed
-                                         as-directory)
-             (values pathname (- position offset)))))
-        (pathname
-         (let ((defaulted-host (or found-host (%pathname-host defaults))))
-           (declare (type host defaulted-host))
-           (unless (eq defaulted-host (%pathname-host thing))
-             (error "The HOST argument doesn't match the pathname host:~%  ~
+      (flet ((parse-pathname (pathname)
+               (let ((defaulted-host (or found-host (%pathname-host defaults))))
+                 (declare (type host defaulted-host))
+                 (unless (eq defaulted-host (%pathname-host pathname))
+                   (error "The HOST argument doesn't match the pathname host:~%  ~
                      ~S and ~S."
-                    defaulted-host (%pathname-host thing))))
-         (values thing start))
-        ((or file-stream synonym-stream)
-         (values (stream-file-name-or-lose thing) nil))))))
+                          defaulted-host (%pathname-host pathname))))
+               (values pathname start)))
+       (etypecase thing
+         (string
+          (with-array-data ((thing thing :offset-var offset) (start start) (end end)
+                            :check-fill-pointer t)
+            (multiple-value-bind (pathname position)
+                (%parse-native-namestring thing
+                                          found-host defaults start end junk-allowed
+                                          as-directory)
+              (values pathname (- position offset)))))
+         (pathname
+          (parse-pathname thing))
+         ((or file-stream synonym-stream)
+          (parse-pathname (stream-file-name-or-lose thing))))))))
 
 (defun native-namestring (pathname &key as-file)
   "Construct the full native (name)string form of PATHNAME.  For

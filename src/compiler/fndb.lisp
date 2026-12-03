@@ -1970,7 +1970,19 @@
                        (:start index)
                        (:end sequence-end)
                        (:junk-allowed t))
-  (values (or pathname null) sequence-end)
+  (values (or pathname null) index)
+  (recursive))
+
+(defknown parse-native-namestring
+  (pathname-designator &optional
+                       (or list host string (member :unspecific))
+                       pathname-designator
+                       &key
+                       (:start index)
+                       (:end sequence-end)
+                       (:junk-allowed t)
+                       (:as-directory t))
+  (values (or pathname null) index)
   (recursive))
 
 (defknown merge-pathnames
