@@ -1,5 +1,16 @@
 ;;;; -*- coding: utf-8; fill-column: 78 -*-
 
+changes in sbcl-2.6.12:
+  * platform support: breakpoint (and breakpoint-based tracing and stepping)
+    support has now been added to riscv, loongarch, and arm, and has been
+    fixed on ppc, sparc, and mips. All platforms are now supported.
+  * enhancement: single stepping is now internally implemented with the
+    breakpoint-based stepper already used by the TTY debugger interface, and
+    the instrumentation-based stepper has been removed. This allows stepping
+    to work more uniformly across platforms and with lower overhead.
+  * enhancement: the TTY debugger interface has gained STEP-IN and STEP-OUT
+    commands.
+
 changes in sbcl-2.6.11 relative to sbcl-2.6.10:
   * enhancement: make.sh fails early if <feature> in --with-<feature> and
     --without-<feature> is not known. Use the unchecked --with%-<feature>
