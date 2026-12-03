@@ -65,22 +65,11 @@ void breakpoint_do_displaced_inst(os_context_t* context,
     arch_do_displaced_inst(context, orig_inst);
 }
 
+/* Return the code the trap at the pc of CONTEXT is in.  Not the one
+ * in reg_CODE, which at the start of a function is still the
+ * caller's, and in the code of a :FUN-END breakpoint the callee's. */
 lispobj find_code(os_context_t *context)
 {
-#if (defined(reg_LRA) && !defined(LISP_FEATURE_PPC) && !defined(LISP_FEATURE_PPC64))
-    lispobj code = *os_context_register_addr(context, reg_CODE);
-    lispobj header;
-
-    if (lowtag_of(code) != OTHER_POINTER_LOWTAG)
-        return NIL;
-
-    header = *(lispobj *)(code-OTHER_POINTER_LOWTAG);
-
-    if (header_widetag(header) == CODE_HEADER_WIDETAG)
-        return code;
-    else
-        return code - HeaderValue(header)*sizeof(lispobj);
-#else
     lispobj codeptr =
         (lispobj)component_ptr_from_pc((char *)os_context_pc(context));
 
@@ -88,7 +77,6 @@ lispobj find_code(os_context_t *context)
         return NIL;
     else
         return codeptr + OTHER_POINTER_LOWTAG;
-#endif
 }
 
 static long compute_offset(os_context_t *context, lispobj code)
@@ -167,12 +155,11 @@ void *handle_fun_end_breakpoint(os_context_t *context)
 
     lra = codeptr->constants[REAL_LRA_SLOT];
 
-#if defined LISP_FEATURE_PPC || defined LISP_FEATURE_PPC64
-    /* PPC returns with the address of the return PC in reg_LRA, which
-     * the caller computes its CODE from, so restore the one the
-     * breakpoint rerouted from the component and offset the starter
-     * stored.  Other platforms should as well, but haven't been
-     * fixed yet. */
+#if defined LISP_FEATURE_PPC || defined LISP_FEATURE_PPC64 || defined LISP_FEATURE_SPARC
+    /* These return with the LRA in reg_LRA, which the caller computes
+     * its CODE from, so restore the one the breakpoint rerouted from
+     * the component and offset the starter stored.  MIPS should as
+     * well, but hasn't been fixed yet. */
     {
         void *return_pc = compute_pc(lra, fixnum_value(codeptr->constants[REAL_LRA_SLOT+1]));
         *os_context_register_addr(context, reg_LRA) = (uword_t)return_pc;
@@ -199,6 +186,12 @@ void *handle_fun_end_breakpoint(os_context_t *context)
 #endif
 #if defined LISP_FEATURE_PPC || defined LISP_FEATURE_PPC64
     return (void *)lra;
+#elif defined LISP_FEATURE_SPARC
+    /* The LRA is the address of the JMPL of the call, which returns
+     * past it and its delay slot.  The code of the breakpoint left
+     * the values in the multiple value convention, whose return is
+     * the first. */
+    return (void *)(lra + 8);
 #elif defined(reg_LRA)
     return (void *)(lra-OTHER_POINTER_LOWTAG+sizeof(lispobj));
 #else

@@ -881,6 +881,14 @@
         (format nil "foreign function: ~A" name)
         (format nil "foreign function: #x~X" (sap-int sap)))))
 
+;;; Return the offset of the point a call returns to in its code, given
+;;; the offset of its LRA there.
+(declaim (inline lra-return-pc-offset))
+(defun lra-return-pc-offset (pc-offset)
+  ;; The SPARC returns past the JMPL whose address the LRA is, and its
+  ;; delay slot.
+  (+ pc-offset #+sparc 8 #-sparc 0))
+
 ;;; This returns a frame for the one existing in time immediately
 ;;; prior to the frame referenced by current-fp. This is current-fp's
 ;;; caller or the next frame down the control stack. If there is no
@@ -903,7 +911,8 @@
              (when (and (code-component-p code)
                         (eq (%code-debug-info code) :bpt-lra))
                ;; If :bpt-lra grab the real lra.
-               (setq pc-offset (code-header-ref code (1+ real-lra-slot)))
+               (setq pc-offset (lra-return-pc-offset
+                                (code-header-ref code (1+ real-lra-slot))))
                (setq code (code-header-ref code real-lra-slot))
                (aver code)))
             ((not escaped)
@@ -914,8 +923,11 @@
                           pc-offset 0))
                    ((and (code-component-p code)
                          (eq (%code-debug-info code) :bpt-lra))
-                    (setq pc-offset (code-header-ref code (1+ real-lra-slot))
-                          code (code-header-ref code real-lra-slot))))))
+                    (setq pc-offset (lra-return-pc-offset
+                                     (code-header-ref code (1+ real-lra-slot)))
+                          code (code-header-ref code real-lra-slot)))
+                   (t
+                    (setq pc-offset (lra-return-pc-offset pc-offset))))))
       (let ((d-fun (case code
                      (:undefined-function
                       (make-bogus-debug-fun
@@ -3732,7 +3744,13 @@
         ;; CODE-OBJECT is implicitly pinned after leaving
         ;; WITH-PINNED-OBJECTS (and would be pinned even if the W-P-O
         ;; were deleted), so it's OK to return a SAP into CODE-OBJECT.
-        (values dst-start code-object trap-offset)))))
+        (values #-sparc dst-start
+                ;; The SPARC returns past the address in the LRA, that
+                ;; of the JMPL of the call, and its delay slot: with
+                ;; multiple values to the start of the copied code,
+                ;; and with a single value past its first branch.
+                #+sparc (sap+ dst-start -8)
+                code-object trap-offset)))))
 
 ;;;; miscellaneous
 

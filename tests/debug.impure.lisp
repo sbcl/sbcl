@@ -138,7 +138,7 @@
                                       (declare (ignore f stuff))))))
 
 (defparameter *breakpoint-tracing-expectations*
-  '(:fails-on (or :riscv :sparc :mips)
+  '(:fails-on (or :riscv :mips)
     :broken-on (or :loongarch64 :freebsd)))
 
 ;;; bug 379
