@@ -2004,6 +2004,30 @@ not inlined.")
                                               (replace-node-type node *wild-type*)
                                               (return-from ir1-transform-call
                                                 (ir1-transform-call node test declarations lambda-list vars fun-name)))))))
+                                     ((eq name 'and)
+                                      ;; TYPEP likes transforming to single-element ANDs
+                                      (let ((forms (cdr new-form)))
+                                        (return-from ir1-transform-call
+                                          (ir1-transform-call node
+                                                              (cond ((not forms))
+                                                                    ((cdr forms)
+                                                                     (macroexpand-1 new-form))
+                                                                    ((car forms)))
+                                                              declarations lambda-list vars fun-name))))
+                                     ((eq name 'or)
+                                      (let ((forms (cdr new-form)))
+                                        (return-from ir1-transform-call
+                                          (ir1-transform-call node
+                                                              (cond ((not forms)
+                                                                     nil)
+                                                                    ((cdr forms)
+                                                                     (sb-impl::expand-or forms (cond ((not lvar))
+                                                                                                     ((if-p (lvar-dest lvar))
+                                                                                                      (replace-node-type node *wild-type*)
+                                                                                                      t))))
+                                                                    (t
+                                                                     (car forms)))
+                                                              declarations lambda-list vars fun-name))))
                                      ((not (symbolp name)) nil)
                                      ((and (eq (info :function :kind name) :function)
                                            (let ((st (info :function :source-transform name)))

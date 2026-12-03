@@ -553,27 +553,36 @@ evaluated as a PROGN."
            `(if ,(first forms)
                 ,(expand-forms t (rest forms) ignore-last))))))
 
-(sb-xc:defmacro or (&rest forms)
-  (named-let expand-forms ((nested nil) (forms forms))
-    (cond ((endp forms) nil)
-          ((endp (rest forms))
-           ;; Preserve non-toplevelness of the form!
-           (let ((car (car forms))) (if nested car `(the t ,car))))
-          (t
-           (let ((n-result (gensym)))
-             `(let ((,n-result ,(first forms)))
-                (if ,n-result
-                    ,n-result
-                    ,(expand-forms t (rest forms)))))))))
+(defun expand-or (forms &optional boolean)
+  (if boolean
+      (named-let expand-forms ((forms forms))
+        (cond ((endp forms) nil)
+              (t
+               `(if ,(first forms)
+                    t
+                    ,(expand-forms (rest forms))))))
+      (named-let expand-forms ((nested nil) (forms forms))
+        (cond ((endp forms) nil)
+              ((endp (rest forms))
+               ;; Preserve non-toplevelness of the form!
+               (let ((car (car forms))) (if nested car `(the t ,car))))
+              (t
+               (let ((n-result (gensym)))
+                 `(let ((,n-result ,(first forms)))
+                    (if ,n-result
+                        ,n-result
+                        ,(expand-forms t (rest forms))))))))))
+
+;;; It's a special form now
+(setf (info :function :macro-function 'or)
+      (lambda (whole env)
+        (declare (ignore env)
+                 (sb-c::lambda-list (&rest forms)))
+        (expand-or (cdr whole))))
 
 ;;; Just return T, simplifying compilation by not needing LETs
 (sb-xc:defmacro boolean-or (&rest forms)
-  (named-let expand-forms ((forms forms))
-    (cond ((endp forms) nil)
-          (t
-           `(if ,(first forms)
-                t
-                ,(expand-forms (rest forms)))))))
+  (expand-or forms t))
 
 
 ;;;; Multiple value macros:

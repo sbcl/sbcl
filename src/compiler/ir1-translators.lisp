@@ -61,6 +61,14 @@ otherwise evaluate ELSE and return its values. ELSE defaults to NIL."
                        else-ctran)
                    next result else))))
 
+;;; OR is a special form and not a macro to see if it's going to an
+;;; IF to avoid creating LET variables.
+(def-ir1-translator or ((&rest forms) start next result)
+  (ir1-convert start next result (sb-impl::expand-or forms
+                                                     (or (not result)
+                                                         (if-p (lvar-dest result))))))
+
+
 (def-ir1-translator jump-table ((index &rest targets) start next result)
   (declare (inline make-jump-table))
   (aver targets)
