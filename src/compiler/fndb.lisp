@@ -1959,8 +1959,8 @@
 (defknown load-logical-pathname-translations (string) boolean ())
 (defknown logical-pathname-translations (logical-host-designator) list ())
 
-(defknown pathname (pathname-designator) pathname ())
-(defknown truename (pathname-designator) pathname ())
+(defknown (pathname native-pathname truename)
+  (pathname-designator) pathname)
 
 (defknown parse-namestring
   (pathname-designator &optional
@@ -1984,6 +1984,10 @@
                        (:as-directory t))
   (values (or pathname null) index)
   (recursive))
+
+(defknown native-namestring
+    (pathname-designator &key (:as-file t))
+    simple-string)
 
 (defknown merge-pathnames
   (pathname-designator &optional pathname-designator sb-impl::%pathname-version)
@@ -2026,7 +2030,7 @@
 (defknown pathname-equalp (pathname instance) boolean (movable foldable flushable))
 
 (defknown (namestring file-namestring directory-namestring host-namestring)
-  (pathname-designator) (or simple-string null)
+  (pathname-designator) simple-string
   (unsafely-flushable))
 
 (defknown enough-namestring (pathname-designator &optional pathname-designator)
