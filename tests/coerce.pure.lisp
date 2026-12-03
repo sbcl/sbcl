@@ -255,3 +255,8 @@
      (coerce (the (or null (and unknown1 unknown2)) x) 'integer))
    (and integer unknown1 unknown2)
    :allow-style-warnings t))
+
+(with-test (:name :coerce-double-float-complex-float)
+  (assert (eql (coerce (opaque-identity 1d0)
+                       (opaque-identity '(complex float)))
+               (opaque-identity #C(1d0 0)))))

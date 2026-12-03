@@ -179,44 +179,26 @@
                  (unless (typep res output-type-spec)
                    (coerce-error))
                  res))
+              ((eq type (specifier-type '(complex single-float)))
+               (complex (%single-float (realpart object))
+                        (%single-float (imagpart object))))
+              ((eq type (specifier-type '(complex double-float)))
+               (complex (%double-float (realpart object))
+                        (%double-float (imagpart object))))
+              #+long-float
+              ((eq type (specifier-type '(complex long-float)))
+               (complex (%long-float (realpart object))
+                        (%long-float (imagpart object))))
+              ((eq type (specifier-type '(complex float)))
+               (complex (float (realpart object))
+                        (float (imagpart object))))
+              ((eq type (specifier-type 'complex))
+               (complex object))
+              ((and (eq type (specifier-type '(complex rational)))
+                    (rationalp object))
+               object)
               (t
-               (let ((res
-                       (cond
-                         ((csubtypep type (specifier-type '(complex single-float)))
-                          (complex (%single-float (realpart object))
-                                   (%single-float (imagpart object))))
-                         ((csubtypep type (specifier-type '(complex double-float)))
-                          (complex (%double-float (realpart object))
-                                   (%double-float (imagpart object))))
-                         #+long-float
-                         ((csubtypep type (specifier-type '(complex long-float)))
-                          (complex (%long-float (realpart object))
-                                   (%long-float (imagpart object))))
-                         ((csubtypep type (specifier-type '(complex float)))
-                          (complex (%single-float (realpart object))
-                                   (%single-float (imagpart object))))
-                         ((and (typep object 'rational) ; TODO jmoringe unreachable?
-                               (csubtypep type (specifier-type '(complex float))))
-                          ;; Perhaps somewhat surprisingly, ANSI specifies
-                          ;; that (COERCE FOO 'FLOAT) is a SINGLE-FLOAT,
-                          ;; not dispatching on
-                          ;; *READ-DEFAULT-FLOAT-FORMAT*.  By analogy, we
-                          ;; do the same for complex numbers. -- CSR,
-                          ;; 2002-08-06
-                          (complex (%single-float object)))
-                         ((csubtypep type (specifier-type 'complex))
-                          (complex object))
-                         (t
-                          (coerce-error)))))
-                 ;; If RES has the wrong type, that means that rule of
-                 ;; canonical representation for complex rationals was
-                 ;; invoked. According to the HyperSpec, (coerce 7/2
-                 ;; 'complex) returns 7/2. Thus, if the object was a
-                 ;; rational, there is no error here.
-                 (unless (or (typep res output-type-spec)
-                             (rationalp object))
-                   (coerce-error))
-                 res))))
+               (coerce-error))))
            ((csubtypep type (specifier-type 'list))
             (if (vectorp object)
                 (cond
