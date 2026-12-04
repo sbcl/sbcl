@@ -77,6 +77,35 @@ the time of compilation. @code{nil} if not compiled from a file.
 The @code{source-plist} from @code{with-compilation-unit} in effect
 when the file was compiled.
 @end deffn
+@anchor{Function sb-introspect definition-source-description}
+@ffindex @sortas{definition-source-description sb-introspect} definition-source-description [sb-introspect]
+@deffn{Function} sb-introspect:definition-source-description instance
+A @code{list} that provides additional information to
+disambiguate definitions. If @code{find-definition-sources-by-name} returns
+multiple @code{definition-source}s, their descriptions differ under @code{equal}.
+Furthermore, the descriptions are short and suitable for presentation
+purposes.
+
+@itemize
+@item For @code{method}s, this is a list of @code{(qualifier* specializer*)} elements.
+  A @code{qualifier} may be e.g. @code{:around} and @code{specializer}s are unparsed
+  specializer specifiers (such as class names or @code{(eql object)} forms)
+  when the method is attached to a generic function, or raw MOP
+  specializer objects otherwise.
+
+@item For struct, union and enum alien types, this is a list of one
+  symbol: @code{sb-alien:struct}, @code{sb-alien:union}, @code{sb-alien:enum} for the
+  corresponding alien type namespaces (see
+  @code{sb-alien:define-alien-type}). For plain alien types, the description
+  is @code{nil}.
+
+@item For declarations, this is list of a single symbol, such as @code{special}
+  or @code{ftype}.
+
+@item For internal types (see @code{find-definition-sources-by-name}), the exact
+  format of their descriptions is unspecified.
+@end itemize
+@end deffn
 @anchor{Function sb-introspect find-definition-source}
 @ffindex @sortas{find-definition-source sb-introspect} find-definition-source [sb-introspect]
 @deffn{Function} sb-introspect:find-definition-source object
@@ -90,6 +119,9 @@ A @code{definition-source} object is always returned for definitions that
 exist, but the source location (e.g. @code{definition-source-pathname}) may
 be missing.
 
+Although this function cannot return more than one @code{definition-source},
+@code{definition-source-description} is still populated for @code{method}s.
+
 For definitions that do not define an object (e.g. @code{defvar}), use
 @code{find-definition-sources-by-name}.
 @end deffn
@@ -97,10 +129,12 @@ For definitions that do not define an object (e.g. @code{defvar}), use
 @ffindex @sortas{find-definition-sources-by-name sb-introspect} find-definition-sources-by-name [sb-introspect]
 @deffn{Function} sb-introspect:find-definition-sources-by-name name type
 Return a list of @code{definition-source}s for definitions of @code{name} with
-the given definition @code{type}. A @code{definition-source} object is always
+the given definition @code{type}. See @code{definition-source-description} on how to
+disambiguate multiple definitions. A @code{definition-source} is always
 returned for definitions that exist, but the source location (e.g.
-@code{definition-source-pathname}) may be missing. @code{type} can currently be one
-of the following.
+@code{definition-source-pathname}) may be missing.
+
+@code{type} can currently be one of the following.
 
 @itemize
 @item Public definition types:

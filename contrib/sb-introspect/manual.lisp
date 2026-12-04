@@ -17,6 +17,7 @@
   (sb-introspect:definition-source-character-offset function)
   (sb-introspect:definition-source-file-write-date function)
   (sb-introspect:definition-source-plist function)
+  (sb-introspect:definition-source-description function)
   (sb-introspect:find-definition-source function)
   (sb-introspect:find-definition-sources-by-name function))
 

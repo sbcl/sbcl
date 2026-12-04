@@ -784,15 +784,26 @@
   (assert (null (sb-introspect:find-definition-sources-by-name #\a :package))))
 
 (defun set-equal-p (set-1 set-2)
-  (and (endp (set-difference set-1 set-2))
-       (endp (set-difference set-2 set-1))))
+  (and (endp (set-difference set-1 set-2 :test 'equal))
+       (endp (set-difference set-2 set-1 :test 'equal))))
 
 (with-test (:name (:alien :source-location :namespaces))
   (let ((defsrcs (find-definition-sources-by-name 'cl-user::overloaded
                                                   :alien-type)))
-    (assert (set-equal-p (mapcar #'sb-introspect::definition-source-description
-                                 defsrcs)
-                         '(:alien-type :alien-struct-type :alien-union-type
-                           :alien-enum-type)))
+    (assert (set-equal-p (mapcar #'definition-source-description defsrcs)
+                         '(() (sb-alien:struct) (sb-alien:union)
+                           (sb-alien:enum))))
     (assert (= 4 (length (remove-duplicates
                           (mapcar #'definition-source-form-path defsrcs)))))))
+
+(with-test (:name (:method :description :unhinged))
+  (let ((defsrc (sb-introspect:find-definition-source
+                 (make-instance 'standard-method
+                                :qualifiers '()
+                                :lambda-list '(x)
+                                :specializers (list (find-class 'integer))
+                                :function (lambda (args next-methods)
+                                            (declare (ignore next-methods))
+                                            (1+ (first args)))))))
+    (assert (equal (definition-source-description defsrc)
+                   (list (find-class 'integer))))))

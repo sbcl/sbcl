@@ -44,6 +44,7 @@
            "DEFINITION-SOURCE-CHARACTER-OFFSET"
            "DEFINITION-SOURCE-FILE-WRITE-DATE"
            "DEFINITION-SOURCE-PLIST"
+           "DEFINITION-SOURCE-DESCRIPTION"
            "FIND-FUNCTION-CALLEES"
            "FIND-FUNCTION-CALLERS"
            "MAP-ROOT"
@@ -202,7 +203,6 @@ the moral equivalent of
            ,@new-sds)
          ,@set-doc-forms))))
 
-;;; FIXME: Rename this
 (defstruct* definition-source
   "This structure identifies a sexp in a compiled file.
 Despite the name, the source location may not correspond to a
@@ -251,10 +251,34 @@ when the file was compiled.")
   ;; Any extra metadata that the caller might be interested in. For
   ;; example, DEFINITION-SOURCE of a method contains the specializers
   ;; of the method to help disambiguate it.
-  ;;
-  ;; FIXME: This is currently unexported, but it is also necessary to
-  ;; disambiguate methods. See e.g. WHO-SPECIALIZES-DIRECTLY.
-  (description nil :type list))
+  (description
+   nil
+   ;; SWANK relies on this being a list. Hence, we have to wrap single
+   ;; symbols in lists (e.g. (:ALIEN-TYPE)).
+   :type list
+   :documentation "A LIST that provides additional information to
+disambiguate definitions. If FIND-DEFINITION-SOURCES-BY-NAME returns
+multiple DEFINITION-SOURCEs, their descriptions differ under EQUAL.
+Furthermore, the descriptions are short and suitable for presentation
+purposes.
+
+- For METHODs, this is a list of `(QUALIFIER* SPECIALIZER*)` elements.
+  A `QUALIFIER` may be e.g. :AROUND and `SPECIALIZER`s are unparsed
+  specializer specifiers (such as class names or `(EQL OBJECT)` forms)
+  when the method is attached to a generic function, or raw MOP
+  specializer objects otherwise.
+
+- For struct, union and enum alien types, this is a list of one
+  symbol: SB-ALIEN:STRUCT, SB-ALIEN:UNION, SB-ALIEN:ENUM for the
+  corresponding alien type namespaces (see
+  SB-ALIEN:DEFINE-ALIEN-TYPE). For plain alien types, the description
+  is NIL.
+
+- For declarations, this is list of a single symbol, such as SPECIAL
+  or FTYPE.
+
+- For internal types (see FIND-DEFINITION-SOURCES-BY-NAME), the exact
+  format of their descriptions is unspecified."))
 
 (defun vops-translating-fun (name)
   (let ((fun-info (info :function :info name)))
@@ -286,10 +310,12 @@ when the file was compiled.")
 
 (defun find-definition-sources-by-name (name type)
   "Return a list of DEFINITION-SOURCEs for definitions of NAME with
-the given definition TYPE. A DEFINITION-SOURCE object is always
+the given definition TYPE. See DEFINITION-SOURCE-DESCRIPTION on how to
+disambiguate multiple definitions. A DEFINITION-SOURCE is always
 returned for definitions that exist, but the source location (e.g.
-DEFINITION-SOURCE-PATHNAME) may be missing. TYPE can currently be one
-of the following.
+DEFINITION-SOURCE-PATHNAME) may be missing.
+
+TYPE can currently be one of the following.
 
 - Public definition types:
 
@@ -490,7 +516,11 @@ returns NIL."
               when (and loc (not (eq loc :unknown)))
                 collect (let ((defsrc (translate-source-location loc)))
                           (setf (definition-source-description defsrc)
-                                (list kind))
+                                (ecase kind
+                                  ((:alien-type) nil)
+                                  ((:alien-struct-type) '(sb-alien:struct))
+                                  ((:alien-union-type) '(sb-alien:union))
+                                  ((:alien-enum-type) '(sb-alien:enum))))
                           defsrc)))
        (:alien-callback
         (let ((cb (gethash name sb-alien::*alien-callables*)))
@@ -520,9 +550,7 @@ returns NIL."
                 when loc
                   collect (let ((loc (translate-source-location loc)))
                             (setf (definition-source-description loc)
-                                  ;; Copy list to ensure that user code
-                                  ;; cannot mutate the original.
-                                  (copy-list (ensure-list kind)))
+                                  (list kind))
                             loc))))
        (t
         nil)))))
@@ -537,6 +565,9 @@ or a subclass of CONDITION. An error is signalled for other types.
 A DEFINITION-SOURCE object is always returned for definitions that
 exist, but the source location (e.g. DEFINITION-SOURCE-PATHNAME) may
 be missing.
+
+Although this function cannot return more than one DEFINITION-SOURCE,
+DEFINITION-SOURCE-DESCRIPTION is still populated for METHODs.
 
 For definitions that do not define an object (e.g. DEFVAR), use
 FIND-DEFINITION-SOURCES-BY-NAME."
@@ -562,6 +593,8 @@ FIND-DEFINITION-SOURCES-BY-NAME."
      (let ((source (translate-source-location
                     (sb-pcl::definition-source object))))
        (when source
+         ;; Unnecessary. Why do this for GENERIC-FUNCTIONs but not
+         ;; FUNCTIONs?
          (setf (definition-source-description source)
                (list (sb-mop:generic-function-lambda-list object))))
        source))
