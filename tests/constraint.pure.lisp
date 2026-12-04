@@ -2792,4 +2792,15 @@
      (declare ((simple-array double-float (*)) x))
      (fill x n)
      n)
-   double-float))
+   double-float)
+  (assert-type
+   (lambda (x)
+     (declare (vector x))
+     (fill x 'y)
+     x)
+   (vector t))
+  (assert-type
+   (lambda (x)
+     (fill x 'y)
+     x)
+   (or list (vector t))))

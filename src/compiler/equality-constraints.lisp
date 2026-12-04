@@ -1387,10 +1387,31 @@
                     (specifier-type '(and array (not vector)))
                     nil))))))
 
-(defoptimizer (vector-fill constraint-propagate) ((vector item start end) node gen)
-  (let ((var (ok-lvar-lambda-var item gen)))
+;;; (setf (aref x i) 'y) => x can only be a T vector
+(defoptimizers constraint-propagate
+    (hairy-data-vector-set hairy-data-vector-set/check-bounds)
+    ((vector index value) node gen)
+  (let ((var (ok-lvar-lambda-var vector gen)))
     (when var
+      (unless (lvar-intersectp value (or number character))
+        (list (list 'typep var (specifier-type '(array t)) nil))))))
+
+(defoptimizer (vector-fill constraint-propagate) ((vector item start end) node gen)
+  (let ((item-var (ok-lvar-lambda-var item gen))
+        (vector-var (ok-lvar-lambda-var vector gen))
+        constraints)
+    (when item-var
       (let ((et (type-array-element-type (lvar-type vector))))
         (unless (or (eq et *universal-type*)
                     (eq et *wild-type*))
-          (list (list 'typep var et nil)))))))
+          (push (list 'typep item-var et nil) constraints))))
+    (when vector-var
+      (unless (lvar-intersectp item (or number character))
+        (push (list 'typep vector-var (specifier-type '(vector t)) nil) constraints)))
+    constraints))
+
+(defoptimizer (fill constraint-propagate) ((sequence item &key &allow-other-keys) node gen)
+  (let ((sequence-var (ok-lvar-lambda-var sequence gen)))
+    (when sequence-var
+      (unless (lvar-intersectp item (or number character))
+        (list (list 'typep sequence-var (specifier-type '(or list (vector t))) nil))))))

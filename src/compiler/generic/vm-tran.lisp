@@ -239,8 +239,8 @@
          vector-t)
     (unless simple
       (if-vop-existsp (:named %data-vector-and-index)
-                      (delay-ir1-transform node :ir1-phases)
-                      (give-up-ir1-transform "Not a simple array")))
+        (delay-ir1-transform node :ir1-phases)
+        (give-up-ir1-transform "Not a simple array")))
     (when (and (eq *wild-type* element-ctype)
                (not (and (not simple)
                          (setf stringp (csubtypep type (specifier-type 'string))))))
@@ -259,19 +259,22 @@
                 (t
                  (values (the-unwild declared-element-ctype 'new-value)
                          (truly-the-unwild declared-element-ctype 'new-value))))
-        `(multiple-value-bind (data index) (,accessor array index)
-           (declare ,@(unless stringp
-                        `((type ,element-type-specifier new-value))))
-           ,@(when vector-t
-               `((unless (simple-vector-p data)
-                   (sb-c::%type-check-error/c array 'sb-kernel::object-not-vector-t-error nil))))
-           (let ((data (truly-the (simple-array ,element-type-specifier 1) data)))
-             ,(if stringp
-                  `(if (simple-base-string-p data)
+        `(multiple-value-bind (data index)
+             (,accessor ,(wrap-if vector-t
+                                  `(the (array t))
+                                  'array)
+                        index)
+           ,@(unless (or stringp
+                         (eq element-type-specifier t))
+             `((declare (type ,element-type-specifier new-value))))
+           ,(if stringp
+                `(let ((data (truly-the (simple-array ,element-type-specifier 1) data)))
+                   (if (simple-base-string-p data)
                        (data-vector-set (truly-the (simple-array base-char (*)) data) index (the* (base-char :silent-conflict t) ,new-value))
-                       (data-vector-set (truly-the (simple-array character (*)) data) index (the character ,new-value)))
-                  `(data-vector-set data index ,new-value))
-             ,truly-new-value))))))
+                       (data-vector-set (truly-the (simple-array character (*)) data) index (the character ,new-value))))
+                `(data-vector-set (truly-the (simple-array ,element-type-specifier 1) data)
+                                  index ,new-value))
+           ,truly-new-value)))))
 
 (deftransform hairy-data-vector-ref ((array index) * * :node node)
   "avoid runtime dispatch on array element type"

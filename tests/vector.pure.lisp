@@ -86,3 +86,16 @@
     (assert (eql (funcall f v) 1))
     (assert (equalp d #(1 2 3 -1 -1 6)))
     (assert (equalp v #(-1 -1)))))
+
+(with-test (:name :vector-t-inferred-type)
+  (assert-type
+   (lambda (x)
+     (declare (simple-array x))
+     (setf (aref x 0) 'y)
+     x)
+   simple-vector)
+  (assert-type
+   (lambda (x)
+     (setf (aref x 0) 'y)
+     x)
+   (vector t)))
