@@ -817,7 +817,14 @@
        (if (equalp (the (eql #1#) ht) y)
            (eql y ht)
            t)))
-   boolean))
+   boolean)
+  (assert-type
+   (lambda (x y)
+     (declare ((or string simple-vector) x))
+     (if (equalp x y)
+         y
+         (error "")))
+   vector))
 
 (with-test (:name :bounds-check-constants)
   (assert (= (count 'sb-kernel:%check-bound

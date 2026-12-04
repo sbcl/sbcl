@@ -1905,7 +1905,7 @@
                     (error "~a is not a subtype of VECTOR." type)))))
     (simplify type)))
 
-(defun strip-array-dimensions-and-complexity (type &optional simple)
+(defun strip-array-dimensions-and-complexity (type &optional simple strip-et)
   (labels ((process-compound-type (types)
              (let (array-types)
                (dolist (type types)
@@ -1916,16 +1916,21 @@
            (strip (type)
              (cond ((array-type-p type)
                     (let ((dim (array-type-dimensions type)))
-                      (make-array-type
-                       (if (eq dim '*)
-                           dim
-                           (make-list (length dim)
-                                      :initial-element '*))
-                       :complexp (if simple
-                                     nil
-                                     :maybe)
-                       :element-type (array-type-element-type type)
-                       :specialized-element-type (array-type-specialized-element-type type))))
+                      (multiple-value-bind (et set)
+                          (if strip-et
+                              (values *wild-type* *wild-type*)
+                              (values (array-type-element-type type)
+                                      (array-type-specialized-element-type type)))
+                       (make-array-type
+                        (if (eq dim '*)
+                            dim
+                            (make-list (length dim)
+                                       :initial-element '*))
+                        :complexp (if simple
+                                      nil
+                                      :maybe)
+                        :element-type et
+                        :specialized-element-type set))))
                    ((union-type-p type)
                     (process-compound-type (union-type-types type)))
                    ((intersection-type-p type)

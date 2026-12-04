@@ -912,7 +912,7 @@
    (lambda (y j)
      (declare ((or integer simple-string) j))
      (find j y :test #'equalp))
-   (or array number null)))
+   (or vector number null)))
 
 (with-test (:name :sequence-union-types)
   (assert-type
@@ -1246,3 +1246,4 @@
 (with-test (:name :reduce-bound-check)
   (assert-error (reduce #'+ (opaque-identity '(1 2)) :start 2 :end 3)
       type-error))
+

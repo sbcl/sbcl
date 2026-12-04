@@ -2640,7 +2640,9 @@
                  `(when (types-equal-or-intersect type (specifier-type ',type))
                     (setf result (type-union result (specifier-type ',type))))))
       (intersect cons)
-      (intersect array)
+      (let ((int (type-intersection type (specifier-type 'array))))
+        (unless (eq int *empty-type*)
+          (setf result (type-union result (strip-array-dimensions-and-complexity int nil t)))))
       (intersect pathname)
       (intersect number)
       ;; Ignore char case
