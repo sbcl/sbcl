@@ -57,7 +57,11 @@
     ((sb-ext:generation-minimum-age-before-gc function) "SB-KERNEL")
     ((sb-ext:generation-number-of-gcs function) "SB-KERNEL")
     ((sb-ext:generation-number-of-gcs-before-promotion function) "SB-KERNEL")
-    ((trace macro) "SB-DEBUG")))
+    ((trace macro) "SB-DEBUG")
+    ((* foreign-type) "SB-ALIEN")
+    ((array foreign-type) "SB-ALIEN")
+    ((union foreign-type) "SB-ALIEN")
+    ((function foreign-type) "SB-ALIEN")))
 
 ;;; For when this file is recompiled in interactive development after
 ;;; a later, explicit call to USE-PAX

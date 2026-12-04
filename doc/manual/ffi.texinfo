@@ -193,11 +193,11 @@ automatically converted to a Lisp value, then it will return an
 @subsection Foreign Type Specifiers
 
 @quotation
-@emph{Note}: All foreign type names are exported from the @code{sb-alien}
-package. Some foreign type names are also symbols in the
-@code{common-lisp} package, in which case they are reexported from the
-@code{sb-alien} package, so that e.g. it is legal to refer to
-@code{single-float}.
+@emph{Note}: The home package of foreign type names is not always the
+@code{sb-alien} package. Some foreign type names are from the
+@code{common-lisp} or @code{sb-ext} packages, in which case they are
+reexported from the @code{sb-alien} package, so that e.g. it is legal
+to refer to @code{sb-alien:single-float}.
 @end quotation
 
 These are the basic foreign type specifiers:
@@ -205,135 +205,142 @@ These are the basic foreign type specifiers:
 @anchor{Foreign type common-lisp *}
 @ttindex @sortas{* common-lisp} * [common-lisp]
 @deffn{Foreign type} * to
+A pointer to an object of type @code{<foo>}. @code{(* t)} indicates a pointer to
+anything, similar to @code{void *} in ANSI C. A null alien pointer can be
+detected with the @code{null-alien} function.
 @end deffn
-@cindex external format
-@cindex format, external
-@itemize
-@item @code{(array <foo> &rest <dimensions>)}
+@anchor{Foreign type common-lisp array}
+@ttindex @sortas{array common-lisp} array [common-lisp]
+@deffn{Foreign type} array element-type &rest dims
+An array of the specified @code{dims}, holding elements of
+the alien @code{element-type}. Note that (unlike in C) @code{(* foo)}
+and @code{(array foo)} are considered to be different types when type
+checking is done. If equivalence of pointer and array types is
+desired, it may be explicitly coerced using @code{cast}.
 
-An array of the specified @code{<dimensions>}, holding elements of
-type @code{<foo>}. Note that (unlike in C) @code{(* <foo>)} and @code{(array}
-<FOO>)@code{ are considered to be different types when type checking}
-is done. If equivalence of pointer and array types is desired,
-it may be explicitly coerced using @code{cast}.
-
-Arrays are accessed using @code{deref}, passing the indices as
-additional arguments. Elements are stored in row-major order
-(as in C), so the first dimension determines only the size of the
-memory block, and not the layout of the higher dimensions. An array
-whose first dimension is variable may be specified by using @code{nil} as
-the first dimension. Fixed-size arrays can be allocated as array
-elements, structure slots or @code{with-alien} variables. Dynamic arrays
-can only be allocated using @code{make-alien}.
-
-@item @code{(struct <name> &rest <fields>)}
-
-A structure type with the specified @code{<name>} and @code{<fields>}.
+Arrays are accessed using @code{deref}, passing the indices as additional
+arguments. Elements are stored in row-major order (as in C), so the
+first dimension determines only the size of the memory block, and
+not the layout of the higher dimensions. An array whose first
+dimension is variable may be specified by using @code{nil} as the first
+dimension. Fixed-size arrays can be allocated as array elements,
+structure slots or @code{with-alien} variables. Dynamic arrays can only be
+allocated using @code{make-alien}.
+@end deffn
+@anchor{Foreign type sb-alien struct}
+@ttindex @sortas{struct sb-alien} struct [sb-alien]
+@deffn{Foreign type} sb-alien:struct name &rest fields
+A structure type with the specified @code{name} and @code{fields}.
 Fields are allocated at the same offsets used by the
-implementation's C compiler, as guessed by the SBCL internals.
-An optional @code{:alignment} keyword argument can be specified for
-each field to explicitly control the alignment of a field. If
-@code{<name>} is @code{nil} then the structure is anonymous.
+implementation's C compiler, as guessed by the SBCL internals. An
+optional @code{:alignment} keyword argument can be specified for each
+field to explicitly control the alignment of a field. If @code{name} is
+@code{nil}, then the structure is anonymous.
 
-If a named foreign @code{struct} specifier is passed to
-@code{define-alien-type} or @code{with-alien}, then this defines,
-respectively, a new global or local foreign structure type. If
-no @code{<fields>} are specified, then the fields are taken from the
-current (local or global) alien structure type definition of
-@code{<name>}.
-
-@item @code{(union <name> &rest <fields>)}
-
+If a named foreign @code{struct} specifier is passed to @code{define-alien-type}
+or @code{with-alien}, then this defines, respectively, a new global or
+local foreign structure type. If no @code{fields} are specified, then the
+fields are taken from the current (local or global) alien
+structure type definition of @code{name}.
+@end deffn
+@anchor{Foreign type common-lisp union}
+@ttindex @sortas{union common-lisp} union [common-lisp]
+@deffn{Foreign type} union name &rest fields
 Similar to @code{struct} but describes a union type. All fields are
 allocated at the same offset, and the size of the union is the
 size of the largest field. The programmer must determine which
 field is active from context.
-
-@item @code{(enum <name> &rest <specs>)}
-
-An enumeration type that maps between integer values and
-symbols. If @code{<name>} is @code{nil}, then the type is anonymous. Each
-element of the @code{<specs>} list is either a Lisp symbol, or a list
-@code{(<symbol> <value>)}. @code{<value>} is an integer. If @code{<value>} is
-not supplied, then it defaults to one greater than the value for
-the preceding spec (or to zero if it is the first spec).
-
-@item @code{(signed &optional <bits>)}
-
-A signed integer with the specified number of @code{<bits>}
-precision. The upper limit on integer precision is determined by
-the machine's word size. If @code{<bits>} is not specified, the
-maximum size will be used.
-
-@item @code{(integer &optional <bits>)}
-
-Equivalent to the corresponding type specifier using @code{signed}
-instead of @code{integer}.
-
-@item @code{(unsigned &optional <bits>)}
-
+@end deffn
+@anchor{Foreign type sb-alien enum}
+@ttindex @sortas{enum sb-alien} enum [sb-alien]
+@deffn{Foreign type} sb-alien:enum name &rest mappings
+An enumeration type that maps between integer values and symbols.
+If @code{name} is @code{nil}, then the type is anonymous. Each element of @code{mappings}
+is either a @code{symbol} or a @code{(<symbol> <value>)} list. @code{<value>} is an
+integer. If @code{<value>} is not supplied, then it defaults to one
+greater than the value for the preceding spec (or to zero if it is
+the first spec).
+@end deffn
+@anchor{Foreign type sb-alien signed}
+@ttindex @sortas{signed sb-alien} signed [sb-alien]
+@deffn{Foreign type} sb-alien:signed &optional (bits sb-vm:n-word-bits)
+A signed integer with the specified number of @code{bits}
+precision. The upper limit on integer precision is determined by the
+machine's word size. If @code{bits} is not specified, the maximum size
+will be used.
+@end deffn
+@anchor{Foreign type common-lisp integer}
+@ttindex @sortas{integer common-lisp} integer [common-lisp]
+@deffn{Foreign type} integer &optional (bits sb-vm:n-word-bits)
+Same as @code{signed}.
+@end deffn
+@anchor{Foreign type sb-alien unsigned}
+@ttindex @sortas{unsigned sb-alien} unsigned [sb-alien]
+@deffn{Foreign type} sb-alien:unsigned &optional (bits sb-vm:n-word-bits)
 Like @code{signed}, but unsigned.
-
-@item @code{(boolean &optional <bits>)}
-
+@end deffn
+@anchor{Foreign type common-lisp boolean}
+@ttindex @sortas{boolean common-lisp} boolean [common-lisp]
+@deffn{Foreign type} boolean &optional (bits sb-vm:n-word-bits)
 Similar to an enumeration type but maps from Lisp @code{nil} and @code{t} to C
-0 and 1 respectively. @code{<bits>} determines the amount of storage
+0 and 1 respectively. @code{bits} determines the amount of storage
 allocated to hold the truth value.
-
-@item @code{word}
-
+@end deffn
+@anchor{Foreign type sb-ext word}
+@ttindex @sortas{word sb-ext} word [sb-ext]
+@deffn{Foreign type} sb-ext:word
 Equivalent to @code{(unsigned 64)} and @code{(unsigned 32)} on 64-bit and
 32-bit CPUs, respectively.
-
-@item @code{signed-word}
-
-Equivalent to @code{(signed 64)} and @code{(signed 32)} on 64-bit and
-32-bit CPUs, respectively.
-
-@item @code{single-float}
-
+@end deffn
+@anchor{Foreign type common-lisp single-float}
+@ttindex @sortas{single-float common-lisp} single-float [common-lisp]
+@deffn{Foreign type} single-float
 A floating-point number in IEEE single-precision format.
-
-@item @code{double-float}
-
+@end deffn
+@anchor{Foreign type common-lisp double-float}
+@ttindex @sortas{double-float common-lisp} double-float [common-lisp]
+@deffn{Foreign type} double-float
 A floating-point number in IEEE double-precision format.
-
-@item @code{(function <result-type> &rest <arg-types>)}
-
+@end deffn
+@anchor{Foreign type common-lisp function}
+@ttindex @sortas{function common-lisp} function [common-lisp]
+@deffn{Foreign type} function result-type &rest arg-types
 A foreign function that takes arguments of the specified
-@code{<arg-types>} and returns a result of type @code{<result-type>}. Note
-that the only context where a foreign @code{function} type is
-directly specified is in the argument to @code{alien-funcall}. In all
-other contexts, foreign functions are represented by foreign
-function pointer types: @code{(* (function ...))}.
-
-@item @code{system-area-pointer}
-
-A pointer that is represented in Lisp as a @code{system-area-pointer}
-object.
-
-@item @code{void}
-
+@code{arg-types} and returns a result of @code{result-type}. Note that the only
+context where a foreign @code{function} type is directly specified is in
+the argument to @code{alien-funcall}. In all other contexts, foreign
+functions are represented by foreign function pointer
+types: @code{(* (function ...))}.
+@end deffn
+@anchor{Foreign type sb-sys system-area-pointer}
+@ttindex @sortas{system-area-pointer sb-sys} system-area-pointer [sb-sys]
+@deffn{Foreign type} sb-sys:system-area-pointer
+A pointer that is represented in Lisp as a @code{system-area-pointer} object.
+@end deffn
+@anchor{Foreign type sb-alien void}
+@ttindex @sortas{void sb-alien} void [sb-alien]
+@deffn{Foreign type} sb-alien:void
 This is used in function types to declare that no useful value
 is returned. Using @code{alien-funcall} to call a @code{void} foreign function
 will return zero values.
-
-@item @code{(c-string &key <external-format> <element-type> <not-null>)}
-
+@end deffn
+@anchor{Foreign type sb-alien c-string}
+@ttindex @sortas{c-string sb-alien} c-string [sb-alien]
+@deffn{Foreign type} sb-alien:c-string &key (external-format :default) (element-type 'character) not-null
 Similar to @code{(* char)} but is interpreted as a null-terminated
 string, and is automatically converted into a Lisp string when
-accessed; or if the pointer is C @code{null} or 0, then accessing
-it gives Lisp @code{nil} unless @code{<not-null>} is true, in which case a
-@code{type-error} is signalled.
+accessed; or if the pointer is C @code{null} or 0, then accessing it
+gives Lisp @code{nil} unless @code{not-null} is true, in which case a @code{type-error}
+is signalled.
 
-external format conversion is automatically done when Lisp
-strings are passed to foreign code, or when foreign strings are
-passed to Lisp code. If the type specifier has an explicit
-@code{<external-format>}, that external format will be used.
-Otherwise @code{sb-ext:*default-c-string-external-format*} will be
-used. For example, when the following alien routine is called,
-the Lisp string given as argument is converted to an EBCDIC
-octet representation.
+External format (see @ref{external formats}) conversion is
+automatically done when Lisp strings are passed to foreign code, or
+when foreign strings are passed to Lisp code. If the type specifier
+has an explicit @code{external-format}, that external format will be used.
+Otherwise @code{sb-ext:*default-c-string-external-format*} will be used.
+For example, when the following alien routine is called, the Lisp
+string given as argument is converted to an EBCDIC octet
+representation.
 
 @example
 (define-alien-routine test int (str (c-string :external-format :ebcdic-us)))
@@ -342,20 +349,18 @@ octet representation.
 Lisp strings of type @code{base-string} are stored with a trailing
 @code{NUL} termination, so no copying (either by the user or the
 implementation) is necessary when passing them to foreign code,
-assuming that the @code{<external-format>} and @code{<element-type>} of
-the @code{c-string} type are compatible with the internal
-representation of the string. For an SBCL built with Unicode
-support that means an @code{<external-format>} of @code{:ascii} and an
-@code{<element-type>} of @code{base-char}. Without Unicode support the
-@code{<external-format>} can also be @code{:iso-8859-1}, and the
-@code{<element-type>} can also be @code{character}. If
-@code{<external-format>} and @code{<element-type>} are not compatible, or
-the string is a @code{(simple-array character (*))}, this data is
-copied by the implementation as required.
+assuming that the @code{external-format} and @code{element-type} of the @code{c-string}
+type are compatible with the internal representation of the string.
+For an SBCL built with Unicode support that means an @code{external-format}
+of @code{:ascii} and an @code{element-type} of @code{base-char}. Without Unicode support
+the @code{external-format} can also be @code{:iso-8859-1}, and the @code{element-type}
+can also be @code{character}. If @code{external-format} and @code{element-type} are not
+compatible, or the string is a @code{(simple-array character (*))}, this
+data is copied by the implementation as required.
 
-Assigning a Lisp string to a @code{c-string} structure field or
-variable stores the contents of the string to the memory already
-pointed to by that variable. When a foreign object of type
+Assigning a Lisp string to a @code{c-string} structure field or variable
+stores the contents of the string to the memory already pointed to
+by that variable. When a foreign object of type
 @code{(* char)} is assigned to a @code{c-string}, then the @code{c-string} pointer
 is assigned to. This allows @code{c-string} pointers to be initialized.
 For example:
@@ -374,16 +379,14 @@ For example:
 
 Storing Lisp @code{nil} in a @code{c-string} writes C @code{NULL} to the
 variable.
-@end itemize
+@end deffn
+@code{sb-alien} also exports translations of these C type specifiers as
+foreign type specifiers:
 
-
-@itemize
-@item @code{sb-alien} also exports translations of these C type specifiers as
-  foreign type specifiers:
-
-@code{char}, @code{short}, @code{int}, @code{long}, @code{unsigned-char}, @code{unsigned-short},
-@code{unsigned-int}, @code{unsigned-long}, @code{float}, @code{double}, @code{size-t}, @code{off-t}
-@end itemize
+@example
+CHAR, SHORT, INT, LONG, UNSIGNED-CHAR, UNSIGNED-SHORT,
+UNSIGNED-INT, UNSIGNED-LONG, FLOAT, DOUBLE, SIZE-T, OFF-T
+@end example
 
 @node operations on foreign values
 @section Operations On Foreign Values

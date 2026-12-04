@@ -124,178 +124,31 @@
   ALIEN type specifier.")
 
 (defsection @foreign-type-specifiers (:title "Foreign Type Specifiers")
-  "> _Note_: All foreign type names are exported from the `SB-ALIEN`
-  > package. Some foreign type names are also symbols in the
-  > `COMMON-LISP` package, in which case they are reexported from the
-  > `SB-ALIEN` package, so that e.g. it is legal to refer to
-  > SINGLE-FLOAT.
+  "> _Note_: The home package of foreign type names is not always the
+  > `SB-ALIEN` package. Some foreign type names are from the
+  > `COMMON-LISP` or `SB-EXT` packages, in which case they are
+  > reexported from the `SB-ALIEN` package, so that e.g. it is legal
+  > to refer to SB-ALIEN:SINGLE-FLOAT.
 
   These are the basic foreign type specifiers:"
   (* foreign-type)
-  "- `(ARRAY <FOO> &REST <DIMENSIONS>)`
-
-      An array of the specified `<DIMENSIONS>`, holding elements of
-      type `<FOO>`. Note that (unlike in C) `(* <FOO>)` and `(ARRAY
-      <FOO>)` are considered to be different types when type checking
-      is done. If equivalence of pointer and array types is desired,
-      it may be explicitly coerced using CAST.
-
-      Arrays are accessed using DEREF, passing the indices as
-      additional arguments. Elements are stored in row-major order
-      (as in C), so the first dimension determines only the size of the
-      memory block, and not the layout of the higher dimensions. An array
-      whose first dimension is variable may be specified by using NIL as
-      the first dimension. Fixed-size arrays can be allocated as array
-      elements, structure slots or WITH-ALIEN variables. Dynamic arrays
-      can only be allocated using MAKE-ALIEN.
-
-  - `(STRUCT <NAME> &REST <FIELDS>)`
-
-      A structure type with the specified `<NAME>` and `<FIELDS>`.
-      Fields are allocated at the same offsets used by the
-      implementation's C compiler, as guessed by the SBCL internals.
-      An optional :ALIGNMENT keyword argument can be specified for
-      each field to explicitly control the alignment of a field. If
-      `<NAME>` is NIL then the structure is anonymous.
-
-      If a named foreign STRUCT specifier is passed to
-      DEFINE-ALIEN-TYPE or WITH-ALIEN, then this defines,
-      respectively, a new global or local foreign structure type. If
-      no `<FIELDS>` are specified, then the fields are taken from the
-      current (local or global) alien structure type definition of
-      `<NAME>`.
-
-  - `(UNION <NAME> &REST <FIELDS>)`
-
-      Similar to STRUCT but describes a union type. All fields are
-      allocated at the same offset, and the size of the union is the
-      size of the largest field. The programmer must determine which
-      field is active from context.
-
-  - `(ENUM <NAME> &REST <SPECS>)`
-
-      An enumeration type that maps between integer values and
-      symbols. If `<NAME>` is NIL, then the type is anonymous. Each
-      element of the `<SPECS>` list is either a Lisp symbol, or a list
-      `(<symbol> <value>)`. `<value>` is an integer. If `<value>` is
-      not supplied, then it defaults to one greater than the value for
-      the preceding spec (or to zero if it is the first spec).
-
-  - `(SIGNED &OPTIONAL <BITS>)`
-
-      A signed integer with the specified number of `<BITS>`
-      precision. The upper limit on integer precision is determined by
-      the machine's word size. If `<BITS>` is not specified, the
-      maximum size will be used.
-
-  - `(INTEGER &OPTIONAL <BITS>)`
-
-      Equivalent to the corresponding type specifier using SIGNED
-      instead of INTEGER.
-
-  - `(UNSIGNED &OPTIONAL <BITS>)`
-
-      Like SIGNED, but unsigned.
-
-  - `(BOOLEAN &OPTIONAL <BITS>)`
-
-      Similar to an enumeration type but maps from Lisp NIL and T to C
-      0 and 1 respectively. `<BITS>` determines the amount of storage
-      allocated to hold the truth value.
-
-  - `WORD`
-
-      Equivalent to `(UNSIGNED 64)` and `(UNSIGNED 32)` on 64-bit and
-      32-bit CPUs, respectively.
-
-  - `SIGNED-WORD`
-
-      Equivalent to `(SIGNED 64)` and `(SIGNED 32)` on 64-bit and
-      32-bit CPUs, respectively.
-
-  - `\\SINGLE-FLOAT`
-
-      A floating-point number in IEEE single-precision format.
-
-  - `\\DOUBLE-FLOAT`
-
-      A floating-point number in IEEE double-precision format.
-
-  - `(FUNCTION <RESULT-TYPE> &REST <ARG-TYPES>)`
-
-      A foreign function that takes arguments of the specified
-      `<ARG-TYPES>` and returns a result of type `<RESULT-TYPE>`. Note
-      that the only context where a foreign `\\FUNCTION` type is
-      directly specified is in the argument to ALIEN-FUNCALL. In all
-      other contexts, foreign functions are represented by foreign
-      function pointer types: `(* (FUNCTION ...))`.
-
-  - `\\SYSTEM-AREA-POINTER`
-
-      A pointer that is represented in Lisp as a SYSTEM-AREA-POINTER
-      object.
-
-  - VOID
-
-      This is used in function types to declare that no useful value
-      is returned. Using ALIEN-FUNCALL to call a VOID foreign function
-      will return zero values.
-
-  - `(C-STRING &KEY <EXTERNAL-FORMAT> <ELEMENT-TYPE> <NOT-NULL>)`
-
-      Similar to `(* CHAR)` but is interpreted as a null-terminated
-      string, and is automatically converted into a Lisp string when
-      accessed; or if the pointer is C `\\NULL` or 0, then accessing
-      it gives Lisp NIL unless `<NOT-NULL>` is true, in which case a
-      TYPE-ERROR is signalled.
-
-      @EXTERNAL-FORMAT conversion is automatically done when Lisp
-      strings are passed to foreign code, or when foreign strings are
-      passed to Lisp code. If the type specifier has an explicit
-      `<EXTERNAL-FORMAT>`, that external format will be used.
-      Otherwise SB-EXT:*DEFAULT-C-STRING-EXTERNAL-FORMAT* will be
-      used. For example, when the following alien routine is called,
-      the Lisp string given as argument is converted to an \\EBCDIC
-      octet representation.
-
-          (define-alien-routine test int (str (c-string :external-format :ebcdic-us)))
-
-      Lisp strings of type BASE-STRING are stored with a trailing
-      `\\\\NUL` termination, so no copying (either by the user or the
-      implementation) is necessary when passing them to foreign code,
-      assuming that the `<EXTERNAL-FORMAT>` and `<ELEMENT-TYPE>` of
-      the C-STRING type are compatible with the internal
-      representation of the string. For an SBCL built with Unicode
-      support that means an `<EXTERNAL-FORMAT>` of :ASCII and an
-      `<ELEMENT-TYPE>` of BASE-CHAR. Without Unicode support the
-      `<EXTERNAL-FORMAT>` can also be :ISO-8859-1, and the
-      `<ELEMENT-TYPE>` can also be [CHARACTER][type]. If
-      `<EXTERNAL-FORMAT>` and `<ELEMENT-TYPE>` are not compatible, or
-      the string is a `(SIMPLE-ARRAY CHARACTER (*))`, this data is
-      copied by the implementation as required.
-
-      Assigning a Lisp string to a C-STRING structure field or
-      variable stores the contents of the string to the memory already
-      pointed to by that variable. When a foreign object of type
-      `(* CHAR)` is assigned to a C-STRING, then the C-STRING pointer
-      is assigned to. This allows C-STRING pointers to be initialized.
-      For example:
-
-          (cl:in-package \"CL-USER\") ; which USEs package \"SB-ALIEN\"
-
-          (define-alien-type nil (struct foo (str c-string)))
-
-          (defun make-foo (str)
-            (let ((my-foo (make-alien (struct foo))))
-              (setf (slot my-foo 'str) (make-alien char (length str))
-                    (slot my-foo 'str) str)
-              my-foo))
-
-      Storing Lisp NIL in a C-STRING writes C `\\\\NULL` to the
-      variable."
-  "
-  - `SB-ALIEN` also exports translations of these C type specifiers as
-    foreign type specifiers:
+  (array foreign-type)
+  (struct foreign-type)
+  (union foreign-type)
+  (enum foreign-type)
+  (signed foreign-type)
+  (integer foreign-type)
+  (unsigned foreign-type)
+  (boolean foreign-type)
+  (word foreign-type)
+  (single-float foreign-type)
+  (double-float foreign-type)
+  (function foreign-type)
+  (system-area-pointer foreign-type)
+  (void foreign-type)
+  (c-string foreign-type)
+  "`SB-ALIEN` also exports translations of these C type specifiers as
+  foreign type specifiers:
 
       CHAR, SHORT, INT, LONG, UNSIGNED-CHAR, UNSIGNED-SHORT,
       UNSIGNED-INT, UNSIGNED-LONG, FLOAT, DOUBLE, SIZE-T, OFF-T")

@@ -34,16 +34,25 @@
 (define-alien-type unsigned-long (unsigned #+win32 32
                                            #-win32 #.sb-vm:n-machine-word-bits))
 (define-alien-type unsigned-long-long (unsigned 64))
-(define-alien-type word (unsigned #.sb-vm:n-machine-word-bits))
-(define-alien-type signed-word (signed #.sb-vm:n-machine-word-bits))
+(define-alien-type word (unsigned #.sb-vm:n-machine-word-bits)
+  "Equivalent to `(UNSIGNED 64)` and `(UNSIGNED 32)` on 64-bit and
+  32-bit CPUs, respectively.")
+(define-alien-type signed-word (signed #.sb-vm:n-machine-word-bits)
+  "Equivalent to `(SIGNED 64)` and `(SIGNED 32)` on 64-bit and
+  32-bit CPUs, respectively.")
 
-(define-alien-type float single-float)
-(define-alien-type double double-float)
+(define-alien-type float single-float
+  "Same as SINGLE-FLOAT.")
+(define-alien-type double double-float
+  "Same as DOUBLE-FLOAT.")
 
 (define-alien-type utf8-string (c-string :external-format :utf8))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (define-alien-type-translator void ()
+    "This is used in function types to declare that no useful value
+    is returned. Using ALIEN-FUNCALL to call a VOID foreign function
+    will return zero values."
     (parse-alien-type '(values) (sb-kernel:make-null-lexenv))))
 
 

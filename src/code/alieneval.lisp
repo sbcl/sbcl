@@ -535,12 +535,18 @@
   (signed nil :type (member t nil)))
 
 (define-alien-type-translator signed (&optional (bits sb-vm:n-word-bits))
+  "A signed integer with the specified number of BITS
+  precision. The upper limit on integer precision is determined by the
+  machine's word size. If BITS is not specified, the maximum size
+  will be used."
   (make-alien-integer-type :bits bits :signed t))
 
 (define-alien-type-translator integer (&optional (bits sb-vm:n-word-bits))
+  "Same as SIGNED."
   (make-alien-integer-type :bits bits :signed t))
 
 (define-alien-type-translator unsigned (&optional (bits sb-vm:n-word-bits))
+  "Like SIGNED, but unsigned."
   (make-alien-integer-type :bits bits :signed nil))
 
 (define-alien-type-method (integer :unparse) (type state)
@@ -620,6 +626,9 @@
 (define-alien-type-class (boolean :include integer :include-args (signed)))
 
 (define-alien-type-translator boolean (&optional (bits sb-vm:n-word-bits))
+  "Similar to an enumeration type but maps from Lisp NIL and T to C
+  0 and 1 respectively. BITS determines the amount of storage
+  allocated to hold the truth value."
   (make-alien-boolean-type :bits bits :signed nil))
 
 (define-alien-type-method (boolean :unparse) (type state)
@@ -685,6 +694,12 @@
                                  type name
                                  &rest mappings
                                  &environment env)
+  "An enumeration type that maps between integer values and symbols.
+  If NAME is NIL, then the type is anonymous. Each element of MAPPINGS
+  is either a SYMBOL or a `(<SYMBOL> <VALUE>)` list. `<VALUE>` is an
+  integer. If `<VALUE>` is not supplied, then it defaults to one
+  greater than the value for the preceding spec (or to zero if it is
+  the first spec)."
   (declare (inline !make-alien-enum-type))
   (cond (mappings
          (dx-let ((result (!make-alien-enum-type :alignment (guess-alignment 32)
@@ -885,25 +900,31 @@
   `(sap-ref-sap ,sap (/ ,offset sb-vm:n-byte-bits)))
 
 (macrolet
-    ((def-singleton-type (type bits (ctor &rest rest))
+    ((def-singleton-type (type bits docstring (ctor &rest rest))
        `(progn
           ;; Two alien-type instances can be TYPE= only if in the same type-class,
           ;; which is ascertained by the API. So the method on singletons can
           ;; always return T.
           (setf (alien-type-class-type= (alien-type-class-or-lose ',type)) #'constantly-t)
           (define-alien-type-translator ,type ()
-                 ;; If the host lisp takes liberties (as permitted) with ordering ordering of
-                 ;; L-T-V and toplevel forms, then it's quite likely clever enough to inline
-                 ;; the structure constructor here, thus avoiding reliance on the DEFUN
-                 ;; which might not be installed yet.
+            ,docstring
+            ;; If the host lisp takes liberties (as permitted) with ordering ordering of
+            ;; L-T-V and toplevel forms, then it's quite likely clever enough to inline
+            ;; the structure constructor here, thus avoiding reliance on the DEFUN
+            ;; which might not be installed yet.
             (load-time-value
              (locally (declare (inline ,ctor))
                (,ctor :alignment (guess-alignment ,bits) :bits ,bits ,@rest))
              t)))))
-  (def-singleton-type single-float 32 (!make-alien-single-float-type :type 'single-float))
-  (def-singleton-type double-float 64 (!make-alien-double-float-type :type 'double-float))
+  (def-singleton-type single-float 32
+    "A floating-point number in IEEE single-precision format."
+    (!make-alien-single-float-type :type 'single-float))
+  (def-singleton-type double-float 64
+    "A floating-point number in IEEE double-precision format."
+    (!make-alien-double-float-type :type 'double-float))
   (def-singleton-type system-area-pointer sb-vm:n-machine-word-bits
-      (!make-alien-system-area-pointer-type)))
+    "A pointer that is represented in Lisp as a SYSTEM-AREA-POINTER object."
+    (!make-alien-system-area-pointer-type)))
 
 ;;;; the ALIEN-VALUE type
 
@@ -935,11 +956,14 @@
   (element-type 'character :type (member character base-char) :read-only t)
   (not-null nil :type boolean :read-only t))
 
-(define-alien-type-translator * (to &environment env)
-  "A pointer to an object of type `<FOO>`. `(* T)` indicates a pointer to
-  anything, similar to `void *` in ANSI C. A null alien pointer can be
-  detected with the NULL-ALIEN function."
-  (make-alien-pointer-type :to (if (eq to t) nil (parse-alien-type to env))))
+(define-alien-type-translator * (type &environment env)
+  "A pointer to an object of the alien TYPE. The alien type specifier
+  `(* T)` indicates a pointer to anything, similar to `void *` in ANSI
+  C. A null alien pointer can be detected with the NULL-ALIEN
+  function."
+  (make-alien-pointer-type :to (if (eq type t)
+                                   nil
+                                   (parse-alien-type type env))))
 
 (define-alien-type-method (pointer :unparse) (type state)
   (let ((to (alien-pointer-type-to type)))
@@ -1008,8 +1032,21 @@
   (element-type (missing-arg) :type alien-type :read-only t)
   (dimensions (missing-arg) :type list :read-only t))
 
-(define-alien-type-translator array (ele-type &rest dims &environment env)
+(define-alien-type-translator array (element-type &rest dims &environment env)
+  "An array of the specified DIMS, holding elements of
+  the alien ELEMENT-TYPE. Note that unlike in C, `(* FOO)` and `(ARRAY
+  FOO)` are considered to be different types when type checking is
+  done. If equivalence of pointer and array types is desired, it may
+  be explicitly coerced using CAST.
 
+  Arrays are accessed using DEREF, passing the indices as additional
+  arguments. Elements are stored in row-major order (as in C), so the
+  first dimension determines only the size of the memory block, and
+  not the layout of the higher dimensions. An array whose first
+  dimension is variable may be specified by using NIL as the first
+  dimension. Fixed-size arrays can be allocated as array elements,
+  structure slots or WITH-ALIEN variables. Dynamic arrays can only be
+  allocated using MAKE-ALIEN."
   (when dims
     (unless (typep (first dims) '(or index null))
       (error "The first dimension is not a non-negative fixnum or NIL: ~S"
@@ -1019,7 +1056,7 @@
       (when loser
         (error "A dimension is not a non-negative fixnum: ~S" loser))))
 
-  (let ((parsed-ele-type (parse-alien-type ele-type env)))
+  (let ((parsed-ele-type (parse-alien-type element-type env)))
     (make-alien-array-type
      :element-type parsed-ele-type
      :dimensions dims
@@ -1212,11 +1249,27 @@
             (:struct
              (load-time-value
               (!make-alien-record-type :kind :struct :bits 0 :alignment 1))))))))
-  (define-alien-type-translator union (name &rest fields &environment env)
-    (parse-alien-record-type :union name fields env))
   (define-alien-type-translator struct (name &rest fields &environment env)
+    "A structure type with the specified NAME and FIELDS.
+    Fields are allocated at the same offsets used by the
+    implementation's C compiler, as guessed by the SBCL internals. An
+    optional :ALIGNMENT keyword argument can be specified for each
+    field to explicitly control the alignment of a field. If NAME is
+    NIL, then the structure is anonymous.
+
+    If a named foreign STRUCT specifier is passed to DEFINE-ALIEN-TYPE
+    or WITH-ALIEN, then this defines, respectively, a new global or
+    local foreign structure type. If no FIELDS are specified, then the
+    fields are taken from the current (local or global) alien
+    structure type definition of NAME."
     (parse-alien-record-type :struct name fields env))
-)
+  (define-alien-type-translator union (name &rest fields &environment env)
+    "Similar to STRUCT but describes a union type. All fields are
+    allocated at the same offset, and the size of the union is the
+    size of the largest field. The programmer must determine which
+    field is active from context."
+    (parse-alien-record-type :union name fields env)))
+
 ;; Named and unnamed record types can be hash-consed when loaded from fasl,
 ;; but this won't be used if there is a cycle involved.
 (defun load-alien-record-type (kind name bits alignment field-names offsets &rest types)
@@ -1350,6 +1403,12 @@
 
 (define-alien-type-translator function (result-type &rest arg-types
                                                     &environment env)
+  "A foreign function that takes arguments of the specified
+  ARG-TYPES and returns a result of RESULT-TYPE. Note that the only
+  context where a foreign FUNCTION type is directly specified is in
+  the argument to ALIEN-FUNCALL. In all other contexts, foreign
+  functions are represented by foreign function pointer
+  types: `(* (FUNCTION ...))`."
   (binding* (((bare-result-type calling-convention)
               (typecase result-type
                 ((cons calling-convention *)

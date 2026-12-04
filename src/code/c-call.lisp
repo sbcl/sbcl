@@ -22,6 +22,54 @@
     (&key (external-format :default)
           (element-type 'character)
           (not-null nil))
+  "Similar to `(* CHAR)` but is interpreted as a null-terminated
+  string, and is automatically converted into a Lisp string when
+  accessed; or if the pointer is C `\\NULL` or 0, then accessing it
+  gives Lisp NIL unless NOT-NULL is true, in which case a TYPE-ERROR
+  is signalled.
+
+  External format (see SB-MANUAL:@EXTERNAL-FORMATS) conversion is
+  automatically done when Lisp strings are passed to foreign code, or
+  when foreign strings are passed to Lisp code. If the type specifier
+  has an explicit EXTERNAL-FORMAT, that external format will be used.
+  Otherwise SB-EXT:*DEFAULT-C-STRING-EXTERNAL-FORMAT* will be used.
+  For example, when the following alien routine is called, the Lisp
+  string given as argument is converted to an \\EBCDIC octet
+  representation.
+
+      (define-alien-routine test int (str (c-string :external-format :ebcdic-us)))
+
+  Lisp strings of type BASE-STRING are stored with a trailing
+  `\\\\NUL` termination, so no copying (either by the user or the
+  implementation) is necessary when passing them to foreign code,
+  assuming that the EXTERNAL-FORMAT and ELEMENT-TYPE of the C-STRING
+  type are compatible with the internal representation of the string.
+  For an SBCL built with Unicode support that means an EXTERNAL-FORMAT
+  of :ASCII and an ELEMENT-TYPE of BASE-CHAR. Without Unicode support
+  the EXTERNAL-FORMAT can also be :ISO-8859-1, and the ELEMENT-TYPE
+  can also be CHARACTER. If EXTERNAL-FORMAT and ELEMENT-TYPE are not
+  compatible, or the string is a `(SIMPLE-ARRAY CHARACTER (*))`, this
+  data is copied by the implementation as required.
+
+  Assigning a Lisp string to a C-STRING structure field or variable
+  stores the contents of the string to the memory already pointed to
+  by that variable. When a foreign object of type
+  `(* CHAR)` is assigned to a C-STRING, then the C-STRING pointer
+  is assigned to. This allows C-STRING pointers to be initialized.
+  For example:
+
+      (cl:in-package \"CL-USER\") ; which USEs package \"SB-ALIEN\"
+
+      (define-alien-type nil (struct foo (str c-string)))
+
+      (defun make-foo (str)
+        (let ((my-foo (make-alien (struct foo))))
+          (setf (slot my-foo 'str) (make-alien char (length str))
+                (slot my-foo 'str) str)
+          my-foo))
+
+  Storing Lisp NIL in a C-STRING writes C `\\\\NULL` to the
+  variable."
   (load-alien-c-string-type element-type external-format not-null))
 
 (defun c-string-external-format (type)
