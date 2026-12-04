@@ -69,6 +69,19 @@
                                        `(reader ,class-name))
                                  results)))))))))))))
 
+(defun alien-type-defsrc-to-xref (name defsrc)
+  (let ((desc (sb-introspect:definition-source-description defsrc)))
+    (cond ((equal desc '())
+           (xref name (dummy 'foreign-type)))
+          ((equal desc '(sb-alien:struct))
+           (xref name `(,(dummy 'foreign-type) :struct)))
+          ((equal desc '(sb-alien:union))
+           (xref name `(,(dummy 'foreign-type) :union)))
+          ((equal desc '(sb-alien:enum))
+           (xref name `(,(dummy 'foreign-type) :enum)))
+          (t
+           (assert nil () "Unexpected alien type description ~S." desc)))))
+
 (defun dref-apropos* (package)
   ;; This function reimplements
   #+nil
@@ -78,32 +91,38 @@
   (let ((drefs ()))
     (do-external-symbols (sym package)
       ;; We don't document :COMPILER-MACRO, :METHOD, :PACKAGE,
-      ;; :ALIEN-TYPE, :ALIEN-CALLBACK, :SETF-EXPANDER, (we usually say
+      ;; :ALIEN-CALLBACK, :SETF-EXPANDER, (we usually say
       ;; "SETFable" elsewhere), and the internal definition types.
-      (dolist (type '(:class :condition :constant :function :generic-function
-                      :macro :method-combination :structure :symbol-macro
-                      :type :variable))
-        (when (and (sb-introspect:find-definition-sources-by-name sym type)
-                   ;; For primitive types, F-D-S-B-N breaks its
-                   ;; contract and finds the :TYPE even if there is a
-                   ;; :CLASS.
-                   (or (not (eq type :type))
-                       (null (sb-introspect:find-definition-sources-by-name
-                              sym :class))))
-          (let ((to-add (list (xref sym
-                                    (sb-introspect-type-to-locative type)))))
-            (when (and (eq type :generic-function)
-                       (null (documentation sym 'function)))
-              ;; KLUDGE: Currently, we don't have DEFMETHODs to
-              ;; document, but there are lots of :READERs (e.g. for
-              ;; conditions). If there are any readers, then we assume
-              ;; that the generic function was created implicitly and
-              ;; drop it in favor of them.
-              (let ((accessor-drefs (list-accessors sym)))
-                (when accessor-drefs
-                  (setq to-add accessor-drefs))))
-            (dolist (dref to-add)
-              (push dref drefs)))))
+      (dolist (type '(:alien-type :class :condition :constant :function
+                      :generic-function :macro :method-combination :structure
+                      :symbol-macro :type :variable))
+        (let ((defsrcs (sb-introspect:find-definition-sources-by-name
+                        sym type)))
+          (when (and defsrcs
+                     ;; For primitive types, F-D-S-B-N breaks its
+                     ;; contract and finds the :TYPE even if there is
+                     ;; a :CLASS.
+                     (or (not (eq type :type))
+                         (null (sb-introspect:find-definition-sources-by-name
+                                sym :class))))
+            (let ((to-add
+                    (if (eq type :alien-type)
+                        (loop for defsrc in defsrcs
+                              collect (alien-type-defsrc-to-xref sym defsrc))
+                        (list (xref sym
+                                    (sb-introspect-type-to-locative type))))))
+              (when (and (eq type :generic-function)
+                         (null (documentation sym 'function)))
+                ;; KLUDGE: Currently, we don't have DEFMETHODs to
+                ;; document, but there are lots of :READERs (e.g.
+                ;; for conditions). If there are any readers, then
+                ;; we assume that the generic function was created
+                ;; implicitly and drop it in favor of them.
+                (let ((accessor-drefs (list-accessors sym)))
+                  (when accessor-drefs
+                    (setq to-add accessor-drefs))))
+              (dolist (dref to-add)
+                (push dref drefs))))))
       ;; For SB-INTROSPECT:FIND-DEFINITION-SOURCES-BY-NAME,
       ;; :DECLARATION means a declaration instance (e.g. (DECLAIM
       ;; SPECIAL *X*)). We are only interested in declaration types
@@ -306,7 +325,11 @@
         (sb-alien:slot class)
         ;; Exposed due to the foreign type specifier SB-ALIEN:STRUCT.
         ;; Should be renamed.
-        (sb-alien:struct class))
+        (sb-alien:struct class)
+        ;; FIXME: Shouldn't be exposed (see SB-ALIEN::*VALUES-TYPE-OKAY*).
+        (values foreign-type)
+        ;; Exposed via SB-ALIEN:ALIEN-TYPE
+        (sb-alien-internals:alien-type structure))
        :missing
        (#+ (or arm64 x86-64)
         (sb-alien:ensure-kcfi-callable function)))
@@ -518,6 +541,7 @@
         #-win32
         (sb-sys:memory-fault-error function)
         (sb-sys:os-cold-init-or-reinit function)
+        (sb-sys:os-context-t foreign-type)
         (sb-sys:os-deinit function)
         (sb-sys:os-exit function)
         (sb-sys:read-cycle-counter function)

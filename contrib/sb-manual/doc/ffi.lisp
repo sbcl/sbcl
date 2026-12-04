@@ -89,14 +89,7 @@
   (@foreign-type-specifiers section))
 
 (defsection @defining-foreign-types (:title "Defining Foreign Types")
-  "Types may be either named or anonymous. With structure and union
-  types, the name is part of the type specifier, allowing recursively
-  defined types such as:
-
-      (struct foo (a (* (struct foo))))
-
-  An anonymous structure or union type is specified by using the name
-  NIL. The WITH-ALIEN macro defines a local scope which _captures_ any
+  "The WITH-ALIEN macro defines a local scope which _captures_ any
   named type definitions. Other types are not inherently named, but
   can be given named abbreviations using the DEFINE-ALIEN-TYPE macro."
   (define-alien-type macro))
@@ -131,27 +124,46 @@
   > to refer to SB-ALIEN:SINGLE-FLOAT.
 
   These are the basic foreign type specifiers:"
+  "__Signed integer types__"
+  (char foreign-type)
+  (short foreign-type)
+  (int foreign-type)
+  (long foreign-type)
+  (long-long foreign-type)
+  (signed-word foreign-type)
+  (signed foreign-type)
+  (integer foreign-type)
+  "__Unsigned integer types__"
+  (boolean foreign-type)
+  (unsigned-char foreign-type)
+  (unsigned-short foreign-type)
+  (unsigned-int foreign-type)
+  (unsigned-long foreign-type)
+  (unsigned-long-long foreign-type)
+  (word foreign-type)
+  (unsigned foreign-type)
+  "__Standard C library integer types__"
+  (size-t foreign-type)
+  (ssize-t foreign-type)
+  (off-t foreign-type)
+  "__Floating point types__"
+  (single-float foreign-type)
+  (double-float foreign-type)
+  (float foreign-type)
+  (double foreign-type)
+  "__Function types__"
+  (function foreign-type)
+  (void foreign-type)
+  "__Pointer types__"
   (* foreign-type)
+  (system-area-pointer foreign-type)
+  "__Composite types__"
   (array foreign-type)
   (struct foreign-type)
   (union foreign-type)
   (enum foreign-type)
-  (signed foreign-type)
-  (integer foreign-type)
-  (unsigned foreign-type)
-  (boolean foreign-type)
-  (word foreign-type)
-  (single-float foreign-type)
-  (double-float foreign-type)
-  (function foreign-type)
-  (system-area-pointer foreign-type)
-  (void foreign-type)
   (c-string foreign-type)
-  "`SB-ALIEN` also exports translations of these C type specifiers as
-  foreign type specifiers:
-
-      CHAR, SHORT, INT, LONG, UNSIGNED-CHAR, UNSIGNED-SHORT,
-      UNSIGNED-INT, UNSIGNED-LONG, FLOAT, DOUBLE, SIZE-T, OFF-T")
+  (utf8-string foreign-type))
 
 (defsection @operations-on-foreign-values
     (:title "Operations On Foreign Values")

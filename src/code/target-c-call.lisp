@@ -19,24 +19,32 @@
 
 ;;;; extra types
 
-(define-alien-type char (integer 8))
-(define-alien-type short (integer 16))
-(define-alien-type int (integer 32))
-
+(define-alien-type char (integer 8)
+  "A signed 8-bit integer.")
+(define-alien-type short (integer 16)
+  "A signed 16-bit integer.")
+(define-alien-type int (integer 32)
+  "A signed 32-bit integer.")
 (define-alien-type long (integer #+win32 32
-                                 #-win32 #.sb-vm:n-machine-word-bits))
-
-(define-alien-type long-long (integer 64))
-
-(define-alien-type unsigned-char (unsigned 8))
-(define-alien-type unsigned-short (unsigned 16))
-(define-alien-type unsigned-int (unsigned 32))
-(define-alien-type unsigned-long (unsigned #+win32 32
-                                           #-win32 #.sb-vm:n-machine-word-bits))
-(define-alien-type unsigned-long-long (unsigned 64))
+                                 #-win32 #.sb-vm:n-machine-word-bits)
+  "A signed 32-bit integer on win32, the same as WORD elsewhere.")
+(define-alien-type long-long (integer 64)
+  "A signed 64-bit integer.")
 (define-alien-type word (unsigned #.sb-vm:n-machine-word-bits)
   "Equivalent to `(UNSIGNED 64)` and `(UNSIGNED 32)` on 64-bit and
   32-bit CPUs, respectively.")
+
+(define-alien-type unsigned-char (unsigned 8)
+  "Like CHAR, but unsigned.")
+(define-alien-type unsigned-short (unsigned 16)
+  "Like SHORT, but unsigned.")
+(define-alien-type unsigned-int (unsigned 32)
+  "Like INT, but unsigned.")
+(define-alien-type unsigned-long (unsigned #+win32 32
+                                           #-win32 #.sb-vm:n-machine-word-bits)
+  "Like LONG, but unsigned.")
+(define-alien-type unsigned-long-long (unsigned 64)
+  "Like LONG-LONG, but unsigned.")
 (define-alien-type signed-word (signed #.sb-vm:n-machine-word-bits)
   "Equivalent to `(SIGNED 64)` and `(SIGNED 32)` on 64-bit and
   32-bit CPUs, respectively.")
@@ -46,7 +54,8 @@
 (define-alien-type double double-float
   "Same as DOUBLE-FLOAT.")
 
-(define-alien-type utf8-string (c-string :external-format :utf8))
+(define-alien-type utf8-string (c-string :external-format :utf8)
+  "Same as `(C-STRING :EXTERNAL-FORMAT :UTF8)`.")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (define-alien-type-translator void ()

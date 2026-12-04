@@ -24,7 +24,7 @@
           (not-null nil))
   "Similar to `(* CHAR)` but is interpreted as a null-terminated
   string, and is automatically converted into a Lisp string when
-  accessed; or if the pointer is C `\\NULL` or 0, then accessing it
+  accessed; or if the pointer is C `\\\\NULL` or 0, then accessing it
   gives Lisp NIL unless NOT-NULL is true, in which case a TYPE-ERROR
   is signalled.
 
@@ -40,7 +40,7 @@
       (define-alien-routine test int (str (c-string :external-format :ebcdic-us)))
 
   Lisp strings of type BASE-STRING are stored with a trailing
-  `\\\\NUL` termination, so no copying (either by the user or the
+  `\\\\NULL` termination, so no copying (either by the user or the
   implementation) is necessary when passing them to foreign code,
   assuming that the EXTERNAL-FORMAT and ELEMENT-TYPE of the C-STRING
   type are compatible with the internal representation of the string.

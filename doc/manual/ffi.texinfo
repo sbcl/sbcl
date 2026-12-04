@@ -113,16 +113,7 @@ use and can be either @code{:bits}, @code{:bytes}, or @code{:words}.
 @node defining foreign types
 @subsection Defining Foreign Types
 
-Types may be either named or anonymous. With structure and union
-types, the name is part of the type specifier, allowing recursively
-defined types such as:
-
-@example
-(struct foo (a (* (struct foo))))
-@end example
-
-An anonymous structure or union type is specified by using the name
-@code{nil}. The @code{with-alien} macro defines a local scope which @emph{captures} any
+The @code{with-alien} macro defines a local scope which @emph{captures} any
 named type definitions. Other types are not inherently named, but
 can be given named abbreviations using the @code{define-alien-type} macro.
 
@@ -202,21 +193,180 @@ to refer to @code{sb-alien:single-float}.
 
 These are the basic foreign type specifiers:
 
+@strong{Signed integer types}
+
+@anchor{Foreign type common-lisp char}
+@ttindex @sortas{char common-lisp} char [common-lisp]
+@deffn{Foreign type} char
+A signed 8-bit integer.
+@end deffn
+@anchor{Foreign type sb-alien short}
+@ttindex @sortas{short sb-alien} short [sb-alien]
+@deffn{Foreign type} sb-alien:short
+A signed 16-bit integer.
+@end deffn
+@anchor{Foreign type sb-alien int}
+@ttindex @sortas{int sb-alien} int [sb-alien]
+@deffn{Foreign type} sb-alien:int
+A signed 32-bit integer.
+@end deffn
+@anchor{Foreign type sb-alien long}
+@ttindex @sortas{long sb-alien} long [sb-alien]
+@deffn{Foreign type} sb-alien:long
+A signed 32-bit integer on win32, the same as @code{word} elsewhere.
+@end deffn
+@anchor{Foreign type sb-alien long-long}
+@ttindex @sortas{long-long sb-alien} long-long [sb-alien]
+@deffn{Foreign type} sb-alien:long-long
+A signed 64-bit integer.
+@end deffn
+@anchor{Foreign type sb-ext signed-word}
+@ttindex @sortas{signed-word sb-ext} signed-word [sb-ext]
+@deffn{Foreign type} sb-ext:signed-word
+Equivalent to @code{(signed 64)} and @code{(signed 32)} on 64-bit and
+32-bit CPUs, respectively.
+@end deffn
+@anchor{Foreign type sb-alien signed}
+@ttindex @sortas{signed sb-alien} signed [sb-alien]
+@deffn{Foreign type} sb-alien:signed &optional (bits sb-vm:n-word-bits)
+A signed integer with the specified number of @code{bits}
+precision. The upper limit on integer precision is determined by the
+machine's word size. If @code{bits} is not specified, the maximum size
+will be used.
+@end deffn
+@anchor{Foreign type common-lisp integer}
+@ttindex @sortas{integer common-lisp} integer [common-lisp]
+@deffn{Foreign type} integer &optional (bits sb-vm:n-word-bits)
+Same as @code{signed}.
+@end deffn
+@strong{Unsigned integer types}
+
+@anchor{Foreign type common-lisp boolean}
+@ttindex @sortas{boolean common-lisp} boolean [common-lisp]
+@deffn{Foreign type} boolean &optional (bits sb-vm:n-word-bits)
+Similar to an enumeration type but maps from Lisp @code{nil} and @code{t} to C
+0 and 1 respectively. @code{bits} determines the amount of storage
+allocated to hold the truth value.
+@end deffn
+@anchor{Foreign type sb-alien unsigned-char}
+@ttindex @sortas{unsigned-char sb-alien} unsigned-char [sb-alien]
+@deffn{Foreign type} sb-alien:unsigned-char
+Like @code{char}, but unsigned.
+@end deffn
+@anchor{Foreign type sb-alien unsigned-short}
+@ttindex @sortas{unsigned-short sb-alien} unsigned-short [sb-alien]
+@deffn{Foreign type} sb-alien:unsigned-short
+Like @code{short}, but unsigned.
+@end deffn
+@anchor{Foreign type sb-alien unsigned-int}
+@ttindex @sortas{unsigned-int sb-alien} unsigned-int [sb-alien]
+@deffn{Foreign type} sb-alien:unsigned-int
+Like @code{int}, but unsigned.
+@end deffn
+@anchor{Foreign type sb-alien unsigned-long}
+@ttindex @sortas{unsigned-long sb-alien} unsigned-long [sb-alien]
+@deffn{Foreign type} sb-alien:unsigned-long
+Like @code{long}, but unsigned.
+@end deffn
+@anchor{Foreign type sb-alien unsigned-long-long}
+@ttindex @sortas{unsigned-long-long sb-alien} unsigned-long-long [sb-alien]
+@deffn{Foreign type} sb-alien:unsigned-long-long
+Like @code{long-long}, but unsigned.
+@end deffn
+@anchor{Foreign type sb-ext word}
+@ttindex @sortas{word sb-ext} word [sb-ext]
+@deffn{Foreign type} sb-ext:word
+Equivalent to @code{(unsigned 64)} and @code{(unsigned 32)} on 64-bit and
+32-bit CPUs, respectively.
+@end deffn
+@anchor{Foreign type sb-alien unsigned}
+@ttindex @sortas{unsigned sb-alien} unsigned [sb-alien]
+@deffn{Foreign type} sb-alien:unsigned &optional (bits sb-vm:n-word-bits)
+Like @code{signed}, but unsigned.
+@end deffn
+@strong{Standard C library integer types}
+
+@anchor{Foreign type sb-alien size-t}
+@ttindex @sortas{size-t sb-alien} size-t [sb-alien]
+@deffn{Foreign type} sb-alien:size-t
+@end deffn
+@anchor{Foreign type sb-alien ssize-t}
+@ttindex @sortas{ssize-t sb-alien} ssize-t [sb-alien]
+@deffn{Foreign type} sb-alien:ssize-t
+@end deffn
+@anchor{Foreign type sb-alien off-t}
+@ttindex @sortas{off-t sb-alien} off-t [sb-alien]
+@deffn{Foreign type} sb-alien:off-t
+@end deffn
+@strong{Floating point types}
+
+@anchor{Foreign type common-lisp single-float}
+@ttindex @sortas{single-float common-lisp} single-float [common-lisp]
+@deffn{Foreign type} single-float
+A floating-point number in IEEE single-precision format.
+@end deffn
+@anchor{Foreign type common-lisp double-float}
+@ttindex @sortas{double-float common-lisp} double-float [common-lisp]
+@deffn{Foreign type} double-float
+A floating-point number in IEEE double-precision format.
+@end deffn
+@anchor{Foreign type common-lisp float}
+@ttindex @sortas{float common-lisp} float [common-lisp]
+@deffn{Foreign type} float
+Same as @code{single-float}.
+@end deffn
+@anchor{Foreign type sb-alien double}
+@ttindex @sortas{double sb-alien} double [sb-alien]
+@deffn{Foreign type} sb-alien:double
+Same as @code{double-float}.
+@end deffn
+@strong{Function types}
+
+@anchor{Foreign type common-lisp function}
+@ttindex @sortas{function common-lisp} function [common-lisp]
+@deffn{Foreign type} function result-type &rest arg-types
+A foreign function that takes arguments of the specified
+@code{arg-types} and returns a result of @code{result-type}.
+
+@quotation
+@emph{Note}: The only context where the foreign type @code{function} is
+directly specified is in the argument to @code{alien-funcall}. In all
+other contexts, foreign functions are represented by foreign
+function pointer types: @code{(* (function ...))}.
+@end quotation
+@end deffn
+@anchor{Foreign type sb-alien void}
+@ttindex @sortas{void sb-alien} void [sb-alien]
+@deffn{Foreign type} sb-alien:void
+This is used in function types to declare that no useful value
+is returned. Using @code{alien-funcall} to call a @code{void} foreign function
+will return zero values.
+@end deffn
+@strong{Pointer types}
+
 @anchor{Foreign type common-lisp *}
 @ttindex @sortas{* common-lisp} * [common-lisp]
-@deffn{Foreign type} * to
-A pointer to an object of type @code{<foo>}. @code{(* t)} indicates a pointer to
-anything, similar to @code{void *} in ANSI C. A null alien pointer can be
-detected with the @code{null-alien} function.
+@deffn{Foreign type} * type
+A pointer to an object of the alien @code{type}. The alien type specifier
+@code{(* t)} indicates a pointer to anything, similar to @code{void *} in ANSI
+C. A null alien pointer can be detected with the @code{null-alien}
+function.
 @end deffn
+@anchor{Foreign type sb-sys system-area-pointer}
+@ttindex @sortas{system-area-pointer sb-sys} system-area-pointer [sb-sys]
+@deffn{Foreign type} sb-sys:system-area-pointer
+A pointer that is represented in Lisp as a @code{system-area-pointer} object.
+@end deffn
+@strong{Composite types}
+
 @anchor{Foreign type common-lisp array}
 @ttindex @sortas{array common-lisp} array [common-lisp]
 @deffn{Foreign type} array element-type &rest dims
 An array of the specified @code{dims}, holding elements of
-the alien @code{element-type}. Note that (unlike in C) @code{(* foo)}
-and @code{(array foo)} are considered to be different types when type
-checking is done. If equivalence of pointer and array types is
-desired, it may be explicitly coerced using @code{cast}.
+the alien @code{element-type}. Note that unlike in C, @code{(* foo)} and @code{(array
+foo)} are considered to be different types when type checking is
+done. If equivalence of pointer and array types is desired, it may
+be explicitly coerced using @code{cast}.
 
 Arrays are accessed using @code{deref}, passing the indices as additional
 arguments. Elements are stored in row-major order (as in C), so the
@@ -234,14 +384,24 @@ A structure type with the specified @code{name} and @code{fields}.
 Fields are allocated at the same offsets used by the
 implementation's C compiler, as guessed by the SBCL internals. An
 optional @code{:alignment} keyword argument can be specified for each
-field to explicitly control the alignment of a field. If @code{name} is
-@code{nil}, then the structure is anonymous.
+field to explicitly control the alignment of a field.
+
+If @code{name} is @code{nil}, then the structure is anonymous:
+
+@example
+(struct foo (a (struct nil (b int))))
+@end example
 
 If a named foreign @code{struct} specifier is passed to @code{define-alien-type}
 or @code{with-alien}, then this defines, respectively, a new global or
 local foreign structure type. If no @code{fields} are specified, then the
 fields are taken from the current (local or global) alien
-structure type definition of @code{name}.
+structure type definition of @code{name}, which allows foreign structs to
+be defined recursively:
+
+@example
+(struct foo (a (* (struct foo))))
+@end example
 @end deffn
 @anchor{Foreign type common-lisp union}
 @ttindex @sortas{union common-lisp} union [common-lisp]
@@ -261,75 +421,12 @@ integer. If @code{<value>} is not supplied, then it defaults to one
 greater than the value for the preceding spec (or to zero if it is
 the first spec).
 @end deffn
-@anchor{Foreign type sb-alien signed}
-@ttindex @sortas{signed sb-alien} signed [sb-alien]
-@deffn{Foreign type} sb-alien:signed &optional (bits sb-vm:n-word-bits)
-A signed integer with the specified number of @code{bits}
-precision. The upper limit on integer precision is determined by the
-machine's word size. If @code{bits} is not specified, the maximum size
-will be used.
-@end deffn
-@anchor{Foreign type common-lisp integer}
-@ttindex @sortas{integer common-lisp} integer [common-lisp]
-@deffn{Foreign type} integer &optional (bits sb-vm:n-word-bits)
-Same as @code{signed}.
-@end deffn
-@anchor{Foreign type sb-alien unsigned}
-@ttindex @sortas{unsigned sb-alien} unsigned [sb-alien]
-@deffn{Foreign type} sb-alien:unsigned &optional (bits sb-vm:n-word-bits)
-Like @code{signed}, but unsigned.
-@end deffn
-@anchor{Foreign type common-lisp boolean}
-@ttindex @sortas{boolean common-lisp} boolean [common-lisp]
-@deffn{Foreign type} boolean &optional (bits sb-vm:n-word-bits)
-Similar to an enumeration type but maps from Lisp @code{nil} and @code{t} to C
-0 and 1 respectively. @code{bits} determines the amount of storage
-allocated to hold the truth value.
-@end deffn
-@anchor{Foreign type sb-ext word}
-@ttindex @sortas{word sb-ext} word [sb-ext]
-@deffn{Foreign type} sb-ext:word
-Equivalent to @code{(unsigned 64)} and @code{(unsigned 32)} on 64-bit and
-32-bit CPUs, respectively.
-@end deffn
-@anchor{Foreign type common-lisp single-float}
-@ttindex @sortas{single-float common-lisp} single-float [common-lisp]
-@deffn{Foreign type} single-float
-A floating-point number in IEEE single-precision format.
-@end deffn
-@anchor{Foreign type common-lisp double-float}
-@ttindex @sortas{double-float common-lisp} double-float [common-lisp]
-@deffn{Foreign type} double-float
-A floating-point number in IEEE double-precision format.
-@end deffn
-@anchor{Foreign type common-lisp function}
-@ttindex @sortas{function common-lisp} function [common-lisp]
-@deffn{Foreign type} function result-type &rest arg-types
-A foreign function that takes arguments of the specified
-@code{arg-types} and returns a result of @code{result-type}. Note that the only
-context where a foreign @code{function} type is directly specified is in
-the argument to @code{alien-funcall}. In all other contexts, foreign
-functions are represented by foreign function pointer
-types: @code{(* (function ...))}.
-@end deffn
-@anchor{Foreign type sb-sys system-area-pointer}
-@ttindex @sortas{system-area-pointer sb-sys} system-area-pointer [sb-sys]
-@deffn{Foreign type} sb-sys:system-area-pointer
-A pointer that is represented in Lisp as a @code{system-area-pointer} object.
-@end deffn
-@anchor{Foreign type sb-alien void}
-@ttindex @sortas{void sb-alien} void [sb-alien]
-@deffn{Foreign type} sb-alien:void
-This is used in function types to declare that no useful value
-is returned. Using @code{alien-funcall} to call a @code{void} foreign function
-will return zero values.
-@end deffn
 @anchor{Foreign type sb-alien c-string}
 @ttindex @sortas{c-string sb-alien} c-string [sb-alien]
 @deffn{Foreign type} sb-alien:c-string &key (external-format :default) (element-type 'character) not-null
 Similar to @code{(* char)} but is interpreted as a null-terminated
 string, and is automatically converted into a Lisp string when
-accessed; or if the pointer is C @code{null} or 0, then accessing it
+accessed; or if the pointer is C @code{NULL} or 0, then accessing it
 gives Lisp @code{nil} unless @code{not-null} is true, in which case a @code{type-error}
 is signalled.
 
@@ -347,7 +444,7 @@ representation.
 @end example
 
 Lisp strings of type @code{base-string} are stored with a trailing
-@code{NUL} termination, so no copying (either by the user or the
+@code{NULL} termination, so no copying (either by the user or the
 implementation) is necessary when passing them to foreign code,
 assuming that the @code{external-format} and @code{element-type} of the @code{c-string}
 type are compatible with the internal representation of the string.
@@ -380,14 +477,11 @@ For example:
 Storing Lisp @code{nil} in a @code{c-string} writes C @code{NULL} to the
 variable.
 @end deffn
-@code{sb-alien} also exports translations of these C type specifiers as
-foreign type specifiers:
-
-@example
-CHAR, SHORT, INT, LONG, UNSIGNED-CHAR, UNSIGNED-SHORT,
-UNSIGNED-INT, UNSIGNED-LONG, FLOAT, DOUBLE, SIZE-T, OFF-T
-@end example
-
+@anchor{Foreign type sb-alien utf8-string}
+@ttindex @sortas{utf8-string sb-alien} utf8-string [sb-alien]
+@deffn{Foreign type} sb-alien:utf8-string
+Same as @code{(c-string :external-format :utf8)}.
+@end deffn
 @node operations on foreign values
 @section Operations On Foreign Values
 

@@ -1254,14 +1254,20 @@
     Fields are allocated at the same offsets used by the
     implementation's C compiler, as guessed by the SBCL internals. An
     optional :ALIGNMENT keyword argument can be specified for each
-    field to explicitly control the alignment of a field. If NAME is
-    NIL, then the structure is anonymous.
+    field to explicitly control the alignment of a field.
+
+    If NAME is NIL, then the structure is anonymous:
+
+        (struct foo (a (struct nil (b int))))
 
     If a named foreign STRUCT specifier is passed to DEFINE-ALIEN-TYPE
     or WITH-ALIEN, then this defines, respectively, a new global or
     local foreign structure type. If no FIELDS are specified, then the
     fields are taken from the current (local or global) alien
-    structure type definition of NAME."
+    structure type definition of NAME, which allows foreign structs to
+    be defined recursively:
+
+        (struct foo (a (* (struct foo))))"
     (parse-alien-record-type :struct name fields env))
   (define-alien-type-translator union (name &rest fields &environment env)
     "Similar to STRUCT but describes a union type. All fields are
@@ -1349,6 +1355,9 @@
 ;;;   * seems to enable the translation of (VALUES), which is the
 ;;;     Lisp idiom for C's return type "void" (which is likely
 ;;;     why it's set when when translating return values)
+;;;   * FIXME: Multiple return values can be specified (e.g. (VALUES
+;;;     INT CHAR)), but it can never actually happen. We should not
+;;;     expose the VALUES foreign type.
 (defvar *values-type-okay* nil)
 
 ;;; Calling-convention spec, typically one of predefined keywords.
@@ -1404,11 +1413,12 @@
 (define-alien-type-translator function (result-type &rest arg-types
                                                     &environment env)
   "A foreign function that takes arguments of the specified
-  ARG-TYPES and returns a result of RESULT-TYPE. Note that the only
-  context where a foreign FUNCTION type is directly specified is in
-  the argument to ALIEN-FUNCALL. In all other contexts, foreign
-  functions are represented by foreign function pointer
-  types: `(* (FUNCTION ...))`."
+  ARG-TYPES and returns a result of RESULT-TYPE.
+
+  > _Note_: The only context where the foreign type FUNCTION is
+  > directly specified is in the argument to ALIEN-FUNCALL. In all
+  > other contexts, foreign functions are represented by foreign
+  > function pointer types: `(* (FUNCTION ...))`."
   (binding* (((bare-result-type calling-convention)
               (typecase result-type
                 ((cons calling-convention *)
