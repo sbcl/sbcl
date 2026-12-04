@@ -137,18 +137,14 @@
                                     (lambda (f &rest stuff)
                                       (declare (ignore f stuff))))))
 
-(defparameter *breakpoint-tracing-expectations*
-  '(:broken-on :freebsd))
-
 ;;; bug 379
-(with-test (:name (trace :encapsulate nil)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :encapsulate nil))
   (let ((output (with-traced-function (trace-this :encapsulate nil)
                   (assert (eq 'ok (trace-this))))))
     (assert (search "TRACE-THIS" output))
     (assert (search "returned OK" output))))
 
-(with-test (:name :breakpoint-trace-multival . #.*breakpoint-tracing-expectations*)
+(with-test (:name :breakpoint-trace-multival)
   (let ((output (with-traced-function (mv-trace-this :encapsulate nil)
                   (assert (equal (multiple-value-list (mv-trace-this 2))
                                  '(ok "hi"))))))
@@ -165,8 +161,7 @@
     (assert (search "MV-TRACE-THIS" output))
     (assert (search "returned OK" output))))
 
-(with-test (:name (trace :encapsulate nil :recursive)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :encapsulate nil :recursive))
   (let ((output (with-traced-function (trace-fact :encapsulate nil)
                   (assert (= 120 (trace-fact 5))))))
     (assert (search "TRACE-FACT" output))
@@ -195,8 +190,7 @@
   (declare (optimize debug))
   (list x))
 
-(with-test (:name (:breakpoint :deleted-by-earlier-hook)
-            . #.*breakpoint-tracing-expectations*)
+(with-test (:name (:breakpoint :deleted-by-earlier-hook))
   (let ((debug-fun (sb-di:fun-debug-fun #'breakpoint-deleted-by-hook)))
     (dolist (kind '(:fun-start :fun-end))
       (let ((hooks-run 0)
@@ -222,8 +216,7 @@
   (declare (optimize debug))
   (list (catch 'breakpoint-at-catch (breakpoint-at-catch-thrower))))
 
-(with-test (:name (:breakpoint :non-local-entry)
-            . #.*breakpoint-tracing-expectations*)
+(with-test (:name (:breakpoint :non-local-entry))
   (let* ((debug-fun (sb-di:fun-debug-fun #'breakpoint-at-catch))
          (start (sb-di:debug-fun-start-location debug-fun))
          (hits 0)
@@ -251,8 +244,7 @@
   (declare (optimize debug))
   (multiple-value-list (breakpoint-many-values 1 2 3 4 5 6 7 8)))
 
-(with-test (:name (:breakpoint :after-many-values)
-            . #.*breakpoint-tracing-expectations*)
+(with-test (:name (:breakpoint :after-many-values))
   (let ((breakpoints '()))
     (sb-di:do-debug-fun-blocks
         (block (sb-di:fun-debug-fun #'breakpoint-after-many-values))
@@ -310,7 +302,7 @@
                         (1 trace-fact :exit  t 1)
                         (0 trace-fact :exit  t 2)))))))
 
-(with-test (:name (trace :anonymous) . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :anonymous))
   (assert (equalp (call-collecting-traces
                    (lambda ()
                      (trace-fact 1))
@@ -370,8 +362,7 @@
                    (1 (method trace-gf :after (float)) :exit af)
                    (0 (method trace-gf :around (number)) :exit 84.0)))))
 
-(with-test (:name (trace :methods :encapsulate nil)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :methods :encapsulate nil))
   (assert (equal (collecting-traces (:encapsulate nil
                                      (method trace-gf :after (float))
                                      (method trace-gf :around (number))
@@ -439,7 +430,7 @@
                    (multiply x (fact (1- x)))))))
     (fact x)))
 
-(with-test (:name (trace :labels) . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :labels))
   (assert (equal (collecting-traces ((labels fact :in global-fact)
                                      (flet multiply :in global-fact))
                    (global-fact 1))
@@ -456,15 +447,13 @@
     (flet ((fact (x) (global-fact x)))
       (fact x))))
 
-(with-test (:name (trace :labels :within-method)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :labels :within-method))
   (assert (equal (collecting-traces ((flet fact :in (method gfact (number))))
                    (gfact 3))
                  '((0 (flet fact :in (method gfact (number))) :enter 3)
                    (0 (flet fact :in (method gfact (number))) :exit 6)))))
 
-(with-test (:name (trace :labels :within-untraced-method)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :labels :within-untraced-method))
   (assert (equal (collecting-traces ((method gfact (number))
                                      (flet fact :in (method gfact (number))))
                    (untrace (method gfact (number)))
@@ -489,8 +478,7 @@
          (funcall fn)
       (setf (fdefinition 'trace-foo) original))))
 
-(with-test (:name (trace :labels :redefined)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :labels :redefined))
   (assert (equal (collecting-traces ((flet body :in trace-foo))
                    (trace-foo)
                    (call-with-trace-foo-redefined 'trace-foo))
@@ -518,8 +506,7 @@
             (flet ((body () 'original-foo))
               (body))))))
 
-(with-test (:name (trace :labels :redefined-method)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :labels :redefined-method))
   (assert (equal (collecting-traces ((flet body :in (method trace-foo-gf ())))
                    (trace-foo-gf)
                    (call-with-trace-foo-gf-redefined 'trace-foo-gf))
@@ -535,15 +522,13 @@
   (flet ((body () 42))
     (body)))
 
-(with-test (:name (trace :compiler-macro)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :compiler-macro))
   (assert (equal (collecting-traces ((compiler-macro fn-with-cmac))
                    (compile nil '(lambda () (fn-with-cmac 0))))
                  '((0 (compiler-macro fn-with-cmac) :enter (fn-with-cmac 0) "unused argument")
                    (0 (compiler-macro fn-with-cmac) :exit 42)))))
 
-(with-test (:name (trace :flet :within-compiler-macro)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :flet :within-compiler-macro))
   (assert (equal (collecting-traces ((flet body :in (compiler-macro fn-with-cmac)))
                    (compile nil '(lambda () (fn-with-cmac 0))))
                  '((0 (flet body :in (compiler-macro fn-with-cmac)) :enter)
@@ -558,7 +543,7 @@
 
 (with-test (:name (trace :flet :known-values-return)
             :fails-on :x86-64
-            . #.*breakpoint-tracing-expectations*)
+           )
   (assert (equal (collecting-traces ((flet g :in fn-known-values-return))
                    (fn-known-values-return 9))
                  '((0 (flet g :in fn-known-values-return) :enter 9)
@@ -575,8 +560,7 @@
     (g x)
     (g x)))
 
-(with-test (:name (trace :flet :known-values-return-multiple)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :flet :known-values-return-multiple))
   (assert
    (equal
     (collecting-traces ((flet g :in fn-known-values-return-multiple))
@@ -588,8 +572,7 @@
       (0 (flet g :in fn-known-values-return-multiple) :enter 9)
       (0 (flet g :in fn-known-values-return-multiple) :exit 9 9 9 9 9 9 9)))))
 
-(with-test (:name (trace :flet :within-compiler-macro)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :flet :within-compiler-macro))
   (assert (equal (collecting-traces ((flet body :in (compiler-macro fn-with-cmac)))
                                     (compile nil '(lambda () (fn-with-cmac 0))))
                  '((0 (flet body :in (compiler-macro fn-with-cmac)) :enter)
@@ -607,8 +590,7 @@
              (flet ((body () 42))
                (body))))))
 
-(with-test (:name (trace :compiler-macro :redefined)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :compiler-macro :redefined))
   (assert (equal (collecting-traces ((compiler-macro fn-with-cmac)
                                      (flet body :in (compiler-macro fn-with-cmac)))
                    (compile nil '(lambda () (fn-with-cmac 0)))
@@ -659,8 +641,7 @@
 (with-test (:name (trace :wherein :encapsulate t))
   (test-trace-inner-function :encapsulate t))
 
-(with-test (:name (trace :wherein :encapsulate nil)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :wherein :encapsulate nil))
   (test-trace-inner-function :encapsulate nil))
 
 (defun test-trace-fact-wherein (&key encapsulate)
@@ -673,23 +654,20 @@
 (with-test (:name (trace :wherein :recursive :encapsulate t))
   (test-trace-fact-wherein :encapsulate t))
 
-(with-test (:name (trace :wherein :recursive :encapsulate nil)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :wherein :recursive :encapsulate nil))
   (test-trace-fact-wherein :encapsulate nil))
 
 (defmacro macro-fact (x)
   (labels ((fact (x) (if (zerop x) 1 (* x (fact (1- x))))))
     (fact x)))
 
-(with-test (:name (trace :macro)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :macro))
   (assert (equal (collecting-traces (macro-fact)
                    (macroexpand-1 '(macro-fact 3)))
                  '((0 macro-fact :enter (macro-fact 3) "unused argument")
                    (0 macro-fact :exit 6)))))
 
-(with-test (:name (trace :labels :within-macro)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :labels :within-macro))
   (assert (equal (collecting-traces ((labels fact :in macro-fact))
                    (macroexpand-1 '(macro-fact 0)))
                  '((0 (labels fact :in macro-fact) :enter 0)
@@ -706,8 +684,7 @@
                (labels ((fact (x) (if (zerop x) 1 (* x (fact (1- x))))))
                  (fact x)))))))
 
-(with-test (:name (trace :macro :redefined)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :macro :redefined))
   (assert (equal (collecting-traces (macro-fact
                                      (labels fact :in macro-fact))
                    (macroexpand-1 '(macro-fact 0))
@@ -727,8 +704,7 @@
            (+ o n x)))
     (cas (body) old new)))
 
-(with-test (:name (trace :cas)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :cas))
   (assert (equal (collecting-traces ((cas trace-cas)
                                      (flet (cas body) :in (cas trace-cas)))
                    (cas (trace-cas 1) 21 20))
@@ -743,8 +719,7 @@
            (+ o n x)))
     (cas (body) old new)))
 
-(with-test (:name (trace :cas :generic)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :cas :generic))
   (assert (equal (collecting-traces ((method (cas trace-cas-gf) (t t t))
                                      (flet (cas body) :in (method (cas trace-cas-gf) (t t t))))
                    (cas (trace-cas-gf 1) 21 20))
@@ -759,8 +734,7 @@
            (+ value x)))
     (setf (body) value)))
 
-(with-test (:name (trace :setf)
-                  . #.*breakpoint-tracing-expectations*)
+(with-test (:name (trace :setf))
   (assert (equal (collecting-traces ((setf trace-setf)
                                      (flet (setf body) :in (setf trace-setf)))
                    (setf (trace-setf 11) 31))
@@ -1062,8 +1036,7 @@
    "        (* N (! (1- N))))"
    "0]"))
 
-(with-test (:name (:debugger :breakpoint-and-step)
-            :fails-on :freebsd)
+(with-test (:name (:debugger :breakpoint-and-step))
   (test-debugger
    "ll #'!
     br #.(progn (setq *ok-p* t) 3)"
@@ -1248,8 +1221,7 @@
 
 ;; Check that recursive step breakpoints and recursvie
 ;; :fun-end-breakpoints for showing return values work correctly.
-(with-test (:name (:debugger :step*-fib-test)
-            . #.*breakpoint-tracing-expectations*)
+(with-test (:name (:debugger :step*-fib-test))
   (test-debugger
    "step* 1
     si
@@ -4186,8 +4158,7 @@
     (setf (gethash 1 table) 42)
     table))
 
-(with-test (:name (:debugger :step*-breakpoint-handler-machinery)
-            . #.*breakpoint-tracing-expectations*)
+(with-test (:name (:debugger :step*-breakpoint-handler-machinery))
   (test-debugger
    ;; Some backends stop at more locations on the way to the call.
    "step* 1
