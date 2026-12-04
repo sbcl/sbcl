@@ -109,3 +109,8 @@
 
 (deftype 0-debug-type ()
   `(member ,*x*))
+
+(sb-alien:define-alien-type overloaded int)
+(sb-alien:define-alien-type nil (sb-alien:struct overloaded))
+(sb-alien:define-alien-type nil (sb-alien:union overloaded))
+(sb-alien:define-alien-type nil (sb-alien:enum overloaded (:val0 0)))

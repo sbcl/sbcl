@@ -52,6 +52,7 @@
     (symbol-macro :dref)
     (setf-function :dref)
     (setf-generic-function :dref)
+    (foreign-type :dref)
     (section :pax)
     (concept :pax)
     (clhs :pax)

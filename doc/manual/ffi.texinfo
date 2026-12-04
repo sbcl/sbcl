@@ -129,9 +129,40 @@ can be given named abbreviations using the @code{define-alien-type} macro.
 @anchor{Macro sb-alien define-alien-type}
 @ffindex @sortas{define-alien-type sb-alien} define-alien-type [sb-alien]
 @deffn{Macro} sb-alien:define-alien-type name type
-Define the alien type @code{name} to be equivalent to @code{type}. Name may be @code{nil} for
-@code{struct} and @code{union} types, in which case the name is taken from the type
-specifier.
+Define the alien type @code{name} (a @code{symbol}) to be equivalent to @code{type}.
+
+If @code{name} is non-@code{nil}, @code{define-alien-type} behaves conceptually like
+@code{typedef} in C. Thus, @code{typedef int my_int} is @code{(define-alien-type
+my-int int)}. Likewise,
+
+@example
+(define-alien-type bar (struct foo (:x int)))
+@end example
+
+defines the alien types @code{bar} and @code{(struct foo)} similarly to
+
+@example
+typedef struct foo @{ int x; @} bar;
+@end example
+
+For @code{struct}, @code{union} and @code{enum} @code{type}s, @code{name} may be @code{nil}. For example,
+
+@example
+(define-alien-type nil (struct foo (:x int)))
+@end example
+
+defines only @code{(struct foo)} and is like
+
+@example
+struct foo @{ int x; @};
+@end example
+
+@quotation
+@emph{Note}: Alien types have their own namespace, separate from Lisp
+types. The alien type namespace is further partitioned into
+disjoint subspaces for @code{struct}s, @code{union}s, @code{enum}s and plain alien
+types.
+@end quotation
 @end deffn
 @node foreign types and lisp types
 @subsection Foreign Types and Lisp Types

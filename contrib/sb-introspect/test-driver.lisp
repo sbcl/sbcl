@@ -782,3 +782,17 @@
   (assert (sb-introspect:find-definition-sources-by-name "CL" :package))
   (assert (sb-introspect:find-definition-sources-by-name :cl :package))
   (assert (null (sb-introspect:find-definition-sources-by-name #\a :package))))
+
+(defun set-equal-p (set-1 set-2)
+  (and (endp (set-difference set-1 set-2))
+       (endp (set-difference set-2 set-1))))
+
+(with-test (:name (:alien :source-location :namespaces))
+  (let ((defsrcs (find-definition-sources-by-name 'cl-user::overloaded
+                                                  :alien-type)))
+    (assert (set-equal-p (mapcar #'sb-introspect::definition-source-description
+                                 defsrcs)
+                         '(:alien-type :alien-struct-type :alien-union-type
+                           :alien-enum-type)))
+    (assert (= 4 (length (remove-duplicates
+                          (mapcar #'definition-source-form-path defsrcs)))))))

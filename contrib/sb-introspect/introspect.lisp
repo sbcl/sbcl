@@ -484,9 +484,14 @@ returns NIL."
        (:vop
         (find-vop-source name))
        (:alien-type
-        (let ((loc (info :source-location type name)))
-          (and loc
-               (translate-source-location loc))))
+        (loop for kind in '(:alien-type :alien-struct-type
+                            :alien-union-type :alien-enum-type)
+              for loc = (info :source-location kind name)
+              when (and loc (not (eq loc :unknown)))
+                collect (let ((defsrc (translate-source-location loc)))
+                          (setf (definition-source-description defsrc)
+                                (list kind))
+                          defsrc)))
        (:alien-callback
         (let ((cb (gethash name sb-alien::*alien-callables*)))
           (when cb

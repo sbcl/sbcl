@@ -141,7 +141,7 @@
   their accessors start with the name of the corresponding type. For
   example, accessors of SB-POSIX:DIRENT are SB-POSIX:DIRENT-NAME and
   SB-POSIX:DIRENT-INO."
-  (sb-posix:dirent alien-type)
+  (sb-posix:dirent foreign-type)
   #-(or android win32)
   (sb-posix:flock class)
   #-(or android win32)

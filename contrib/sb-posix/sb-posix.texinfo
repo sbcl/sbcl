@@ -241,9 +241,9 @@ their accessors start with the name of the corresponding type. For
 example, accessors of @code{sb-posix:dirent} are @code{sb-posix:dirent-name} and
 @code{sb-posix:dirent-ino}.
 
-@anchor{Alien type sb-posix dirent}
+@anchor{Foreign type sb-posix dirent}
 @ttindex @sortas{dirent sb-posix} dirent [sb-posix]
-@deffn{Alien type} sb-posix:dirent
+@deffn{Foreign type} sb-posix:dirent
 @end deffn
 @anchor{Class sb-posix flock}
 @ttindex @sortas{flock sb-posix} flock [sb-posix]

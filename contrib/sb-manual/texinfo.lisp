@@ -39,8 +39,6 @@
       ((setf)
        (or (sb-int:info :setf :expander name)
            (ignore-errors (fdefinition `(setf ,name)))))
-      ((alien-type)
-       (sb-int:info :source-location :alien-type name))
       (t
        (cond ((eq locative-type (dummy 'macro))
               (ignore-errors (macro-function name)))
@@ -50,32 +48,51 @@
              ((or (eq locative-type (dummy 'accessor))
                   (eq locative-type (dummy 'reader)))
               (lookup-accessor-xref xref))
+             ((eq locative-type (dummy 'foreign-type))
+              (sb-int:info :source-location
+                           (foreign-type-kind-to-info-tag
+                            (first (xref-locative-args xref)))
+                           name))
              (t
               (assert nil () "Unexpected locative type in ~S."
                       xref)))))))
+
+(defun foreign-type-kind-to-info-tag (kind)
+  (ecase kind
+    ((nil) :alien-type)
+    ((:struct) :alien-struct-type)
+    ((:union) :alien-union-type)
+    ((:enum) :alien-enum-type)))
 
 ;;; This is a partial reimplementation of DREF:ARGLIST. We don't
 ;;; DEFINE-DUMMY DREF:ARGLIST because we don't want USE-PAX to affect
 ;;; Texinfo output.
 (defun %arglist (xref)
-  (case (xref-locative-type xref)
-    ((package constant variable type structure class condition alien-type
-              declaration nil)
-     nil)
-    ((method)
-     (method-arglist (sb-mop:method-lambda-list (lookup-method-xref xref))
-                     (first (last (xref-locative-args xref)))))
-    ((accessor reader)
-     (method-arglist (sb-mop:method-lambda-list (lookup-accessor-xref xref))
-                     (xref-locative-args xref)))
-    (t
-     (let ((name (xref-name xref)))
-       (when (symbolp name)
-         (multiple-value-bind (ll unknown)
-             (sb-introspect:function-lambda-list name)
-           (if unknown
-               nil
-               (values ll :ordinary))))))))
+  (let ((name (xref-name xref))
+        (locative-type (xref-locative-type xref)))
+    (case locative-type
+      ((package constant variable type structure class condition
+                declaration)
+       nil)
+      ((method)
+       (method-arglist (sb-mop:method-lambda-list (lookup-method-xref xref))
+                       (first (last (xref-locative-args xref)))))
+      ((accessor reader)
+       (method-arglist (sb-mop:method-lambda-list (lookup-accessor-xref xref))
+                       (xref-locative-args xref)))
+      (t
+       (cond ((eq locative-type (dummy 'foreign-type))
+              (let ((translator (sb-int:info :alien-type :translator name)))
+                (when translator
+                  (values (sb-introspect:function-lambda-list translator)
+                          :deftype))))
+             (t
+              (when (symbolp name)
+                (multiple-value-bind (ll unknown)
+                    (sb-introspect:function-lambda-list name)
+                  (if unknown
+                      nil
+                      (values ll :ordinary))))))))))
 
 ;;; Add the specializers to method arglists. Cargo-culted from
 ;;; DREF::ARGLIST* (METHOD (DREF-EXT:METHOD-DREF)).
@@ -176,8 +193,12 @@
                  (documentation name 'function))
                 ((method)
                  (documentation (lookup-method-xref xref) t))
-                ((type class structure condition alien-type)
+                ((type class structure condition)
                  (documentation name 'type))
+                ((foreign-type)
+                 ;; Not yet implemented
+                 #+nil
+                 (documentation name 'alien-type))
                 ((setf)
                  (documentation name 'setf))
                 (t
@@ -233,8 +254,6 @@
      (values "Declaration" "ddindex"))
     (setf
      (values "Setf" "ffindex"))
-    (alien-type
-     (values "Alien type" "ttindex"))
     (t
      (cond
        ((eq locative-type (dummy 'constant))
@@ -249,6 +268,8 @@
         (values "Accessor" "ffindex"))
        ((eq locative-type (dummy 'reader))
         (values "Reader" "ffindex"))
+       ((eq locative-type (dummy 'foreign-type))
+        (values "Foreign type" "ttindex"))
        (t
         (assert nil () "Unexpected locative type ~S." locative-type))))))
 

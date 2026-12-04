@@ -638,6 +638,9 @@
 (define-info-type (:source-location :symbol-macro) :type-spec t)
 (define-info-type (:source-location :declaration) :type-spec t)
 (define-info-type (:source-location :alien-type) :type-spec t)
+(define-info-type (:source-location :alien-struct-type) :type-spec t)
+(define-info-type (:source-location :alien-union-type) :type-spec t)
+(define-info-type (:source-location :alien-enum-type) :type-spec t)
 
 (define-info-type (:declaration :documentation) :type-spec string)
 

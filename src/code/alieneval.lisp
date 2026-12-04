@@ -323,9 +323,30 @@
   name)
 
 (defmacro define-alien-type (name type &environment env)
-  "Define the alien type NAME to be equivalent to TYPE. Name may be NIL for
-   STRUCT and UNION types, in which case the name is taken from the type
-   specifier."
+  "Define the alien type NAME (a SYMBOL) to be equivalent to TYPE.
+
+   If NAME is non-NIL, DEFINE-ALIEN-TYPE behaves conceptually like
+   `typedef` in C. Thus, `typedef int my_int` is `(DEFINE-ALIEN-TYPE
+   MY-INT INT)`. Likewise,
+
+       (define-alien-type bar (struct foo (:x int)))
+
+   defines the alien types `BAR` and `(STRUCT FOO)` similarly to
+
+       typedef struct foo { int x; } bar;
+
+   For STRUCT, UNION and ENUM TYPEs, NAME may be NIL. For example,
+
+       (define-alien-type nil (struct foo (:x int)))
+
+   defines only `(STRUCT FOO)` and is like
+
+       struct foo { int x; };
+
+   > _Note_: Alien types have their own namespace, separate from Lisp
+   > types. The alien type namespace is further partitioned into
+   > disjoint subspaces for STRUCTs, UNIONs, ENUMs and plain alien
+   > types."
   (declare (symbol name))
   (with-auxiliary-alien-types env
     (let ((alien-type (parse-alien-type type env)))
@@ -352,8 +373,13 @@
         (unless (or (null old) (alien-type-= old defn))
           (warn "redefining ~A ~S to be:~%  ~S,~%was:~%  ~S"
                 kind name defn old)))
-      (setf (info :alien-type kind name) defn
-            (info :source-location :alien-type name) source-location))))
+      (setf (info :alien-type kind name) defn)
+      (setf (info :source-location (ecase kind
+                                     (:struct :alien-struct-type)
+                                     (:union :alien-union-type)
+                                     (:enum :alien-enum-type))
+                  name)
+            source-location))))
 
 (defun %define-alien-type (name new source-location)
   (ecase (info :alien-type :kind name)
