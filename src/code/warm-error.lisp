@@ -25,6 +25,20 @@
           (let ((parsed (specifier-type info)))
             (setf (sb-int:info :function :type s) parsed)))))))
 
+;;; Get the real version of this installed as soon as we can
+(defglobal *maximum-error-depth* 10)
+(declaim (fixnum *maximum-error-depth*))
+(defun infinite-error-protector () ; replaces existing definition
+  (let ((cur *current-error-depth*))
+    (cond ((> cur *maximum-error-depth*)
+           (/show "*MAXIMUM-ERROR-DEPTH*" *maximum-error-depth*)
+           (/show0 "in INFINITE-ERROR-PROTECTOR, calling ERROR-ERROR")
+           (sb-impl::error-error "Help! " cur " nested errors. "
+                                 "SB-KERNEL:*MAXIMUM-ERROR-DEPTH* exceeded."))
+          (t
+           (/show0 "returning normally from INFINITE-ERROR-PROTECTOR")
+           (1+ cur)))))
+
 ;;; Moved from 'cold-error' to this file because of (at least) these reasons:
 ;;;  - the LOAD-TIME-VALUE forms need to run after 'condition.lisp'
 ;;;    has created the WARNING and STYLE-WARNING classoids
