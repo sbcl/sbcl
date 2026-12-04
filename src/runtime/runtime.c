@@ -309,7 +309,7 @@ testable_search_for_executable(const char *argv0, char *buffer)
     }
     /* We've always used F_OK here. Should it be X_OK? */
     int accmode = F_OK;
-    char *slash, *start;
+    char const *slash, *start;
 
     /* Paranoia, but these are possible. */
     if (!argv0 || !(*argv0) || strlen(argv0) > PATH_MAX)
@@ -331,7 +331,7 @@ testable_search_for_executable(const char *argv0, char *buffer)
     start = getenv("PATH");
     while (start) {
         size_t len, len2;
-        char *end;
+        char const *end;
 
         end = strchr(start, ':');
         /* This can be zero; POSIX says an empty $PATH component
