@@ -2505,6 +2505,14 @@
 
 (def-exception hlt #b010 #b00)
 
+(define-instruction-format (udf 32 :default-printer '(:name :tab imm))
+  (op  :field (byte 16 16) :value 0)
+  (imm :field (byte 16 0) :type 'unsigned-immediate))
+
+(define-instruction udf (segment imm)
+  (:printer udf ())
+  (:emitter (emit-word segment (ldb (byte 16 0) (the (integer -32768 65535) imm)))))
+
 ;;;
 
 (def-emitter pc-relative
