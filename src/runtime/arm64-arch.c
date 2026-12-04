@@ -303,7 +303,8 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
         *inst_ptr++ = inst;
 
         // address
-        *(uword_t *)inst_ptr++ = (uword_t)next_pc;
+        UNALIGNED_STORE64(inst_ptr, (uword_t)next_pc);
+        inst_ptr += 2;
         OS_CONTEXT_PC(context) = (uword_t)trampoline;
         os_flush_icache((os_vm_address_t) trampoline, (char*) inst_ptr - (char*)trampoline);
         os_protect((os_vm_address_t)trampoline, size, OS_VM_PROT_READ | OS_VM_PROT_EXECUTE);
