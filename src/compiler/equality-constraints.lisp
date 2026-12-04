@@ -1386,3 +1386,11 @@
         (list (list 'typep var
                     (specifier-type '(and array (not vector)))
                     nil))))))
+
+(defoptimizer (vector-fill constraint-propagate) ((vector item start end) node gen)
+  (let ((var (ok-lvar-lambda-var item gen)))
+    (when var
+      (let ((et (type-array-element-type (lvar-type vector))))
+        (unless (or (eq et *universal-type*)
+                    (eq et *wild-type*))
+          (list (list 'typep var et nil)))))))

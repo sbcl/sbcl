@@ -2772,3 +2772,24 @@
            (error "")
            a)))
    (integer 9)))
+
+(with-test (:name :fill-item-type)
+  (assert-type
+   (lambda (x n)
+     (declare ((or (vector double-float)
+                   (vector single-float)) x))
+     (fill x n)
+     n)
+   float)
+  (assert-type
+   (lambda (x n)
+     (declare ((vector double-float) x))
+     (fill x n)
+     n)
+   double-float)
+  (assert-type
+   (lambda (x n)
+     (declare ((simple-array double-float (*)) x))
+     (fill x n)
+     n)
+   double-float))
