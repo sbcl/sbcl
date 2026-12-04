@@ -364,7 +364,7 @@
           (vector-push-extend inst vector)
           inst))))
 
-(defparameter *debug-deduce-type* nil)
+(defglobal *debug-deduce-type* nil)
 (eval-when (:compile-toplevel :execute)
   (defmacro note (&rest args)
     `(when *debug-deduce-type*
@@ -505,8 +505,7 @@
         'closure
         'function)))
 
-(defun deduce-type (pc dstate code &optional (*debug-deduce-type* *debug-deduce-type*)
-                                             template-name)
+(defun deduce-type (pc dstate code &optional template-name)
   (dx-let ((iterator (list* 0 (make-array 16 :fill-pointer 0) dstate)))
     (iterator-begin iterator pc code)
 
