@@ -38,6 +38,37 @@
       (xref (xref-name xref) 'section)
       xref))
 
+(defun list-accessors (generic-function)
+  (let ((arglist (%arglist (xref generic-function 'generic-function))))
+    (when (and (= (length arglist) 1)
+               (member (first arglist) '(condition sb-pcl::object)))
+      (let ((defsrcs (sb-introspect:find-definition-sources-by-name
+                      generic-function :method))
+            (writer-name `(setf ,generic-function))
+            (results ()))
+        (dolist (defsrc defsrcs results)
+          (let ((desc (sb-introspect::definition-source-description defsrc)))
+            (when (and (= (length desc) 1)
+                       (symbolp (first desc)))
+              (let ((class-name (first desc)))
+                (dolist (slot-def (sb-mop:class-direct-slots
+                                   (find-class class-name)))
+                  (let ((readerp (find generic-function
+                                       (sb-mop:slot-definition-readers
+                                        slot-def)))
+                        (writerp (find writer-name
+                                       (sb-mop:slot-definition-writers
+                                        slot-def)
+                                       :test #'equal)))
+                    (cond ((and readerp writerp)
+                           (push (xref generic-function
+                                       `(accessor ,class-name))
+                                 results))
+                          (readerp
+                           (push (xref generic-function
+                                       `(reader ,class-name))
+                                 results)))))))))))))
+
 (defun dref-apropos* (package)
   ;; This function reimplements
   #+nil
@@ -81,37 +112,6 @@
         (push (xref sym 'declaration) drefs)))
     ;; Downcast VARIABLE -> SECTION
     (sort-xrefs (mapcar #'downcast drefs))))
-
-(defun list-accessors (generic-function)
-  (let ((arglist (%arglist (xref generic-function 'generic-function))))
-    (when (and (= (length arglist) 1)
-               (member (first arglist) '(condition sb-pcl::object)))
-      (let ((defsrcs (sb-introspect:find-definition-sources-by-name
-                      generic-function :method))
-            (writer-name `(setf ,generic-function))
-            (results ()))
-        (dolist (defsrc defsrcs results)
-          (let ((desc (sb-introspect::definition-source-description defsrc)))
-            (when (and (= (length desc) 1)
-                       (symbolp (first desc)))
-              (let ((class-name (first desc)))
-                (dolist (slot-def (sb-mop:class-direct-slots
-                                   (find-class class-name)))
-                  (let ((readerp (find generic-function
-                                       (sb-mop:slot-definition-readers
-                                        slot-def)))
-                        (writerp (find writer-name
-                                       (sb-mop:slot-definition-writers
-                                        slot-def)
-                                       :test #'equal)))
-                    (cond ((and readerp writerp)
-                           (push (xref generic-function
-                                       `(accessor ,class-name))
-                                 results))
-                          (readerp
-                           (push (xref generic-function
-                                       `(reader ,class-name))
-                                 results)))))))))))))
 
 (defun undocumentedp (dref)
   (let ((name (xref-name dref))
@@ -306,8 +306,9 @@
         (sb-alien:slot class)
         ;; Exposed due to the foreign type specifier SB-ALIEN:STRUCT.
         ;; Should be renamed.
-        (sb-alien:struct class)
-        #+(or arm64 x86-64)
+        (sb-alien:struct class))
+       :missing
+       (#+ (or arm64 x86-64)
         (sb-alien:ensure-kcfi-callable function)))
       (sb-sequence)
       (sb-profile)
