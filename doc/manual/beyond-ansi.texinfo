@@ -3259,6 +3259,15 @@ also work:
 @item @code{(object condition) (doc-type (eql 'type))}
 @end itemize
 
+The documentation of alien types:
+
+@itemize
+@item @code{name (doc-type (eql 'sb-alien:alien-type))}
+@end itemize
+
+where name is a @code{symbol}, @code{(sb-alien:struct <symbol>)}, @code{(sb-alien:union
+<symbol>)}, or @code{(sb-alien:enum <symbol>)}.
+
 Function documentation is stored separately for function names and objects:
 @code{defun}, @code{lambda}, &co create function objects with the specified documentation
 strings.

@@ -423,6 +423,16 @@
       (setf (info :declaration :documentation x) new-value)
       (clear-info :declaration :documentation x)))
 
+;;; alien types
+
+(defmethod documentation (x (doc-type (eql 'sb-alien:alien-type)))
+  (random-documentation x 'sb-alien:alien-type))
+
+(defmethod (setf documentation)
+    (new-value x (doc-type (eql 'sb-alien:alien-type)))
+  (setf (random-documentation x 'sb-alien:alien-type) new-value))
+
+
 ;;; Now that we have created the machinery for setting documentation, we can
 ;;; set the documentation for the machinery for setting documentation.
 (setf (documentation 'documentation 'function)
@@ -441,6 +451,13 @@ also work:
 - `(OBJECT CONDITION) (DOC-TYPE (EQL T))`
 
 - `(OBJECT CONDITION) (DOC-TYPE (EQL 'TYPE))`
+
+The documentation of alien types:
+
+- `NAME (DOC-TYPE (EQL 'SB-ALIEN:ALIEN-TYPE))`
+
+where name is a SYMBOL, `(SB-ALIEN:STRUCT <SYMBOL>)`, `(SB-ALIEN:UNION
+<SYMBOL>)`, or `(SB-ALIEN:ENUM <SYMBOL>)`.
 
 Function documentation is stored separately for function names and objects:
 DEFUN, LAMBDA, &co create function objects with the specified documentation

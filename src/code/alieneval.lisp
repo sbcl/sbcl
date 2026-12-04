@@ -308,21 +308,29 @@
 ;;;; alien type defining stuff
 
 (defmacro define-alien-type-translator (name lambda-list &body body)
-  (let ((defun-name (symbolicate "ALIEN-" name "-TYPE-TRANSLATOR"))
-        (macro-lambda
-         (make-macro-lambda nil lambda-list body
-                            'define-alien-type-translator name)))
-    `(progn
-       (defun ,defun-name ,(second macro-lambda) ,@(cddr macro-lambda))
-       (%define-alien-type-translator ',name #',defun-name))))
+  (multiple-value-bind (docstring body)
+      (if (stringp (first body))
+          (values (first body) (rest body))
+          (values nil body))
+    (let ((defun-name (symbolicate "ALIEN-" name "-TYPE-TRANSLATOR"))
+          (macro-lambda
+            (make-macro-lambda nil lambda-list body
+                               'define-alien-type-translator name)))
+      `(progn
+         (defun ,defun-name ,(second macro-lambda) ,@(cddr macro-lambda))
+         (%define-alien-type-translator ',name #',defun-name
+                                        (sb-c:source-location)
+                                        ',docstring)))))
 
-(defun %define-alien-type-translator (name translator)
+(defun %define-alien-type-translator (name translator source-location docstring)
   (setf (info :alien-type :kind name) :primitive)
   (setf (info :alien-type :translator name) translator)
   (clear-info :alien-type :definition name)
+  (setf (info :source-location :alien-type name) source-location)
+  (setf (sb-impl:random-documentation name 'alien-type) docstring)
   name)
 
-(defmacro define-alien-type (name type &environment env)
+(defmacro define-alien-type (name type &environment env &optional docstring)
   "Define the alien type NAME (a SYMBOL) to be equivalent to TYPE.
 
    If NAME is non-NIL, DEFINE-ALIEN-TYPE behaves conceptually like
@@ -353,11 +361,14 @@
       `(eval-when (:compile-toplevel :load-toplevel :execute)
          ,@(when *new-auxiliary-types*
              `((%def-auxiliary-alien-types ',*new-auxiliary-types*
-                                           (sb-c:source-location))))
+                                           (sb-c:source-location)
+                                           ',docstring)))
          ,@(when name
-             `((%define-alien-type ',name ',alien-type (sb-c:source-location))))))))
+             `((%define-alien-type ',name ',alien-type
+                                   (sb-c:source-location)
+                                   ',docstring)))))))
 
-(defun %def-auxiliary-alien-types (types source-location)
+(defun %def-auxiliary-alien-types (types source-location docstring)
   (dolist (info types)
     ;; Clear up the type we're about to define from the toplevel
     ;; *new-auxiliary-types* (local scopes take care of themselves).
@@ -379,9 +390,15 @@
                                      (:union :alien-union-type)
                                      (:enum :alien-enum-type))
                   name)
-            source-location))))
+            source-location)
+      (setf (sb-impl:random-documentation (ecase kind
+                                            (:struct `(struct ,name))
+                                            (:union `(union ,name))
+                                            (:enum `(enum ,name)))
+                                          'alien-type)
+            docstring))))
 
-(defun %define-alien-type (name new source-location)
+(defun %define-alien-type (name new source-location docstring)
   (ecase (info :alien-type :kind name)
     (:primitive
      (error "~/sb-impl:print-type-specifier/ is a built-in alien type."
@@ -399,6 +416,7 @@
   (setf (info :alien-type :definition name) new)
   (setf (info :alien-type :kind name) :defined)
   (setf (info :source-location :alien-type name) source-location)
+  (setf (sb-impl:random-documentation name 'alien-type) docstring)
   name)
 
 
@@ -918,6 +936,9 @@
   (not-null nil :type boolean :read-only t))
 
 (define-alien-type-translator * (to &environment env)
+  "A pointer to an object of type `<FOO>`. `(* T)` indicates a pointer to
+  anything, similar to `void *` in ANSI C. A null alien pointer can be
+  detected with the NULL-ALIEN function."
   (make-alien-pointer-type :to (if (eq to t) nil (parse-alien-type to env))))
 
 (define-alien-type-method (pointer :unparse) (type state)

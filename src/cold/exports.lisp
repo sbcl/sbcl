@@ -1234,7 +1234,8 @@ of SBCL which maintained the CMUCL-style split into two packages.)")
                 "BOOLEAN" "INTEGER" "LONG-FLOAT" "SINGLE-FLOAT" "UNION" "VALUES")
   (:import-from "SB-SYS" "SYSTEM-AREA-POINTER")
   (:export "*" "ADDR" "ALIEN" "ALIEN-FUNCALL" "ALIEN-FUNCALL-INTO" "ALIEN-SAP"
-           "ALIEN-SIZE" "ARRAY" "BOOLEAN" "CAST" "CHAR" "C-STRING"
+           "ALIEN-SIZE" "ALIEN-TYPE"
+           "ARRAY" "BOOLEAN" "CAST" "CHAR" "C-STRING"
            "DEFINE-ALIEN-ROUTINE" "DEFINE-ALIEN-TYPE" "DEFINE-ALIEN-VARIABLE"
            "DEREF" "DOUBLE-FLOAT" "DOUBLE" "ENUM" "EXTERN-ALIEN"
            "FLOAT" "FREE-ALIEN" "FUNCTION"
@@ -2489,6 +2490,11 @@ is a good idea, but see SB-SYS re. blurring of boundaries.")
            "ANSI-STREAM-UNREAD-CHAR"
            "DISPATCH-TABLES" "CHARACTER-MACRO-HASH-TABLE" "CHARACTER-MACRO-ARRAY"
            "TOKEN-DELIMITERP" "WHITESPACE[2]P" "WITH-READ-BUFFER"
+           ;; Early DOCUMENTATION
+
+           "RANDOM-DOCUMENTATION"
+           "CANONICAL-DOCSTRING"
+
            ;; other
 
            "+INTERNAL-FEATURES+"
@@ -3654,6 +3660,7 @@ versions of SBCL, and the other stuff in here is definitely not
 guaranteed to be present in later versions of SBCL.  Use of this
 package is deprecated in favor of SB-MOP.")
   (:use "CL" "SB-MOP" "SB-INT" "SB-EXT" "SB-WALKER" "SB-KERNEL")
+  (:import-from "SB-IMPL" "RANDOM-DOCUMENTATION" "CANONICAL-DOCSTRING")
   ;; experimental SBCL-only (for now) symbols
   (:export "SYSTEM-CLASS"
 

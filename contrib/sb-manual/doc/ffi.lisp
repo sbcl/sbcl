@@ -130,16 +130,9 @@
   > `SB-ALIEN` package, so that e.g. it is legal to refer to
   > SINGLE-FLOAT.
 
-  These are the basic foreign type specifiers:
-
-  - `(* <FOO>)`
-
-      A pointer to an object of type `<FOO>`. A pointed-to type
-      `<FOO>` of T indicates a pointer to anything, similar to `void
-      *` in ANSI C. A null alien pointer can be detected with the
-      NULL-ALIEN function.
-
-  - `(ARRAY <FOO> &REST <DIMENSIONS>)`
+  These are the basic foreign type specifiers:"
+  (* foreign-type)
+  "- `(ARRAY <FOO> &REST <DIMENSIONS>)`
 
       An array of the specified `<DIMENSIONS>`, holding elements of
       type `<FOO>`. Note that (unlike in C) `(* <FOO>)` and `(ARRAY

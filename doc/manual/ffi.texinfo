@@ -128,7 +128,7 @@ can be given named abbreviations using the @code{define-alien-type} macro.
 
 @anchor{Macro sb-alien define-alien-type}
 @ffindex @sortas{define-alien-type sb-alien} define-alien-type [sb-alien]
-@deffn{Macro} sb-alien:define-alien-type name type
+@deffn{Macro} sb-alien:define-alien-type name type &optional docstring
 Define the alien type @code{name} (a @code{symbol}) to be equivalent to @code{type}.
 
 If @code{name} is non-@code{nil}, @code{define-alien-type} behaves conceptually like
@@ -202,16 +202,13 @@ package. Some foreign type names are also symbols in the
 
 These are the basic foreign type specifiers:
 
+@anchor{Foreign type common-lisp *}
+@ttindex @sortas{* common-lisp} * [common-lisp]
+@deffn{Foreign type} * to
+@end deffn
 @cindex external format
 @cindex format, external
 @itemize
-@item @code{(* <foo>)}
-
-A pointer to an object of type @code{<foo>}. A pointed-to type
-@code{<foo>} of @code{t} indicates a pointer to anything, similar to @code{void}
-*@code{ in ANSI C. A null alien pointer can be detected with the}
-@code{null-alien} function.
-
 @item @code{(array <foo> &rest <dimensions>)}
 
 An array of the specified @code{<dimensions>}, holding elements of

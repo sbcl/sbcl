@@ -623,6 +623,21 @@
 ;;; stuff is an alist translating documentation kinds to values.
 (define-info-type (:random-documentation :stuff) :type-spec list)
 
+(defun random-documentation (name type)
+  (cdr (assoc type (info :random-documentation :stuff name) :test #'equal)))
+
+(defun (setf random-documentation) (new-value name type)
+  (let ((pair (assoc type (info :random-documentation :stuff name)
+                     :test #'equal))
+        (new-value (canonical-docstring new-value)))
+    (if pair
+        (setf (cdr pair) new-value)
+        (push (cons type new-value)
+              (info :random-documentation :stuff name))))
+  new-value)
+
+(defun canonical-docstring (s) (if s (possibly-base-stringize s)))
+
 ;;;; ":SOURCE-LOCATION" subsection.
 ;;; This is kind of the opposite of what I'd have thought more logical,
 ;;; where each of the above categories has one of its kinds of information

@@ -181,45 +181,45 @@
                  (princ ")")))))
         (add-arglist arglist 0)))))
 
-;;; A partial reimplemtation of DREF:DOCSTRING
+;;; A partial reimplementation of DREF:DOCSTRING
 (defun %docstring (xref)
-  (let ((*normalize-sbcl-docstrings* nil))
-    (values (let ((name (xref-name xref))
-                  (locative-type (xref-locative-type xref)))
-              (case locative-type
-                ((function variable declaration)
-                 (documentation name locative-type))
-                ((generic-function)
-                 (documentation name 'function))
-                ((method)
-                 (documentation (lookup-method-xref xref) t))
-                ((type class structure condition)
-                 (documentation name 'type))
-                ((foreign-type)
-                 ;; Not yet implemented
-                 #+nil
-                 (documentation name 'alien-type))
-                ((setf)
-                 (documentation name 'setf))
-                (t
-                 (cond ((eq locative-type (dummy 'constant))
-                        (documentation name 'variable))
-                       ((eq locative-type (dummy 'macro))
-                        (documentation name 'function))
-                       ((eq locative-type (dummy 'setf-function))
-                        (documentation (fdefinition name) t))
-                       ((eq locative-type (dummy 'setf-generic-function))
-                        (documentation (fdefinition name) t))
-                       ((or (eq locative-type (dummy 'accessor))
-                            (eq locative-type (dummy 'reader)))
-                        (let ((class (first (xref-locative-args xref)))
-                              (reader-name (xref-name xref)))
-                          (documentation (find-slot-definition-for-reader
-                                          class reader-name)
-                                         t)))
-                       (t
-                        (assert nil () "Unexpected locative type in ~S."
-                                xref))))))
+  (let ((*normalize-sbcl-docstrings* nil)
+        (name (xref-name xref))
+        (locative-type (xref-locative-type xref)))
+    (values (case locative-type
+              ((function variable declaration)
+               (documentation name locative-type))
+              ((generic-function)
+               (documentation name 'function))
+              ((method)
+               (documentation (lookup-method-xref xref) t))
+              ((type class structure condition)
+               (documentation name 'type))
+              ((setf)
+               (documentation name 'setf))
+              (t
+               (cond ((eq locative-type (dummy 'constant))
+                      (documentation name 'variable))
+                     ((eq locative-type (dummy 'macro))
+                      (documentation name 'function))
+                     ((eq locative-type (dummy 'setf-function))
+                      (documentation (fdefinition name) t))
+                     ((eq locative-type (dummy 'setf-generic-function))
+                      (documentation (fdefinition name) t))
+                     ((or (eq locative-type (dummy 'accessor))
+                          (eq locative-type (dummy 'reader)))
+                      (let ((class (first (xref-locative-args xref)))
+                            (reader-name (xref-name xref)))
+                        (documentation (find-slot-definition-for-reader
+                                        class reader-name)
+                                       t)))
+                     ((eq locative-type (dummy 'foreign-type))
+                      (documentation (foreign-type-documentation-name
+                                      name (first (xref-locative-args xref)))
+                                     'alien-type))
+                     (t
+                      (assert nil () "Unexpected locative type in ~S."
+                              xref)))))
             ;; To be compatible with PAX::@PACKAGE-AND-READTABLE, we
             ;; always return a non-NIL package.
             (docstring-package xref))))
@@ -228,6 +228,13 @@
   (dolist (slot-def (sb-mop:class-direct-slots (find-class class)))
     (when (find reader-name (sb-mop:slot-definition-readers slot-def))
       (return slot-def))))
+
+(defun foreign-type-documentation-name (name kind)
+  (ecase kind
+    ((nil) name)
+    ((:struct) `(sb-alien:struct ,name))
+    ((:union) `(sb-alien:union ,name))
+    ((:enum) `(sb-alien:enum ,name))))
 
 
 ;;;; Texinfo
