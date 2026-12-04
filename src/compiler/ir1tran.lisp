@@ -1128,12 +1128,17 @@
         (ir1-convert-combination start next result form var)
         (let ((transform (info :function :source-transform name)))
           (if transform
-              (multiple-value-bind (transformed pass)
+              (multiple-value-bind (transformed give-up)
                   (if (functionp transform)
                       (funcall transform form *lexenv*)
                       (struct-fun-transform transform form name))
-                ;; Note that "pass" means fail. Gotta love it.
-                (cond (pass
+                ;; This convention for declining to transform could have been
+                ;; exactly the same as for compiler macros: return the form unchanged.
+                ;; The counterargument is that it often requires threading a whole form
+                ;; through several levels of helper functions, which some people dislike.
+                ;; Accepting either convention seems reasonable in light of subtle errors
+                ;; that can occur if you change between srctran <-> compiler-macro.
+                (cond ((or give-up (eq transformed form))
                        (ir1-convert-maybe-predicate start next result
                                                     (proper-list form)
                                                     var))

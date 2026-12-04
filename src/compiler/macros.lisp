@@ -77,15 +77,16 @@
       (setf (info :function :kind ',name) :special-form)
       ',name)))
 
-;;; (This is similar to DEF-IR1-TRANSLATOR, except that we pass if the
+;;; (This is similar to DEF-IR1-TRANSLATOR, except that we give up if the
 ;;; syntax is invalid.)
 ;;;
 ;;; Define a macro-like source-to-source transformation for the
-;;; function NAME. A source transform may "pass" by returning a
-;;; non-nil second value. If the transform passes, then the form is
-;;; converted as a normal function call. If the supplied arguments are
-;;; not compatible with the specified LAMBDA-LIST, then the transform
-;;; automatically passes.
+;;; function NAME. A source transform may "give up" by returning a
+;;; non-nil second value, or by returning the original form unchanged
+;;; (via &WHOLE, as in a compiler-macro). If the transform gives up, then
+;;; the form is converted as a normal function call. If the supplied
+;;; arguments are not compatible with the specified LAMBDA-LIST, then the
+;;; transform automatically gives up.
 ;;;
 ;;; Source transforms may only be defined for functions. Source
 ;;; transformation is not attempted if the function is declared
@@ -97,7 +98,7 @@
 ;;;
 ;;; If the desirability of the transformation depends on the current
 ;;; OPTIMIZE parameters, then the POLICY macro should be used to
-;;; determine when to pass.
+;;; determine when to give up.
 ;;;
 ;;; Note that while a compiler-macro must deal with being invoked when its
 ;;; whole form matches (FUNCALL <f> ...) so that it must skip over <f> to find
@@ -147,11 +148,11 @@
                  ;; The body can return 1 or 2 values, but consistently
                  ;; returning 2 values from the XEP is stylistically
                  ;; preferable, and produces shorter assembly code too.
-                 (multiple-value-bind (call pass)
+                 (multiple-value-bind (call give-up)
                      (binding* ,(expand-ds-bind new-ll args nil 'truly-the)
                        ,@inner-decls
                        (block ,(fun-name-block-name fun-name) ,@forms))
-                   (values call pass)))))))
+                   (values call give-up)))))))
 (defun %define-source-transform (fun-name lambda)
   (when (info :function :source-transform fun-name)
     (warn "Redefining source-transform for ~S" fun-name))

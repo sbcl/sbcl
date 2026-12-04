@@ -456,7 +456,7 @@
   (or (unless (or *compiling-optimized-constructor*
                   (not args))
         (make-instance->constructor-call form (safe-code-p env)))
-      (values nil t)))
+      form))
 
 (sb-c:define-source-transform allocate-instance (class &rest initargs)
   (if (or *compiling-optimized-constructor*

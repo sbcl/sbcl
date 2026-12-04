@@ -130,7 +130,12 @@
                                            (make-instance 'structure-object)))))
                 (assert (not (find-ctor-caches f)))
                 (assert (= 4 opt))
-                (assert (typep (funcall f) 'structure-object)))))
+                (assert (typep (funcall f) 'structure-object))))
+            (with-test (:name (make-instance :transform-give-up))
+              (let ((f (checked-compile `(lambda ()
+                                           (make-instance 'one-slot-subclass :b 3 :allow-other-keys t)))))
+                (assert (= 4 opt))
+                (assert (= 3 (slot-value (funcall f) 'b))))))
        (setf (sb-int:info :function :source-transform 'make-instance) transform))))
 
 (with-test (:name (make-instance :ctor-inline-cache-resize))
