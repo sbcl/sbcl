@@ -330,13 +330,13 @@ testable_search_for_executable(const char *argv0, char *buffer)
      * argv0 values containing slashes. */
     start = getenv("PATH");
     while (start) {
-        int len, len2;
+        size_t len, len2;
         char *end;
 
         end = strchr(start, ':');
         /* This can be zero; POSIX says an empty $PATH component
          * "indicates the current working directory". */
-        len = end ? end - start : strlen(start);
+        len = end ? (size_t)(end - start) : strlen(start);
         /* If the component ends in "/", don't insert a slash. */
         len2 = (len && start[len-1] == '/') ? 0 : 1;
         if (pathf(buffer, "%.*s%.*s%s", len, start, len2, "/", argv0) &&
