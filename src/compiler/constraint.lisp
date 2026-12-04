@@ -1286,13 +1286,26 @@
                                                        ;; Don't exclude the whole single-float
                                                        ;; if the bounds do not fit
                                                        :exclude-unbounded t)))
-           (when (or lo hi)
-             (type-intersection current-type
-                                (type-union (make-numeric-union-type :low lo
-                                                                     :high hi
-                                                                     ;; Don't include the whole single-float
-                                                                     :exclude-unbounded t)
-                                            (specifier-type 'complex)))))))
+           (let ((new-type (when (or lo hi)
+                             (type-intersection current-type
+                                                (type-union (make-numeric-union-type :low lo
+                                                                                     :high hi
+                                                                                     ;; Don't include the whole single-float
+                                                                                     :exclude-unbounded t)
+                                                            (specifier-type 'complex)))))
+                 (include (cond ((not (eq operator '=))
+                                 nil)
+                                ((csubtypep type (specifier-type 'integer))
+                                 (specifier-type '(and number (not ratio) (not (complex rational)))))
+                                ((csubtypep type (specifier-type 'ratio))
+                                 (specifier-type '(and number (not integer) (not (complex rational)))))
+                                ((csubtypep type (specifier-type 'real))
+                                 (specifier-type '(and number (not (complex rational)))))
+                                ((eq type (specifier-type '(complex rational)))
+                                 (specifier-type '(and number (not real)))))))
+             (if include
+                 (type-intersection (or new-type current-type) include)
+                 new-type)))))
     (t
      (multiple-value-bind (greater equal)
          (if not-p

@@ -426,8 +426,7 @@
                  (if (= a b)
                      a
                      (error ""))))))
-           `(values (or (real 10 20) (complex (rational 10 20)) (complex (single-float 10.0 20.0))
-                        (complex (double-float 10.0d0 20.0d0))) &optional)))
+           `(values (or (real 10 20) (complex float)) &optional)))
   (assert
    (ctype= (caddr
             (sb-kernel:%simple-fun-type
@@ -2830,3 +2829,32 @@
      (fill x 'y)
      x)
    (or list (vector t))))
+
+(with-test (:name :=-type)
+  (assert-type
+   (lambda (x y)
+     (declare (integer y))
+     (if (= x y)
+         x
+         (error "")))
+   (and number (not ratio) (not (complex rational))))
+  (assert-type
+   (lambda (x y)
+     (declare (real y))
+     (if (equalp x y)
+         x
+         (error "")))
+   (and number (not (complex rational))))
+  (assert-type
+   (lambda (x y)
+     (declare ((integer 4 5) y))
+     (if (equalp x y)
+         x
+         (error "")))
+   (or (or (float 4.0 5.0) (integer 4 5)) (complex float)))
+  (assert-type
+   (lambda (x)
+     (if (equalp x 10)
+         (error "")
+         x))
+    (not (real 10 10))))
