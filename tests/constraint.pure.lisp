@@ -1507,7 +1507,33 @@
      (if (> (car x) 1)
          t
          (consp x)))
-   (eql t)))
+   (eql t))
+  (assert-type
+   (lambda (x)
+     (if (eql (car x) 10)
+         x
+         (error "")))
+   cons)
+  (assert-type
+   (lambda (x y)
+     (declare (integer y))
+     (if (eql (car x) y)
+         x
+         (error "")))
+   cons)
+  (assert-type
+   (lambda (x)
+     (if (eq (car x) 10)
+         x
+         (error "")))
+   cons)
+  (assert-type
+   (lambda (x y)
+     (declare (integer y))
+     (if (eq (car x) y)
+         x
+         (error "")))
+   cons))
 
 (with-test (:name :char-code)
   (assert-type

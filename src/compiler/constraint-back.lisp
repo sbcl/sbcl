@@ -309,12 +309,18 @@
 
 (defoptimizers constraint-propagate-back (car cdr) ((x) node nth-value kind constraint gen consequent alternative)
   (declare (ignore nth-value alternative))
-  (case kind
-    (typep
-     (unless (types-equal-or-intersect constraint (specifier-type 'null))
-       (let ((var (ok-lvar-lambda-var x gen)))
-         (when var
-           (conset-add-constraint-to-eql gen 'typep var (specifier-type '(not null)) nil consequent)))))))
+  (let ((var (ok-lvar-lambda-var x gen)))
+    (when (and var
+               (case kind
+                 (typep
+                  (not (types-equal-or-intersect constraint (specifier-type 'null))))
+                 ((eq eql) ;; TODO: somehow add EQUAL, EQUALP
+                  (typecase constraint
+                    (lvar
+                     (not (lvar-intersectp constraint null)))
+                    (constant
+                     (constant-value constraint))))))
+      (conset-add-constraint-to-eql gen 'typep var (specifier-type '(not null)) nil consequent))))
 
 ;;; If the remainder is non-zero then X can't be zero.
 ;;; And the divisor is (not (integer -1 1))
