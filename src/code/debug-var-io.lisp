@@ -123,9 +123,8 @@
 ;;; and each value represents the difference from the preceding value.
 
 (defun integer-from-octets (octets)
-  (declare (type (array (unsigned-byte 8) (*)) octets))
-  #-sb-xc-host (aver (array-header-p octets))
-
+  (declare (type (and (array (unsigned-byte 8) (*))
+                      (not simple-array)) octets))
   ;; Bignums are little-endian by word, but native-endian within each word,
   ;; making use of the less consy algorithm too tricky for big-endian CPUs.
   ;; And this does not work for little-endian, but I don't know why.
