@@ -329,6 +329,7 @@
                                  (funcall (hashset-hash-function hashset) key)
                                  (aref old-hash-vector i))))))
       ;; Assign the new vectors
+      (sb-thread:barrier (:write))
       (setf (hashset-storage hashset) new-storage)
       (when (simple-vector-p old-cells)
         ;; Zap the old key vector
@@ -458,12 +459,11 @@
 (defun hashset-insert-if-absent (hashset key copier)
   (or (hashset-find hashset key)
       (if (not (hashset-mutex hashset))
-          (hashset-insert hashset (sb-thread:barrier (:write)
-                                    ;; Should be fully allocated before inserting
-                                    (funcall copier key)))
+          (hashset-insert hashset (funcall copier key))
           (with-system-mutex ((hashset-mutex hashset))
             (or (hashset-find hashset key)
                 (hashset-insert hashset (sb-thread:barrier (:write)
+                                          ;; Should be fully allocated before inserting
                                           (funcall copier key))))))))
 
 (defun map-hashset (function hashset)
