@@ -219,11 +219,11 @@
 (define-vop (sb-unix::receive-pending-interrupt)
   (:translate sb-unix::receive-pending-interrupt)
   (:generator 1
-    (inst brk pending-interrupt-trap)))
+    (inst #-udf-breakpoints brk #+udf-breakpoints udf pending-interrupt-trap)))
 
 (define-vop (halt)
   (:generator 1
-    (inst brk halt-trap)))
+    (inst #-udf-breakpoints brk #+udf-breakpoints udf halt-trap)))
 
 ;;;; Dummy definition for a spin-loop hint VOP
 (define-vop ()

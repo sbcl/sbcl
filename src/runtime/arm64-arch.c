@@ -328,7 +328,7 @@ arch_handle_fun_end_breakpoint(os_context_t *context)
 }
 
 
-#ifndef WIN32
+#if !defined(WIN32) && !defined(LISP_FEATURE_UDF_BREAKPOINTS)
 static void
 sigtrap_handler(int signal, siginfo_t *siginfo, os_context_t *context)
 {
@@ -347,6 +347,13 @@ void sigill_handler(int signal, siginfo_t *siginfo, os_context_t *context);
 #if !defined(LISP_FEATURE_DARWIN) && !defined(WIN32)
 void
 sigill_handler(int signal, siginfo_t *siginfo, os_context_t *context) {
+#ifdef LISP_FEATURE_UDF_BREAKPOINTS
+    uint32_t trap_instruction = *(uint32_t *)OS_CONTEXT_PC(context);
+    if (ARM64_TRAP_P(trap_instruction)) {
+        handle_trap(context, ARM64_TRAP_CODE(trap_instruction));
+        return;
+    }
+#endif
     fake_foreign_function_call(context);
     lose("Unhandled SIGILL at %p.", (void*)OS_CONTEXT_PC(context));
 }
@@ -355,7 +362,9 @@ sigill_handler(int signal, siginfo_t *siginfo, os_context_t *context) {
 void arch_install_interrupt_handlers()
 {
 #ifndef WIN32
+#ifndef LISP_FEATURE_UDF_BREAKPOINTS
     ll_install_handler(SIGTRAP, sigtrap_handler);
+#endif
     ll_install_handler(SIGILL, sigill_handler);
 #else
     // Interrupt handlers are installed in win32-os.c

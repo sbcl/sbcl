@@ -2501,7 +2501,7 @@
       (emit-exception segment ,opc imm ,ll))))
 
 (def-exception brk #b001 #b00
-  '(:name :tab imm) :control #'brk-control)
+  '(:name :tab imm) :control #+udf-breakpoints nil #-udf-breakpoints #'brk-control)
 
 (def-exception hlt #b010 #b00)
 
@@ -2510,7 +2510,7 @@
   (imm :field (byte 16 0) :type 'unsigned-immediate))
 
 (define-instruction udf (segment imm)
-  (:printer udf ())
+  (:printer udf () :default :control #+udf-breakpoints #'brk-control #-udf-breakpoints nil)
   (:emitter (emit-word segment (ldb (byte 16 0) (the (integer -32768 65535) imm)))))
 
 ;;;

@@ -84,7 +84,7 @@
   (declare (type (alien (* os-context-t)) context))
   (let* ((pc (context-pc context))
          (instruction (sap-ref-32 pc 0))
-         (trap-number (ldb (byte 8 5) instruction)))
+         (trap-number (ldb trap-code-byte instruction)))
     (if (= trap-number invalid-arg-count-trap)
         (values #.(error-number-or-lose 'invalid-arg-count-error)
                 '(#.arg-count-sc)
@@ -97,7 +97,7 @@
                                (t
                                 (prog1 (sap-ref-8 pc 4)
                                   (setf pc (sap+ pc 1))))))
-               (first-arg (ldb (byte 8 13) instruction))
+               (first-arg (ldb trap-arg-byte instruction))
                (first-offset (ldb (byte 5 0) first-arg))
                (first-sc (ldb (byte 2 5) first-arg))
                (length (sb-kernel::error-length error-number)))

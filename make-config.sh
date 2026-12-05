@@ -777,6 +777,10 @@ case "$sbcl_arch" in
     ;;
   arm64)
       printf ' :sb-simd-pack' >> $ltf # not mandatory
+      case "$sbcl_os" in
+      linux)
+          printf ' :udf-breakpoints' >> $ltf
+      esac
       ;;
   ppc)
     if [ "$sbcl_os" = "darwin" ]; then

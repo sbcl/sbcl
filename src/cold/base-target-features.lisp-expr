@@ -526,6 +526,7 @@
  ;; to handle anything, and post-build we don't care which it is.
  (:ud2-breakpoints nil :retain nil)
  (:int4-breakpoints :auto :retain nil)
+ (:udf-breakpoints :auto :retain nil)
  ;; Uses of OS-PROVIDES-DLOPEN and -DLADDR are confined to
  ;; src/code/foreign.lisp
  (:os-provides-dlopen :auto :retain nil)

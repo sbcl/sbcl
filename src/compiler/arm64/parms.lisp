@@ -98,6 +98,10 @@
   fun-end-breakpoint-trap
   invalid-arg-count-trap
   error-trap)
+
+;;; Byte specifiers for the 16-bit immediate in BRK (bits 20:5) vs UDF (bits 15:0).
+(defconstant-eqx trap-code-byte (byte 8 #-udf-breakpoints 5 #+udf-breakpoints 0) #'equalp)
+(defconstant-eqx trap-arg-byte (byte 8 #-udf-breakpoints 13 #+udf-breakpoints 8) #'equalp)
 
 ;;;; Static symbols.
 

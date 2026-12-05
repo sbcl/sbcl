@@ -279,13 +279,13 @@
        ,@body)))
 
 ;;;; Error Code
-;;;; BRK accepts a 16-bit immediate
+;;;; BRK (and UDF under :UDF-BREAKPOINTS) accepts a 16-bit immediate
 ;;;; Encode the error kind in the first byte.
 ;;;; If KIND is ERROR-TRAP, then add CODE to that first byte.
-;;;; Otherwise CODE goes into the byte following BRK.
+;;;; Otherwise CODE goes into the byte following the trap instruction.
 ;;;; The arguments are normally encoded by ENCODE-INTERNAL-ERROR-ARGS,
 ;;;; except for the first argument if it's a descriptor-reg or
-;;;; any-reg, then it goes into the second byte of the BRK instruction
+;;;; any-reg, then it goes into the second byte of the trap instruction
 ;;;; immediate.
 ;;;; Otherwise that second byte is 31 (the ZR register).
 (defun emit-error-break (vop kind code values)
@@ -294,11 +294,11 @@
       (note-this-location vop :internal-error))
     (cond ((= kind invalid-arg-count-trap)
            ;; NARGS is implicitly assumed for invalid-arg-count
-           (inst brk kind)
+           (inst #-udf-breakpoints brk #+udf-breakpoints udf kind)
            (return-from emit-error-break))
           (t
            (let ((first-value (car values)))
-             (inst brk
+             (inst #-udf-breakpoints brk #+udf-breakpoints udf
                    (dpb (cond ((and (tn-p first-value)
                                     (sc-is first-value descriptor-reg any-reg
                                            unsigned-reg signed-reg))
@@ -379,7 +379,7 @@
                     (+ (* n-word-bytes thread-pseudo-atomic-bits-slot) 4))))
          (let ((not-interrputed (gen-label)))
            (inst cbz ,flag-tn not-interrputed)
-           (inst brk pending-interrupt-trap)
+           (inst #-udf-breakpoints brk #+udf-breakpoints udf pending-interrupt-trap)
            (emit-label not-interrputed))))))
 
 ;;;; memory accessor vop generators

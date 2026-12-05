@@ -868,7 +868,7 @@
                          (t
                           (prog1 (sap-ref-8 sap offset)
                             (incf offset)))))
-         (first-arg (ldb (byte 8 13) inst))
+         (first-arg (ldb sb-vm::trap-arg-byte inst))
          (first-offset (ldb (byte 5 0) first-arg))
          (first-sc (ldb (byte 2 5) first-arg))
          (length (sb-kernel::error-length error-number))
@@ -901,7 +901,7 @@
 
 (defun brk-control (chunk inst stream dstate)
   (declare (ignore inst chunk))
-  (let ((code (ldb (byte 8 5) (current-instruction dstate))))
+  (let ((code (ldb sb-vm::trap-code-byte (current-instruction dstate))))
     (flet ((nt (x) (if stream (note x dstate))))
       (case (if (> code error-trap)
                 error-trap
