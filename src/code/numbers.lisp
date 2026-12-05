@@ -2155,7 +2155,7 @@ and the number of 0 bits if INTEGER is negative."
       (do-mfuns sb-c::*untagged-unsigned-modular-class*)
       (do-mfuns sb-c::*untagged-signed-modular-class*)
       (do-mfuns sb-c::*tagged-modular-class*)))
-  `(progn ,@(sort (forms) #'string< :key #'cadr)))
+  (hash-cons `(progn ,@(sort (forms) #'string< :key #'cadr))))
 
 #-(or 64-bit 64-bit-registers)
 (defun sb-vm::ash-left-mod32 (integer amount)

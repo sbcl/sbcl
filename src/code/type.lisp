@@ -6003,6 +6003,12 @@ expansion happened."
                (t x))))
       (let ((low (normalize-low-zero low))
             (high (normalize-high-zero high)))
+        ;; Target COPY-CTYPE copies open-bound conses on hashset insertion, but
+        ;; host NEW-CTYPE does not; copy here so host FASL literal coalescing
+        ;; cannot leak into NUMERIC-UNION-TYPE-RANGES dumped by GENESIS.
+        #+sb-xc-host
+        (setq low (if (consp low) (list (car low)) low)
+              high (if (consp high) (list (car high)) high))
         (new-ctype numeric-union-type 0
                    (get-numtype-aspects complexp class format)
                    (case class
