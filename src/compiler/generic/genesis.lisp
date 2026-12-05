@@ -2297,15 +2297,16 @@ core and return a descriptor to it."
   ;; Collect fdefinitions that go with one symbol, e.g. (SETF CAR) and (CAS CAR)
   ;; using the host's code for manipulating a packed-info.
   ;; Do not add fdefns for symbols to the info. It goes in a slot.
-  (maphash (lambda (warm-name cold-fdefn)
-             (unless (symbolp warm-name)
-               (with-globaldb-name (key1 key2) warm-name
-                 :hairy (error "Hairy fdefn name in genesis: ~S" warm-name)
-                 :simple (setf (gethash key1 hashtable)
-                               (packed-info-insert
-                                (gethash key1 hashtable +nil-packed-infos+)
-                                key2 +fdefn-info-num+ cold-fdefn)))))
-           *cold-fdefn-objects*)
+  (loop for (warm-name . cold-fdefn)
+        in (sort (%hash-table-alist *cold-fdefn-objects*) #'<
+                 :key (lambda (x) (descriptor-bits (cdr x))))
+        do (unless (symbolp warm-name)
+             (with-globaldb-name (key1 key2) warm-name
+               :hairy (error "Hairy fdefn name in genesis: ~S" warm-name)
+               :simple (setf (gethash key1 hashtable)
+                             (packed-info-insert
+                              (gethash key1 hashtable +nil-packed-infos+)
+                              key2 +fdefn-info-num+ cold-fdefn)))))
   hashtable)
 
 (defun dump-packed-info (list)
@@ -3918,7 +3919,14 @@ III. initially undefined function references (alphabetically):
       CELL   CLASSOID  NAME
 ========== ==========  ====~%")
   (let ((dumped-classoids))
-      (dolist (x (sort (%hash-table-alist *classoid-cells*) #'string< :key #'car))
+      (dolist (x (sort (%hash-table-alist *classoid-cells*)
+                       (lambda (a b)
+                         (let ((sa (string (car a)))
+                               (sb (string (car b))))
+                           (or (string< sa sb)
+                               (and (string= sa sb)
+                                    (< (descriptor-bits (cdr a))
+                                       (descriptor-bits (cdr b)))))))))
         (destructuring-bind (name . cell) x
           (format t "~10,'0x ~:[          ~;~:*~10,'0X~]  ~S~%"
                   (descriptor-bits cell)
@@ -4043,11 +4051,20 @@ INDEX   LINK-ADDR       FNAME    FUNCTION  NAME
                     names)))
       ;; Sort by name
       (format t "~%~|~%II.A. defined functions (alphabetically):")
-      (output (sort (copy-list lines) #'string<
-                    :key (lambda (x) (fun-name-block-name (fifth x)))))
+      (output (sort (copy-list lines)
+                    (lambda (a b)
+                      (let ((na (string (fun-name-block-name (fifth a))))
+                            (nb (string (fun-name-block-name (fifth b)))))
+                        (or (string< na nb)
+                            (and (string= na nb)
+                                 (< (third a) (third b))))))))
       ;; Sort by address
       (format t "~|~%II.B. defined functions (numerically):")
-      (let ((sorted (sort (copy-list lines) #'< :key (lambda (x) (fourth x))))
+      (let ((sorted (sort (copy-list lines)
+                          (lambda (a b)
+                            (or (< (fourth a) (fourth b))
+                                (and (= (fourth a) (fourth b))
+                                     (< (third a) (third b)))))))
             (spans (make-hash-table)))
         (dolist (span *funaddr-range-table*)
           (setf (gethash (descriptor-bits (car span)) spans) (cdr span)))
