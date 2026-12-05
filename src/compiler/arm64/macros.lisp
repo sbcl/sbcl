@@ -298,21 +298,21 @@
            (return-from emit-error-break))
           (t
            (let ((first-value (car values)))
-             (inst brk (dpb (cond ((and (tn-p first-value)
-                                        (sc-is first-value descriptor-reg any-reg unsigned-reg signed-reg))
-                                   (pop values)
-                                   (dpb (sc-case first-value
-                                          (unsigned-reg 1)
-                                          (signed-reg 2)
-                                          (t 0))
-                                        (byte 2 5)
-                                        (tn-offset first-value)))
-                                  (t
-                                   zr-offset))
-                            (byte 8 8)
-                            (if (= kind error-trap)
-                                (+ kind code)
-                                kind)))
+             (inst brk
+                   (dpb (cond ((and (tn-p first-value)
+                                    (sc-is first-value descriptor-reg any-reg
+                                           unsigned-reg signed-reg))
+                               (pop values)
+                               (dpb (sc-case first-value
+                                      (unsigned-reg 1)
+                                      (signed-reg 2)
+                                      (t 0))
+                                    (byte 2 5)
+                                    (tn-offset first-value)))
+                              (t
+                               zr-offset))
+                        (byte 8 8)
+                        (if (= kind error-trap) (+ kind code) kind)))
              (unless (= kind error-trap)
                (inst byte code)))))
     (encode-internal-error-args values)
