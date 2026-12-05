@@ -5010,7 +5010,7 @@
                  ;; Could add pseudo-ops for .WORD, .INT, .QUAD, .OCTA just like gcc has.
                  ;; But it works fine to emit as a sequence of bytes
                  ;; FIXME: missing support for big-endian. Do we care?
-                 `(.byte ,@(loop repeat size
+                 `(.bytes ,(loop repeat size
                                  collect (prog1 (ldb (byte 8 0) val)
                                            (setf val (ash val -8))))))))))
 

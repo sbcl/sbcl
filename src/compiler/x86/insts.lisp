@@ -2399,7 +2399,7 @@
           label
           (if (eq (car constant) :jump-table)
               `(.lispwords ,(cdr constant))
-              `(.byte ,@(let ((val (cdr constant)))
+              `(.bytes ,(let ((val (cdr constant)))
                           (loop repeat size
                                 collect (prog1 (ldb (byte 8 0) val)
                                           (setf val (ash val -8))))))))))

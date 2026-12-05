@@ -2394,7 +2394,7 @@
                                      collect (prog1 (ldb (byte 8 0) val)
                                                (setf val (ash val -8))))))
                    #+big-endian (setq bytes (nreverse bytes))
-                   `(.byte ,@bytes)))))))
+                   `(.bytes ,bytes)))))))
 
 (defun sb-vm:fixup-code-object (code offset value kind flavor)
   (declare (type index offset))
