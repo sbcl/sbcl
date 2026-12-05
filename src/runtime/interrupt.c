@@ -1811,8 +1811,8 @@ extern void restore_sbcl_signals () {
  * over the trap and keep executing).
  * In the absence of a chained handler, fail cleanly via lose().
  * I have not ascertained correctness of this predicate below for architectures
- * other than x86-64, but the reasoning seems universally correct - don't handle
- * synchronous signals that we don't understand */
+ * other than arm64 and x86-64, but the reasoning seems universally correct - don't
+ * handle synchronous signals that we don't understand */
 
 #ifdef LISP_FEATURE_X86_64
 static bool ll_signal_is_for_lisp(int signal, os_context_t *context)
@@ -1822,6 +1822,17 @@ static bool ll_signal_is_for_lisp(int signal, os_context_t *context)
     if (signal == SIGTRAP) --pc; // INT3 points _after_ the trapping instruction
     if (gc_managed_heap_space_p(pc)
         || pc == (uword_t)do_pending_interrupt) return 1;
+    return 0;
+}
+#elif defined LISP_FEATURE_ARM64
+static bool ll_signal_is_for_lisp(int signal, os_context_t *context)
+{
+    if (signal != SIGILL && signal != SIGTRAP) return 1; // sure, just do it
+    uword_t pc = os_context_pc(context);
+    if (gc_managed_heap_space_p(pc)
+        || pc == (uword_t)do_pending_interrupt) return 1;
+    struct thread *th = get_sb_vm_thread();
+    if (th && th->breakpoint_misc && pc == (uword_t)th->breakpoint_misc) return 1;
     return 0;
 }
 #else
