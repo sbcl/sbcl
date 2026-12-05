@@ -1388,7 +1388,6 @@
     (bogus-debug-fun
      (bogus-debug-fun-%name debug-fun))))
 
-(sb-impl:define-thread-local *current-internal-error* nil)
 (defun interrupted-frame-error (frame &aux (err *current-internal-error*))
   (when (and err
              (compiled-frame-p frame)
@@ -3646,7 +3645,7 @@
   (values))
 
 ;;; True while this thread handles a breakpoint trap.
-(defvar *handling-breakpoint* nil)
+(sb-impl:define-thread-local *handling-breakpoint* nil)
 
 ;;; The C handler for interrupts calls this when it has a
 ;;; debugging-tool break instruction. This does *not* handle all

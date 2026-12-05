@@ -13,6 +13,8 @@
 (declaim (ftype (function (integer) (or symbol (eql 0))) symbol-from-tls-index))
 
 (sb-impl:define-thread-local *current-internal-error-context*)
+(sb-impl:define-thread-local sb-kernel::*current-internal-error-args*)
+(sb-impl:define-thread-local sb-di::*current-internal-error* nil)
 
 (defmacro with-pinned-context-code-object
     ((&optional (context '*current-internal-error-context*))

@@ -41,7 +41,6 @@
 ;;; and inspecting code around PC for the error number may yield wrong
 ;;; results.
 (sb-impl:define-thread-local *current-internal-trap-number*)
-(sb-impl:define-thread-local *current-internal-error-args*)
 
 #+undefined-fun-restarts
 (defun restart-undefined (name condition fdefn-or-symbol context)
