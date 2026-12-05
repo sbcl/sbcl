@@ -1676,8 +1676,9 @@ core and return a descriptor to it."
                        "SB-EXT" "SB-GRAY" "SB-PROFILE")))
             (t
              (let ((package (find-package name)))
-               (values (package-nicknames package)
-                       (documentation package t)
+               (values (sort (copy-list (package-nicknames package)) #'string<)
+                       (or (gethash name sb-cold:*package-docstrings*)
+                           (documentation package t))
                        (package-id-generator name)
                        (sort (package-shadowing-symbols package) #'string<)
                        ;; SB-COREFILE is not actually part of

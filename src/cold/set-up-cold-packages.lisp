@@ -364,19 +364,28 @@
 (defun check-no-new-cl-symbols ()
   (assert (equal *package-symbol-counts* (compute-cl-package-symbol-counts))))
 
-(export '*undefined-fun-allowlist*)
+(export '(*undefined-fun-allowlist* *package-docstrings*))
 (defvar *undefined-fun-allowlist* (make-hash-table :test 'equal))
+(defvar *package-docstrings* (make-hash-table :test 'equal))
 
 (hide-host-packages)
 (let ((*readtable* (copy-readtable *xc-readtable*))
-      (fun (get-macro-character #\" *xc-readtable*)))
+      (fun (get-macro-character #\" *xc-readtable*))
+      (*package* *package*))
   ;; Sleazy way to substitute "XC-STRICT-CL" for "CL".
   (set-macro-character #\" (lambda (stream char)
                              (let ((string (funcall fun stream char)))
                                (if (string= string "CL")
                                    "XC-STRICT-CL"
                                    string))))
-  (load (find-bootstrap-file "^exports.lisp")))
+  (with-open-file (stream (find-bootstrap-file "^exports.lisp"))
+    (loop for form = (read stream nil stream)
+          until (eq form stream)
+          do (when (and (consp form) (eq (car form) 'defpackage))
+               (let ((doc (second (assoc :documentation (cddr form)))))
+                 (when doc
+                   (setf (gethash (string (second form)) *package-docstrings*) doc))))
+             (eval form))))
 (unhide-host-format-funs)
 
 (setf (macro-function 'xc-strict-cl:defun)
