@@ -458,10 +458,13 @@
 (defun hashset-insert-if-absent (hashset key copier)
   (or (hashset-find hashset key)
       (if (not (hashset-mutex hashset))
-          (hashset-insert hashset (funcall copier key))
+          (hashset-insert hashset (sb-thread:barrier (:write)
+                                    ;; Should be fully allocated before inserting
+                                    (funcall copier key)))
           (with-system-mutex ((hashset-mutex hashset))
             (or (hashset-find hashset key)
-                (hashset-insert hashset (funcall copier key)))))))
+                (hashset-insert hashset (sb-thread:barrier (:write)
+                                          (funcall copier key))))))))
 
 (defun map-hashset (function hashset)
   (declare (dynamic-extent function))
