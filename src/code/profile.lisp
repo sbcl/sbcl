@@ -487,7 +487,7 @@ uncalled profiled functions are listed."
 ;;; that I (WHN) use for my own experimentation, but it might
 ;;; become supported someday. Comments?)
 (declaim (type unsigned-byte *timer-overhead-iterations*))
-(defparameter *timer-overhead-iterations*
+(define-load-time-global *timer-overhead-iterations*
   500000)
 
 ;;; a dummy function that we profile to find profiling overhead
