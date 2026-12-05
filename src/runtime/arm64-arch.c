@@ -25,7 +25,7 @@
 void arch_skip_instruction(os_context_t *context)
 {
     uint32_t trap_instruction = *(uint32_t *)OS_CONTEXT_PC(context);
-    unsigned code = trap_instruction >> 5 & 0xFF;
+    unsigned code = ARM64_TRAP_CODE(trap_instruction);
     OS_CONTEXT_PC(context) += 4;
     switch (code)
     {
@@ -60,7 +60,7 @@ unsigned int arch_install_breakpoint(void *pc)
     unsigned int *ptr = (unsigned int *)pc;
     unsigned int result = *ptr;
 
-    *ptr = (0x6a1 << 21) | (trap_Breakpoint << 5);
+    *ptr = ARM64_ENCODE_TRAP(trap_Breakpoint);
 
     os_flush_icache((os_vm_address_t) pc, sizeof(unsigned int));
     THREAD_JIT_WP(1);
@@ -333,13 +333,12 @@ static void
 sigtrap_handler(int signal, siginfo_t *siginfo, os_context_t *context)
 {
     uint32_t trap_instruction = *(uint32_t *)OS_CONTEXT_PC(context);
-    unsigned code = trap_instruction >> 5 & 0xFF;
-    if ((trap_instruction >> 21) != 0x6A1) {
+    if (!ARM64_TRAP_P(trap_instruction)) {
         lose("Unrecognized trap instruction %08x in sigtrap_handler() (PC: %p)",
              trap_instruction, (void*)OS_CONTEXT_PC(context));
     }
 
-    handle_trap(context, code);
+    handle_trap(context, ARM64_TRAP_CODE(trap_instruction));
 }
 #endif
 

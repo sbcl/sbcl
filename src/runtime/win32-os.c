@@ -808,11 +808,8 @@ handle_breakpoint_trap(os_context_t *ctx, struct thread* self)
     uint32_t trap_instruction = *(uint32_t *)OS_CONTEXT_PC(ctx);
     unsigned int trap;
 
-    // Check for BRK instruction format used by SBCL. The high bits are
-    // 11010100001, which is 0x6a1.
-    if ((trap_instruction >> 21) == 0x6a1) {
-        // Extract 8-bit trap code from bits 5..12 (matching sigtrap_handler on Linux)
-        trap = (trap_instruction >> 5) & 0xFF;
+    if (ARM64_TRAP_P(trap_instruction)) {
+        trap = ARM64_TRAP_CODE(trap_instruction);
     } else {
         // Not a recognized SBCL trap, could be a debugger breakpoint
         // or a real illegal instruction. Let other handlers deal with it.

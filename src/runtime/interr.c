@@ -247,7 +247,7 @@ void skip_internal_error (os_context_t *context) {
 
 #ifdef LISP_FEATURE_ARM64
     /* See SB-VM::EMIT-ERROR-BREAK for the scheme */
-    unsigned char first_arg = trap_instruction >> 13 & 0xFF;
+    unsigned char first_arg = ARM64_TRAP_FIRST_ARG(trap_instruction);
     if (first_arg != 31 && nargs) {
         nargs--;
     }
@@ -337,7 +337,7 @@ describe_internal_error(os_context_t *context)
 #ifdef LISP_FEATURE_ARM64
     /* See SB-VM::EMIT-ERROR-BREAK for the scheme */
     uint32_t trap_instruction = *(uint32_t *)ptr;
-    unsigned char trap = trap_instruction >> 5 & 0xFF;
+    unsigned char trap = ARM64_TRAP_CODE(trap_instruction);
     ptr += 4;
 #elif defined(LISP_FEATURE_PPC64) && defined(LISP_FEATURE_LITTLE_ENDIAN) || defined(LISP_FEATURE_LOONGARCH64)
     unsigned char trap = *(ptr-4);
@@ -359,7 +359,7 @@ describe_internal_error(os_context_t *context)
     count = internal_error_nargs[code];
 
 #ifdef LISP_FEATURE_ARM64
-    unsigned char first_arg = trap_instruction >> 13 & 0xFF;
+    unsigned char first_arg = ARM64_TRAP_FIRST_ARG(trap_instruction);
     unsigned char first_offset = first_arg & 0x1F;
     unsigned char first_sc = first_arg >> 5;
     if (first_arg != 31) {
