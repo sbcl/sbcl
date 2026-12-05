@@ -1824,7 +1824,7 @@ static bool ll_signal_is_for_lisp(int signal, os_context_t *context)
         || pc == (uword_t)do_pending_interrupt) return 1;
     return 0;
 }
-#elif defined LISP_FEATURE_ARM64
+#elif defined LISP_FEATURE_ARM64 && !defined LISP_FEATURE_DARWIN
 static bool ll_signal_is_for_lisp(int signal, os_context_t *context)
 {
     if (signal != SIGILL && signal != SIGTRAP) return 1; // sure, just do it
