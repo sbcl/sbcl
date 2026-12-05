@@ -65,15 +65,27 @@ void ARENA_DISPOSE_MEMORY(void* addr, size_t size)
 }
 #endif
 
-#define CHUNK_ALIGN 4096
-
 lispobj sbcl_new_arena(size_t size, int hidable)
 {
     // First 3 objects in the arena:
     //   Arena
     //   Mutex
     //   Memblk
-    struct arena* arena = ARENA_GET_OS_MEMORY(size);
+    uword_t alignment;
+    size_t alloc_size;
+    struct arena* arena;
+    if (hidable) {
+        // Use os_allocate() rather than malloc() so mprotect() operates on
+        // OS-page-aligned memory outside the malloc heap. Reserve one leading
+        // page for the arena/mutex/memblk headers so they stay accessible.
+        alignment = os_reported_page_size;
+        alloc_size = alignment + ALIGN_UP(size, alignment);
+        arena = (void*)os_allocate(alloc_size);
+    } else {
+        alignment = 2*N_WORD_BYTES;
+        alloc_size = size;
+        arena = ARENA_GET_OS_MEMORY(alloc_size);
+    }
     memset(arena, 0, sizeof *arena);
     arena->header = ((sizeof (struct arena) / N_WORD_BYTES) << INSTANCE_LENGTH_SHIFT)
       | INSTANCE_WIDETAG;
@@ -96,13 +108,12 @@ lispobj sbcl_new_arena(size_t size, int hidable)
 #endif
     char* mem_base = (char*)block + sizeof *block;
     // Prevent user allocations from starting at an address that is not
-    // a multiple of 4k. In this manner it is possible to mprotect
-    // all user allocations instead of having to skip the first batch
-    // so that the arena struct always remains accessible.
-    uword_t alignment = hidable ? CHUNK_ALIGN : 2*N_WORD_BYTES;
+    // a multiple of the OS page size. In this manner it is possible to
+    // mprotect all user allocations instead of having to skip the first
+    // batch so that the arena struct always remains accessible.
     char* aligned_mem_base = PTR_ALIGN_UP(mem_base, alignment);
     block->freeptr = block->allocator_base = aligned_mem_base;
-    char *limit = (char*)arena + size;
+    char *limit = (char*)arena + alloc_size;
     char *aligned_limit = PTR_ALIGN_DOWN(limit, alignment);
     block->limit = aligned_limit;
     block->next = NULL;
@@ -123,7 +134,8 @@ void arena_release_memblks(lispobj arena_taggedptr)
     struct arena* arena = ARENA(arena_taggedptr);
     // Avoid a race with GC in scavenge_arenas(). We're messing up the chain
     // of blocks and can't have anything else looking at them.
-    if (arena->hidden) { // 0 = non-hidable, nonzero = hideable and possibly hidden
+    bool hidable = arena->hidden != 0; // 0 = non-hidable, nonzero = hidable
+    if (hidable) {
         __attribute__((unused)) lispobj old_hidden
             = __sync_val_compare_and_swap(&arena->hidden, NIL, LISP_T);
         gc_assert(old_hidden == NIL);
@@ -133,7 +145,8 @@ void arena_release_memblks(lispobj arena_taggedptr)
     struct arena_memblk* block = first->next;
     while (block) {
         struct arena_memblk* next = block->next;
-        ARENA_DISPOSE_MEMORY(block, arena->uw_growth_amount);
+        if (hidable) os_deallocate((os_vm_address_t)block, block->limit - (char*)block);
+        else ARENA_DISPOSE_MEMORY(block, arena->uw_growth_amount);
         block = next;
     }
     arena->uw_current_block = arena->uw_first_block;
@@ -143,7 +156,8 @@ void arena_release_memblks(lispobj arena_taggedptr)
     block = (void*)arena->uw_huge_objects;
     while (block) {
         struct arena_memblk* next = block->next;
-        free(block);
+        if (hidable) os_deallocate((os_vm_address_t)block, block->limit - (char*)block);
+        else free(block);
         block = next;
     }
     arena->uw_huge_objects = 0;
@@ -178,7 +192,12 @@ void sbcl_delete_arena(lispobj arena_taggedptr)
         }
         release_gc_page_table_lock();
     }
-    ARENA_DISPOSE_MEMORY(arena, arena->uw_original_size);
+    if (arena->hidden) {
+        struct arena_memblk* first = (void*)arena->uw_first_block;
+        os_deallocate((os_vm_address_t)arena, first->limit - (char*)arena);
+    } else {
+        ARENA_DISPOSE_MEMORY(arena, arena->uw_original_size);
+    }
 }
 
 static page_index_t close_heap_region(struct alloc_region* r, int page_type) {
@@ -261,23 +280,25 @@ void switch_to_arena(lispobj arena_taggedptr)
 void* extend_lisp_arena(struct arena* a, long request, int oversized)
 {
     bool hidable = a->hidden == NIL;
-    long alloc_size = request;
+    // Alignment serves the needs of hide/unhide because mprotect()
+    // operates only on boundaries as dictated by the OS and/or CPU.
+    uword_t alignment = hidable ? (uword_t)os_reported_page_size : 2*N_WORD_BYTES;
+    long alloc_size;
     char* new_mem;
-    // For a huge object, ensure that there will be adequate space after aligning
-    // the bounds. Don't worry about it for a regular extension block though
-    // because there's no chance that the current request won't fit.
-    // Moreover, use malloc() for oversized objects instead of the macro
-    // because we don't actually remember the originally requested size
-    // to pass to ARENA_DISPOSE_MEMORY in arena_release_memblks
-    if (oversized) {
-        alloc_size = hidable ? (request + 3*CHUNK_ALIGN) :
-                     (long)(request + sizeof (struct arena_memblk)
-                            + 2*N_WORD_BYTES);
+    if (hidable) {
+        if (!oversized) gc_assert(request == (long)a->uw_growth_amount);
+        alloc_size = (long)(alignment + ALIGN_UP((uword_t)request, alignment));
+        new_mem = os_allocate(alloc_size);
+    } else if (oversized) {
+        // Use malloc() for oversized objects instead of the macro because we
+        // don't actually remember the originally requested size to pass to
+        // ARENA_DISPOSE_MEMORY in arena_release_memblks.
+        alloc_size = (long)(request + sizeof (struct arena_memblk) + 2*N_WORD_BYTES);
         new_mem = malloc(alloc_size);
     } else {
         gc_assert(request == (long)a->uw_growth_amount);
-        new_mem = ARENA_GET_OS_MEMORY(request);
         alloc_size = request;
+        new_mem = ARENA_GET_OS_MEMORY(request);
     }
     if (new_mem == 0) {
         ARENA_MUTEX_RELEASE(a);
@@ -285,9 +306,6 @@ void* extend_lisp_arena(struct arena* a, long request, int oversized)
     }
     struct arena_memblk* extension= (void*)new_mem;
     char* mem_base = new_mem + sizeof (struct arena_memblk);
-    // Alignment serves the needs of hide/unhide because mprotect()
-    // operates only on boundaries as dictated by the OS and/or CPU.
-    uword_t alignment = hidable ? CHUNK_ALIGN : 2*N_WORD_BYTES;
     char* aligned_mem_base = PTR_ALIGN_UP(mem_base, alignment);
     extension->freeptr = extension->allocator_base = aligned_mem_base;
     char* limit = new_mem + alloc_size;
@@ -654,8 +672,7 @@ static int count_arena_objects(lispobj arena, int *pnchunks)
     int nchunks = 0;
     do {
         ++nchunks;
-        lispobj* where = (void*)ALIGN_UP(((uword_t)blk + sizeof (struct arena_memblk)),
-                                         CHUNK_ALIGN);
+        lispobj* where = (void*)blk->allocator_base;
         lispobj* limit = (void*)blk->freeptr;
         while (where < limit) {
             if (*where == (uword_t)-1) { // filler
@@ -685,9 +702,11 @@ void arena_mprotect(lispobj arena, int option)
     struct arena* a = ARENA(arena);
     struct arena_memblk* blk = (void*)a->uw_first_block;
     do {
-        char* base = PTR_ALIGN_UP((char*)blk + sizeof (struct arena_memblk), CHUNK_ALIGN);
-        char* limit = (void*)blk->limit;
-        mprotect(base, limit-base, prot);
+        char* base = blk->allocator_base;
+        char* limit = blk->limit;
+        if (mprotect(base, limit - base, prot) != 0)
+            lose("arena_mprotect(%p, %#lx, %d) failed: %s",
+                 base, (unsigned long)(limit - base), prot, strerror(errno));
         // the block itself is not within [base,limit] and so can be read even if prot==PROT_NONE
         blk = blk->next;
     } while (blk);
@@ -700,15 +719,14 @@ lispobj arena_find_containing_object(lispobj arena, char* ptr)
     struct arena* a = ARENA(arena);
     struct arena_memblk* blk = (void*)a->uw_first_block;
     do {
-        lispobj* where = (void*)ALIGN_UP(((uword_t)blk + sizeof (struct arena_memblk)),
-                                         CHUNK_ALIGN);
+        lispobj* where = (void*)blk->allocator_base;
         lispobj* limit = (void*)blk->freeptr;
         while (where < limit) {
             if (*where == (uword_t)-1) { // filler
                 where += 2;
             } else {
                 sword_t objsize = object_size(where);
-                if (ptr >= (char*)where && ptr < (char*)where + objsize)
+                if (ptr >= (char*)where && ptr < (char*)(where + objsize))
                     return compute_lispobj(where);
                 where += objsize;
             }
