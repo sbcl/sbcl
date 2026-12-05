@@ -767,7 +767,18 @@
                  (frob-leaf leaf (leaf-info leaf) gensym-p)))
              (more-var-p (dumped)
                (let ((info (lambda-var-arg-info (dumped-var-var dumped))))
-                 (and info (memq (arg-info-kind info) '(:more-context :more-count))))))
+                 (and info (memq (arg-info-kind info) '(:more-context :more-count)))))
+             (name< (a b)
+               (and (not (eq a b))
+                    (let ((pa (sb-xc:symbol-package a))
+                          (pb (sb-xc:symbol-package b)))
+                      (cond ((eq pa pb)
+                             (string< (symbol-name a) (symbol-name b)))
+                            ((not pa) t)
+                            ((not pb) nil)
+                            (t
+                             (string< (sb-xc:package-name pa)
+                                      (sb-xc:package-name pb))))))))
       (when (>= level 1)
         (do-environment-ir2-blocks (2block (lambda-environment fun))
           (let ((block (ir2-block-block 2block)))
@@ -796,15 +807,7 @@
       (let* ((all-vars (vars))
              (more-vars (remove-if-not #'more-var-p all-vars))
              (other-vars (remove-if #'more-var-p all-vars))
-             (sorted (stable-sort
-                      (sort other-vars #'string<
-                            :key (lambda (x)
-                                   (symbol-name (dumped-var-name x))))
-                      #'string<
-                      :key (lambda (x)
-                             (let ((package (sb-xc:symbol-package (dumped-var-name x))))
-                               (when package
-                                 (sb-xc:package-name package))))))
+             (sorted (stable-sort other-vars #'name< :key #'dumped-var-name))
              (prev-name nil)
              (i 0)
              ;; XEPs don't have any useful variables
