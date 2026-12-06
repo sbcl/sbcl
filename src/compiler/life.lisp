@@ -304,7 +304,7 @@
              (tn-ref-across op)))
         ((null op))
       (let ((tn (tn-ref-tn op)))
-        (unless (member (tn-kind tn) '(:unused :constant))
+        (unless (member (tn-kind tn) '(:component :environment :constant :unused))
           ;; A TN could be used more than once in :more.
           (unless (find-in #'global-conflicts-next-blockwise tn
                            (ir2-block-global-tns block)
