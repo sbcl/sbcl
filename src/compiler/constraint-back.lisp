@@ -23,14 +23,14 @@
                    (memq kind '(eq < >)))
           (try (invert-operator kind) constraint lvar)))))
 
-(defun add-back-constraint (gen kind x y target)
+(defun add-back-constraint (gen kind x y target &optional not-p)
   (when x
     (let ((var (if (lambda-var-p x)
                    x
                    (ok-lvar-lambda-var x gen))))
       (if var
-          (conset-add-constraint-to-eql gen kind var y nil target)
-          (constraint-propagate-back x kind y gen target nil)))))
+          (conset-add-constraint-to-eql gen kind var y not-p target)
+          (constraint-propagate-back x kind y gen target not-p)))))
 
 (defun numeric-contagion-constraint-back (x y gen constraint consequent alternative &key
                                                                                       complex-p
@@ -605,16 +605,21 @@
                   (conset-add-constraint-to-eql gen 'typep var (specifier-type '(and array (not vector)))
                                                 nil consequent)))))))))
 
+(defun constraint-bounds (constraint)
+  (flet ((type-bounds (type)
+           (let ((int (type-approximate-interval type)))
+             (when int
+               (values (interval-low int) (interval-high int))))))
+    (typecase constraint
+      (lvar (type-bounds (lvar-type constraint)))
+      (ctype (type-bounds constraint))
+      (constant (let ((val (constant-value constraint)))
+                  (when (realp val) (values val val)))))))
+
 (defoptimizer (logcount constraint-propagate-back) ((x) node nth-value kind constraint gen consequent)
   (declare (ignore nth-value))
   (flet ((add (&optional strict)
-           (let* ((lo (typecase constraint
-                        (lvar
-                         (interval-low (type-approximate-interval (lvar-type constraint))))
-                        (ctype
-                         (interval-low (type-approximate-interval constraint)))
-                        (constant
-                         (constant-value constraint))))
+           (let* ((lo (constraint-bounds constraint))
                   (lo-num (type-bound-number lo)))
              (when (and (realp lo-num)
                         (<= 0 lo-num 4096))
@@ -636,3 +641,72 @@
        (add))
       (>
        (add t)))))
+
+(defoptimizer (integer-length constraint-propagate-back)
+    ((x) node nth-value kind constraint gen consequent alternative)
+  (declare (ignore nth-value))
+  (let ((var (ok-lvar-lambda-var x gen)))
+    (when var
+      (multiple-value-bind (lo hi) (constraint-bounds constraint)
+        (let ((lo-num (type-bound-number lo))
+              (hi-num (type-bound-number hi)))
+          (flet ((lower (strict)
+                   (when lo-num
+                     (let ((n (if (or strict (consp lo))
+                                  (1+ (floor lo-num))
+                                  (ceiling lo-num))))
+                       (when (<= 1 n 4096)
+                         n))))
+                 (upper (strict)
+                   (when hi-num
+                     (let ((m (if (or strict (consp hi))
+                                  (1- (ceiling hi-num))
+                                  (floor hi-num))))
+                       (when (<= m 4096)
+                         m))))
+                 (add (target n m)
+                   (when (and target
+                              (or n m))
+                     (let ((type (cond ((and m
+                                             (or (< m 0)
+                                                 (and n (> n m))))
+                                        *empty-type*)
+                                       (t
+                                        (multiple-value-bind (pos-lo neg-hi)
+                                            (if n
+                                                (let ((p (ash 1 (1- n))))
+                                                  (values p (lognot p)))
+                                                (values 0 -1))
+                                          (multiple-value-bind (pos-hi neg-lo)
+                                              (if m
+                                                  (let ((p (ash 1 m)))
+                                                    (values (1- p) (- p))))
+                                            (type-union (make-numeric-type 'integer neg-lo neg-hi)
+                                                        (make-numeric-type 'integer pos-lo pos-hi))))))))
+                       (add-back-constraint gen 'typep var type target)
+                       type))))
+            (case kind
+              ((= eq eql typep)
+               (let ((conseq (add consequent (lower nil) (upper nil))))
+                 (when (and alternative
+                            conseq
+                            (neq conseq *empty-type*)
+                            (or (not lo-num) (<= lo-num 4096))
+                            (or (not hi-num) (<= hi-num 4096))
+                            (if (eq kind 'typep)
+                                (and (numeric-type-p constraint) ;; no gaps
+                                     (rational-type-p constraint))
+                                (and lo-num hi-num
+                                     (= lo-num hi-num)
+                                     (not (consp lo))
+                                     (not (consp hi))
+                                     (if (eq kind '=)
+                                         (= lo-num (floor lo-num))
+                                         (integerp lo-num)))))
+                   (add-back-constraint gen 'typep var conseq alternative t))))
+              (>
+               (add consequent (lower t) nil)
+               (add alternative nil (upper nil)))
+              (<
+               (add consequent nil (upper t))
+               (add alternative (lower nil) nil)))))))))

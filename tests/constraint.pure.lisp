@@ -2868,14 +2868,88 @@
 
 (with-test (:name :logcount-back)
   (assert-type
-   (lambda (mask)
-     (if (= (logcount mask) 1)
-         mask
+   (lambda (i)
+     (if (= (logcount i) 1)
+         i
          (error "")))
    (or (integer * -2) (integer 1)))
   (assert-type
-   (lambda (mask)
-     (if (> (logcount mask) 1)
-         mask
+   (lambda (i)
+     (if (> (logcount i) 1)
+         i
          (error "")))
    (or (integer * -4) (integer 3))))
+
+(with-test (:name :integer-length-back)
+  (assert-type
+   (lambda (i)
+     (let ((l (integer-length i)))
+       (if (= l 0)
+           i
+           (error "~a" i))))
+   (integer -1 0))
+  (assert-type
+   (lambda (i)
+     (let ((l (integer-length i)))
+       (if (= l 3)
+           i
+           (error "~a" i))))
+   (or (integer -8 -5) (integer 4 7)))
+  (assert-type
+   (lambda (i)
+     (let ((l (integer-length i)))
+       (if (> l 0)
+           i
+           (error "~a" i))))
+   (or (integer * -2) (integer 1)))
+  (assert-type
+   (lambda (i)
+     (let ((l (integer-length i)))
+       (if (> l 10)
+           i
+           (error "~a" i))))
+   (or (integer * -1025) (integer 1024)))
+  (assert-type
+   (lambda (i)
+     (declare (fixnum i))
+     (let ((l (integer-length i)))
+       (if (< l 4)
+           i
+           (error "~a" i))))
+   (integer -8 7))
+  (assert-type
+   (lambda (i)
+     (let ((l (integer-length i)))
+       (if (> l 3)
+           (error "~a" i)
+           i)))
+   (integer -8 7))
+  (assert-type
+   (lambda (i)
+     (let ((l (integer-length i)))
+       (if (< l 4)
+           (error "~a" i)
+           i)))
+   (or (integer * -9) (integer 8)))
+  (assert-type
+   (lambda (i)
+     (let ((l (integer-length i)))
+       (if (typep l '(integer 2 4))
+           i
+           (error "~a" i))))
+   (or (integer -16 -3) (integer 2 15)))
+  (assert-type
+   (lambda (i)
+     (let ((l (integer-length i)))
+       (if (typep l '(real (1.0) (4.0)))
+           i
+           (error "~a" i))))
+   (or (integer -8 -3) (integer 2 7)))
+  (assert-type
+   (lambda (i)
+     (declare ((unsigned-byte 8) i))
+     (let ((l (integer-length i)))
+       (if (= l 3)
+           i
+           (error "~a" i))))
+   (integer 4 7)))
