@@ -330,7 +330,8 @@ testable_search_for_executable(const char *argv0, char *buffer)
      * argv0 values containing slashes. */
     start = getenv("PATH");
     while (start) {
-        size_t len, len2;
+        size_t len;
+        int len2;
         char const *end;
 
         end = strchr(start, ':');
@@ -339,7 +340,8 @@ testable_search_for_executable(const char *argv0, char *buffer)
         len = end ? (size_t)(end - start) : strlen(start);
         /* If the component ends in "/", don't insert a slash. */
         len2 = (len && start[len-1] == '/') ? 0 : 1;
-        if (pathf(buffer, "%.*s%.*s%s", len, start, len2, "/", argv0) &&
+        if (len < PATHSZ &&
+            pathf(buffer, "%.*s%.*s%s", (int)len, start, len2, "/", argv0) &&
             access(buffer, accmode) == 0)
             return buffer;
 
