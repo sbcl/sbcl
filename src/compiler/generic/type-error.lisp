@@ -82,6 +82,16 @@
       cerror-trap
       (error-number-or-lose 'check-type-error)
       (list r var type))))
+
+#+(or arm64 x86-64 x86) ;; can continue after cerror-trap
+(define-vop ()
+  (:translate bogus-arg-to-values-list-error)
+  (:args (list :scs (any-reg descriptor-reg)))
+  (:arg-types *)
+  (:vop-var vop)
+  (:save-p :compute-only)
+  (:generator 3
+    (cerror-call vop 'bogus-arg-to-values-list-error list)))
 
 #+(or immobile-space permgen) ; i.e. can LAYOUT instance have immediate SC
 (defun type-err-type-tn-loadp (thing)

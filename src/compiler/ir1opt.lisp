@@ -3939,6 +3939,83 @@ not inlined.")
                                (compiler-warn "Argument of type ~s cannot be used as a keyword."
                                               (type-specifier (lvar-type lvar))))))))))
 
+;;; Return the name of a function that receives a &REST arg pre-bundled into a list.
+;;; It looks a little threadbare now, pending implementation of additional transforms.
+(defun mv-call-list-helper-for-name (name)
+  (case name
+    (append 'sb-impl::append-lists)))
+
+;;; Return generalized boolean if NODE can be transformed from (APPLY #'somefun arg1 ... argN)
+;;; into approximately (SOMEFUN-list `(,arg1 ,arg2 ... ,@argN)) - but without the consing
+;;; implied by use of backquote in the preceding formulation.
+(defun mv-call-list-transform-p (node)
+  (let* ((fun (basic-combination-fun node))
+         (uses (lvar-uses fun))
+         (name (and (ref-p uses) (lvar-fun-name fun))))
+    (mv-call-list-helper-for-name name)))
+
+;;; Build a form that passes LEADING-TEMPS followed by TAIL-TEMP as a single
+;;; list to CALL-FN.  This is needed for situations where the user's code resembles
+;;; (apply #'append arg1 arg2 other-args) - we need to construct a single list that can
+;;; be passed to APPEND-LISTS.
+(defun wrap-leading-apply-args (leading-temps tail-temp call-fn)
+  (if leading-temps
+      (let ((bundle (gensym)))
+        ;; LEADING-TEMPS and TAIL-TEMP are bound outside this DX-LET,
+        ;; so dynamic-extent applies only to the wrapper cons cells.
+        `(dx-let ((,bundle (list* ,@leading-temps ,tail-temp)))
+           ,(funcall call-fn bundle)))
+      (funcall call-fn tail-temp)))
+
+(defun ir1-optimize-mv-call-known-fun (node)
+  (binding* ((helper (mv-call-list-transform-p node) :exit-if-null)
+             (leading-count (count-values node nil t) :exit-if-null)
+             (last-arg (car (last (basic-combination-args node))) :exit-if-null)
+             (last-use (lvar-uses last-arg))
+             (() (and (combination-p last-use)
+                      (not (node-to-be-deleted-p last-use))
+                      (ref-p (lvar-uses (combination-fun last-use)))
+                      (eq (lvar-fun-name (combination-fun last-use)) 'values-list)
+                      (singleton-p (combination-args last-use)))
+                 :exit-if-null)
+             (list-lvar (first (combination-args last-use)))
+             (list-type (lvar-type list-lvar))
+             (() (neq list-type *empty-type*) :exit-if-null))
+    ;; Drop the synthetic LIST cast inserted by VALUES-LIST's call-type check
+    ;; so the helper signals VALUES-LIST-ARGUMENT-ERROR (with its CONTINUE
+    ;; restart) rather than a caller-side OBJECT-NOT-LIST-ERROR.
+    (let ((list-use (lvar-uses list-lvar)))
+      (when (and (cast-p list-use)
+                 (null (cast-context list-use))
+                 (eq (node-source-path list-use) (node-source-path last-use))
+                 (type= (single-value-type (cast-asserted-type list-use))
+                        (specifier-type 'list)))
+        (delete-cast list-use nil)
+        (setf list-type (lvar-type list-lvar))))
+    ;; Replace (values-list lists) with (values lists), preserving primary-value
+    ;; truncation of LISTS while giving NODE a fixed argument count.
+    (change-ref-leaf (lvar-uses (combination-fun last-use))
+                     (find-free-fun 'values "VALUES-LIST"))
+    (setf (combination-kind last-use) :full)
+    (derive-node-type last-use (make-single-value-type list-type) :from-scratch t)
+    (reoptimize-node last-use)
+    (with-ir1-environment-from-node node
+      (let* ((leading-temps (make-gensym-list leading-count))
+             (tail-temp (gensym "LIST"))
+             (ignore (gensym))
+             (body (wrap-leading-apply-args
+                    leading-temps tail-temp
+                    (lambda (arg) `(,helper ,arg))))
+             (new-fun (ir1-convert-inline-lambda
+                       `(lambda (&optional ,@leading-temps ,tail-temp &rest ,ignore)
+                          (declare (ignore ,ignore))
+                          ,body))))
+        (change-ref-leaf (lvar-uses (basic-combination-fun node)) new-fun)
+        (aver (eq (basic-combination-kind node) :full))
+        (locall-analyze-component *current-component*)
+        (aver (eq (basic-combination-kind node) :local))
+        t))))
+
 (defun ir1-optimize-mv-call (node)
   (let* ((fun (basic-combination-fun node))
          (uses (lvar-uses (basic-combination-fun node)))
@@ -3966,9 +4043,11 @@ not inlined.")
             (aver (eq (basic-combination-kind node) :full))
             (locall-analyze-component *current-component*)
             (aver (eq (basic-combination-kind node) :local))))
-        ;; The total argument count is not known, but all the known
-        ;; values can already cause a conflict.
-        (check-mv-call-arguments node)))
+        ;; The total argument count is not known, but try rewriting known
+        ;; variadic APPLYs to constant-stack helpers; otherwise check the
+        ;; known values for conflicts.
+        (unless (ir1-optimize-mv-call-known-fun node)
+          (check-mv-call-arguments node))))
   (values))
 
 ;;; m-v-bind where the form's lvar has multiple uses cannot be

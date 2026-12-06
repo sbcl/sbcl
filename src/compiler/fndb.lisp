@@ -132,6 +132,7 @@
 ;;; represented by a call to VALUES.
 (defknown values (&rest t) * (movable flushable))
 (defknown values-list (list) * (movable foldable unsafely-flushable))
+(defknown bogus-arg-to-values-list-error (t) (values))
 (defknown reverse-values-list ((read-only list) index) *
     (movable foldable unsafely-flushable)
   :folder (lambda (list length)
@@ -1199,6 +1200,8 @@
   :call-type-deriver #'append-call-type-deriver)
 (defknown sb-impl::append2 (proper-list t) t
   (flushable no-verify-arg-count))
+(defknown sb-impl::append-lists ((read-only proper-list)) t
+  (no-verify-arg-count))
 
 (defknown copy-list (proper-or-dotted-list) list (flushable)
   :derive-type (sequence-result-nth-arg 0 :preserve-dimensions t))

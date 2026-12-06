@@ -458,6 +458,28 @@
              result)
           (rplacd (truly-the cons tail) (setf tail (cons (car more) y)))))))
 
+;;; (APPLY #'APPEND LISTS) gets transformed into append-lists
+;;; which avoids pushing all lists as args.
+(defun append-lists (lists)
+  (declare (optimize speed) (explicit-check))
+  (unless (consp lists)
+    (when lists (bogus-arg-to-values-list-error lists))
+    (return-from append-lists nil))
+  (let* ((result (unaligned-dx-cons nil))
+         (tail result))
+    (declare (dynamic-extent result) (sb-c::no-debug result tail))
+    (do ((inputs lists next)
+         (next (cdr lists) (cdr next)))
+        ((atom next)
+         (when next
+           (bogus-arg-to-values-list-error next))
+         (let ((last (car inputs)))
+           (if (cdr result)
+               (progn (rplacd (truly-the cons tail) last) (cdr result))
+               last)))
+      (dolist (elt (car inputs))
+        (rplacd (truly-the cons tail) (setf tail (list elt)))))))
+
 
 ;;;; list copying functions
 

@@ -225,9 +225,10 @@
   (%program-error "~S called with invalid number of arguments: ~S"
                   name nargs))
 
-(deferr bogus-arg-to-values-list-error (list)
+(define-error-wrapper bogus-arg-to-values-list-error (list)
   (with-simple-restart (continue "Ignore the last CDR")
-    (error 'values-list-argument-error :datum list :expected-type 'list)))
+    (error 'values-list-argument-error :datum list :expected-type 'list))
+  (values))
 
 (deferr too-many-return-values-error (count)
   (%program-error "Can not return ~D values (MULTIPLE-VALUES-LIMIT exceeded)" count))
@@ -412,7 +413,8 @@
                     (fdefinition ',fun-name))))
   (def etypecase-failure-error etypecase-failure)
   (def ecase-failure-error ecase-failure)
-  (def object-not-type-error object-not-type-error))
+  (def object-not-type-error object-not-type-error)
+  (def bogus-arg-to-values-list-error bogus-arg-to-values-list-error))
 
 (deferr check-type-error (value place type)
   (declare (notinline check-type-error-trap))

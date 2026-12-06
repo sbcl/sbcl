@@ -3758,9 +3758,26 @@
          (if-vop-existsp (:named reverse-values-list)
            (cmatch (node)
              ((values-list ((:or reverse sb-impl::list-reverse) reverse-list))
-              (when (lvar-almost-immediately-used-p list)
+              (when (and (lvar-almost-immediately-used-p list)
+                         ;; Prefer the MV-CALL list transform (e.g., (apply #'append ...))
+                         ;; over REVERSE-VALUES-LIST so we avoid pushing every element onto
+                         ;; the control stack.  Without this guard, IR1 optimization visits
+                         ;; VALUES-LIST before the enclosing MV-COMBINATION and rewrites it
+                         ;; to REVERSE-VALUES-LIST, preventing IR1-OPTIMIZE-MV-CALL-KNOWN-FUN
+                         ;; from matching.
+                         (let ((dest (node-dest node)))
+                           (not (and (mv-combination-p dest)
+                                     (mv-call-list-transform-p dest)))))
                 `(reverse-values-list reverse-list (length (the list reverse-list))))))
            (give-up-ir1-transform)))))
+
+;;; Fold cases like (let ((xs (list a b))) (apply #'append xs)) back into (append a b).
+(make-defs ((($list-fun $orig)
+             (sb-impl::append-lists append)))
+  (deftransform $list-fun ((lists) (t) * :important nil)
+    (let* ((args (splice-fun-args lists 'list nil))
+           (vars (make-gensym-list (length args))))
+      `(lambda ,vars ($orig ,@vars)))))
 
 ;;; PCL uses apply %listify-rest-args, probably could be changed to
 ;;; use m-v-call directly, but figuring the PCL indirections is harder
