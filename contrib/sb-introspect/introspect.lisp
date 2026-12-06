@@ -1187,7 +1187,7 @@ Experimental: interface subject to change."
                (when (sb-vm:control-stack-pointer-valid-p
                       (sb-sys:int-sap (get-lisp-obj-address object)) nil)
                  (return-from allocation-information
-                   (values :stack sb-thread::*current-thread*)))
+                   (values :stack sb-thread:*current-thread*)))
                :foreign)))))
 
 (defun map-root (function object &key simple (ext t))

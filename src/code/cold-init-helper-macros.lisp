@@ -91,3 +91,15 @@
 ;;; of specialized arguments or qualifiers.
 (define-load-time-global sb-pcl::*!deferred-methods* '())
 
+(defvar *dont-shake* ())
+
+;;; Tell the tree shaker not to delete SYMBOLS.
+;;;
+;;; REASONS is one or more of e.g. :TEST, :CONTRIB, :SEMI-PUBLIC. Feel
+;;; free to add more. REASONS is currently unused; it is intended to
+;;; eventually support dropping symbols only necessary for e.g. tests.
+(defun !dont-shake (symbols &rest reasons)
+  (declare (ignore reasons #+sb-xc-host symbols))
+  #-sb-xc-host
+  (dolist (symbol symbols)
+    (pushnew symbol *dont-shake*)))

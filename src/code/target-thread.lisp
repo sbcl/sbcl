@@ -2878,3 +2878,30 @@ mechanism for inter-thread communication."
     (show " (" sb-vm::thread-cons-tlab-slot)
     (write-string ") "))
   (values))
+
+(!dont-shake '(get-spinlock
+               release-spinlock
+               spinlock
+               make-spinlock
+               with-spinlock
+               with-recursive-spinlock
+               spinlock-name)
+             :semi-public)
+
+(!dont-shake '(%thread-local-references
+               with-tls-lock
+               ;; For the stray contrib/sb-sprof/stack-profiler.lisp
+               current-thread-sap)
+             :contrib)
+
+(!dont-shake '(avltree-list
+               avl-find>=
+               avl-find<=
+               %thread-local-references
+               %thread-from-tid
+               with-session-lock
+               allocator-histogram
+               reset-allocator-histogram
+               print-allocator-histogram
+               futex-wake)
+             :test)

@@ -371,90 +371,61 @@ Please check that all strings which were not recognizable to the compiler
       (sb-int:clear-info :function :inlinep symbol)))
   (sb-impl::shake-packages
    (lambda (symbol accessibility)
-    (or
-     (gethash symbol precious-internals) ; prevails over any condition below
-     (case (symbol-package symbol)
-      (#.(find-package "SB-VM")
-       (or (eq accessibility :external)
-           ;; overapproximate what we need for contribs and tests
-           (member symbol `(sb-vm::map-referencing-objects
-                            sb-vm::map-stack-references
-                            sb-vm::reconstitute-object
-                            sb-vm::points-to-arena
-                            ;; need this for defining a vop which
-                            ;; tests the x86-64 allocation profiler
-                            sb-vm::pseudo-atomic
-                            ,@(or #+(or arm64 x86 x86-64)
-                                  '(sb-vm::%vector-cas-pair
-                                    sb-vm::%instance-cas-pair
-                                    sb-vm::%cons-cas-pair))
-                            ;; Naughty outside-world code uses these.
-                            #+x86-64 sb-vm::reg-in-size))
-           (let ((s (string symbol))) (and (search "THREAD-" s) (search "-SLOT" s)))
-           (search "-OFFSET" (string symbol))
-           (search "-TN" (string symbol))))
-      (#.(mapcar 'find-package
-                 '("SB-ALIEN" "SB-ASSEM" "SB-BROTHERTREE" "SB-C" "SB-DISASSEM" "SB-FORMAT"
-                   "SB-KERNEL" "SB-LOCKLESS" "SB-LOOP" "SB-MOP" "SB-PCL"
-                   "SB-PRETTY" "SB-PROFILE"
-                   "SB-REGALLOC" "SB-SYS" "SB-UNICODE" "SB-UNIX" "SB-WALKER"))
-       ;; Assume all and only external symbols must be retained
+     (or
+      (gethash symbol precious-internals) ; prevails over any condition below
+      (find symbol sb-kernel::*dont-shake*)
+      (case (symbol-package symbol)
+        (#.(find-package "SB-VM")
+         (or (eq accessibility :external)
+             ;; overapproximate what we need for contribs and tests
+             (member symbol `(sb-vm::map-referencing-objects
+                              sb-vm::map-stack-references
+                              sb-vm::reconstitute-object
+                              sb-vm::points-to-arena
+                              ;; need this for defining a vop which
+                              ;; tests the x86-64 allocation profiler
+                              sb-vm::pseudo-atomic
+                              ,@(or #+(or arm64 x86 x86-64)
+                                    '(sb-vm::%vector-cas-pair
+                                      sb-vm::%instance-cas-pair
+                                      sb-vm::%cons-cas-pair))
+                              ;; Naughty outside-world code uses these.
+                              #+x86-64 sb-vm::reg-in-size))
+             (let ((s (string symbol))) (and (search "THREAD-" s) (search "-SLOT" s)))
+             (search "-OFFSET" (string symbol))
+             (search "-TN" (string symbol))))
+        (#.(mapcar 'find-package
+                   '("SB-ALIEN" "SB-ASSEM" "SB-BROTHERTREE" "SB-C"
+                     "SB-DISASSEM" "SB-FORMAT" "SB-IMPL" "SB-KERNEL"
+                     "SB-LOCKLESS" "SB-LOOP" "SB-MOP" "SB-PCL" "SB-PRETTY"
+                     "SB-PROFILE" "SB-REGALLOC" "SB-SYS" "SB-UNICODE"
+                     "SB-THREAD" "SB-UNIX" "SB-WALKER"))
+         ;; Assume all and only external symbols must be retained
          (eq accessibility :external))
-      (#.(find-package "SB-IMPL")
-       (or (eq accessibility :external)
-           (member symbol '(sb-impl::hash-table-hash-fun-state
-                            sb-impl::+sxstate-max-chain-length-bits+
-                            sb-impl::+sxstate-limit-bits+
-                            sb-impl::+highest-sxstate-limit+
-                            sb-impl::make-sxstate sxstate-limit
-                            sb-impl::sxstate-max-chain-length
-                            sb-impl::truncated-hash-p
-                            sb-impl::flat-hash-table-p
-                            sb-impl::scalar-p))))
-      (#.(find-package "SB-THREAD")
-       (or (eq accessibility :external)
-           (member symbol '(sb-thread::avltree-list
-                            sb-thread::avl-find>=
-                            sb-thread::avl-find<=
-                            sb-thread::%thread-local-references
-                            sb-thread::%thread-from-tid
-                            sb-thread::get-spinlock
-                            sb-thread::release-spinlock
-                            sb-thread::spinlock
-                            sb-thread::make-spinlock
-                            sb-thread::with-tls-lock
-                            sb-thread::with-session-lock
-                            sb-thread::with-spinlock
-                            sb-thread::with-recursive-spinlock
-                            sb-thread::spinlock-name
-                            sb-thread::allocator-histogram
-                            sb-thread::reset-allocator-histogram
-                            sb-thread::print-allocator-histogram
-                            sb-thread::futex-wake
-                            sb-thread::current-thread-sap))))
-      (#.(find-package "SB-FASL")
-       ;; Retain +BACKEND-FASL-FILE-IMPLEMENTATION+ and +FASL-FILE-VERSION+
-       ;; (and anything else otherwise reachable)
-       (and (eq accessibility :external)
-            (constantp symbol)))
-      (#.(find-package "SB-BIGNUM")
-       ;; There are 2 important external symbols for sb-gmp, and 2
-       ;; important external symbols for sb-rotate-byte.
-       ;; Other externals can disappear.
-       (member symbol '(sb-bignum:%allocate-bignum
-                        sb-bignum:maximum-bignum-length
-                        sb-bignum:bit-index
-                        sb-bignum:make-small-bignum)))
-      (t
-       (if (eq (symbol-package symbol)
-               sb-assem::*backend-instruction-set-package*)
-           (or (eq accessibility :external) (asm-inst-p symbol))
-           ;; By default, retain any symbol with any attachments
-           (or (sb-kernel:symbol-%info symbol)
-               (sb-kernel:%symbol-function symbol)
-               (and (boundp symbol) (not (keywordp symbol)))))))))
+        (#.(find-package "SB-FASL")
+         ;; Retain +BACKEND-FASL-FILE-IMPLEMENTATION+ and +FASL-FILE-VERSION+
+         ;; (and anything else otherwise reachable)
+         (and (eq accessibility :external)
+              (constantp symbol)))
+        (#.(find-package "SB-BIGNUM")
+         ;; There are 2 important external symbols for sb-gmp, and 2
+         ;; important external symbols for sb-rotate-byte.
+         ;; Other externals can disappear.
+         (member symbol '(sb-bignum:%allocate-bignum
+                          sb-bignum:maximum-bignum-length
+                          sb-bignum:bit-index
+                          sb-bignum:make-small-bignum)))
+        (t
+         (if (eq (symbol-package symbol)
+                 sb-assem::*backend-instruction-set-package*)
+             (or (eq accessibility :external) (asm-inst-p symbol))
+             ;; By default, retain any symbol with any attachments
+             (or (sb-kernel:symbol-%info symbol)
+                 (sb-kernel:%symbol-function symbol)
+                 (and (boundp symbol) (not (keywordp symbol)))))))))
    :verbose nil :print nil)
   (unintern 'sb-impl::shake-packages 'sb-impl)
+  (unintern 'sb-kernel::*dont-shake* 'sb-kernel)
   (when (zerop (extern-alien "lisp_startup_options" char))
     (let ((sum-delta-ext 0)
           (sum-delta-int 0))

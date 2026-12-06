@@ -3321,6 +3321,12 @@ table itself."
 
 (!defun-from-collected-cold-init-forms !hash-table-cold-init)
 
+(!dont-shake '(hash-table-hash-fun-state +sxstate-max-chain-length-bits+
+               +sxstate-limit-bits+ +highest-sxstate-limit+
+               sxstate-limit make-sxstate sxstate-max-chain-length
+               truncated-hash-p flat-hash-table-p)
+            :test)
+
 #|
 (defun memusage (x)
   (+ (sb-vm::primitive-object-size (hash-table-pairs x))

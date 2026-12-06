@@ -955,6 +955,10 @@ possibly temporarily, because it might be used internally.")
    "!COLD-INIT-FORMS"
    "!DEFUN-FROM-COLLECTED-COLD-INIT-FORMS"
 
+   ;; tree shaker exceptions
+
+   "!DONT-SHAKE"
+
    ;; catch tags
 
    "TOPLEVEL-CATCHER"
