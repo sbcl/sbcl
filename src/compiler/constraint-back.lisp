@@ -25,7 +25,9 @@
 
 (defun add-back-constraint (gen kind x y target)
   (when x
-    (let ((var (ok-lvar-lambda-var x gen)))
+    (let ((var (if (lambda-var-p x)
+                   x
+                   (ok-lvar-lambda-var x gen))))
       (if var
           (conset-add-constraint-to-eql gen kind var y nil target)
           (constraint-propagate-back x kind y gen target nil)))))
@@ -602,3 +604,35 @@
                 (when var
                   (conset-add-constraint-to-eql gen 'typep var (specifier-type '(and array (not vector)))
                                                 nil consequent)))))))))
+
+(defoptimizer (logcount constraint-propagate-back) ((x) node nth-value kind constraint gen consequent)
+  (declare (ignore nth-value))
+  (flet ((add (&optional strict)
+           (let* ((lo (typecase constraint
+                        (lvar
+                         (interval-low (type-approximate-interval (lvar-type constraint))))
+                        (ctype
+                         (interval-low (type-approximate-interval constraint)))
+                        (constant
+                         (constant-value constraint))))
+                  (lo-num (type-bound-number lo)))
+             (when (and (realp lo-num)
+                        (<= 0 lo-num 4096))
+               (let ((n (if (or strict (consp lo))
+                            (1+ (floor lo-num))
+                            (ceiling lo-num))))
+                 (when (plusp n)
+                   (let ((var (ok-lvar-lambda-var x gen)))
+                     (when var
+                       (add-back-constraint gen 'typep var (type-union
+                                                            (make-numeric-type 'integer
+                                                                               nil
+                                                                               (ash -1 n))
+                                                            (make-numeric-type 'integer
+                                                                               (1- (ash 1 n))))
+                                            consequent)))))))))
+    (case kind
+      ((typep = eq eql)
+       (add))
+      (>
+       (add t)))))

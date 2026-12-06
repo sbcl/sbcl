@@ -3585,6 +3585,7 @@
           (logtest x (- x 1)))))))
 
 (deftransform logcount ((x) (double-word) * :node node :important nil)
+  (delay-ir1-transform node :constraint)
   (let ((word-p (word-sized-lvar-p x)))
     (cmatch (node)
       :dest

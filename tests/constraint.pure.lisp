@@ -2865,3 +2865,17 @@
          (error "")
          x))
     (not (real 10 10))))
+
+(with-test (:name :logcount-back)
+  (assert-type
+   (lambda (mask)
+     (if (= (logcount mask) 1)
+         mask
+         (error "")))
+   (or (integer * -2) (integer 1)))
+  (assert-type
+   (lambda (mask)
+     (if (> (logcount mask) 1)
+         mask
+         (error "")))
+   (or (integer * -4) (integer 3))))
