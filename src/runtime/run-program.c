@@ -18,7 +18,7 @@
 #define _GNU_SOURCE
 #endif
 
-#include "genesis/sbcl.h"
+#include "genesis/platform.inc"
 #include <stdlib.h>
 #include <sys/file.h>
 #include <sys/types.h>
@@ -35,7 +35,6 @@
 #ifndef __HAIKU__
 #include <sys/syscall.h>
 #endif
-#include "interr.h" // for lose()
 
 #ifdef LISP_FEATURE_OPENBSD
 #include <util.h>
@@ -159,18 +158,14 @@ void closefds_range(unsigned int first, unsigned int last)
     }
 }
 
-void closefds_from(int lowfd, int* dont_close)
+void closefds_from(int lowfd, int* dont_close, int n_dont_close)
 {
-    if (dont_close) {
-        /* dont_close is a sorted simple-array of tagged ints */
-        uword_t length = fixnum_value(((uword_t*)dont_close)[-1]);
-        uword_t i;
-        for (i = 0; i < length; i++)
-        {
-            int fd = dont_close[i];
-            closefds_range(lowfd, fd - 1);
-            lowfd = fd+1;
-        }
+    int i;
+    for (i = 0; i < n_dont_close; i++) {
+        int fd = dont_close[i];
+        if (fd < lowfd) continue;
+        if (fd > lowfd) closefds_range(lowfd, fd - 1);
+        lowfd = fd + 1;
     }
 
 #if defined(LISP_FEATURE_OPENBSD) || defined(LISP_FEATURE_NETBSD)       \
@@ -312,7 +307,7 @@ int pspawn(char *program, char *argv[], int sin, int sout, int serr,
 int spawn(char *program, char *argv[], int sin, int sout, int serr,
           int search, char *envp[], char *pty_name,
           int channel[2],
-          char *pwd, int* dont_close)
+          char *pwd, int* dont_close, int n_dont_close)
 {
     pid_t pid;
     sigset_t sset;
@@ -360,7 +355,7 @@ int spawn(char *program, char *argv[], int sin, int sout, int serr,
     /* Close all other fds. First arrange for the pipe fd to be the
      * lowest free fd, then close every open fd above that. */
     channel[1] = dup2(channel[1], 3);
-    closefds_from(4, dont_close);
+    closefds_from(4, dont_close, n_dont_close);
 
     if (-1 != channel[1]) {
         if (-1==fcntl(channel[1], F_SETFD,  FD_CLOEXEC)) {

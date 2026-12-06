@@ -593,7 +593,8 @@ should not be used."
   (pty-name c-string)
   (channel (array int 2))
   (dir c-string)
-  (preserve-fds (* int)))
+  (preserve-fds (* int))
+  (n-preserve-fds int))
 
 #+os-provides-posix-spawn
 (define-alien-routine pspawn
@@ -1004,7 +1005,10 @@ Windows specific options:
                                                      directory
                                                      (if preserve-fds
                                                          (vector-sap preserve-fds)
-                                                         (int-sap 0))))
+                                                         (int-sap 0))
+                                                     (if preserve-fds
+                                                         (length preserve-fds)
+                                                         0)))
                                         (unless (minusp child)
                                           (setf child (wait-for-exec child channel))))))))))
                        (unless (minusp child)
