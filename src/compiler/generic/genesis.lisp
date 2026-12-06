@@ -3151,7 +3151,40 @@ Legal values for OFFSET are -4, -8, -12, ..."
                                      #'string<))
     (format t "LISP_FEATURE_~A=1~%" target-feature-name)))
 
+;;; Return non-NIL if FEATURE belongs in genesis/platform.inc rather than directly
+;;; in genesis/sbcl.h. The criterion is that it describes the target environment
+;;; rather than a configurable SBCL build option:
+;;; - the CPU architecture, operating system, and OS family
+;;; - anything prefixed OS-PROVIDES-
+;;; - immutable ABI / platform facts directly implied by the target OS, CPU,
+;;;   or toolchain (word size, endianness, object format, C ABI)
+;;; If two builds for the same target arch/os/toolchain could reasonably disagree
+;;; on presence of the feature, then it must *not* go in 'platform.inc'.
+(defun platform-feature-p (feature)
+  (or (find (the symbol feature)
+            '(;; Word size and endianness
+              :64-bit :big-endian :little-endian
+              ;; Machine architecture
+              :arm :arm64 :loongarch64 :mips :ppc :ppc64 :riscv :sparc :x86 :x86-64
+              ;; Operating system and OS families
+              :android :darwin :dragonfly :freebsd :gnu-kfreebsd :haiku
+              :linux :netbsd :openbsd :sunos :win32
+              :bsd :unix
+              ;; Object file format
+              :elf :mach-o
+              ;; Immutable OS / C ABI facts
+              :64-bit-time :arm-softfp :darwin-jit :inode64 :ppc64-elfv1 :ucrt))
+      (eql (mismatch "OS-PROVIDES-" (symbol-name feature)) 12)))
+
+(defun write-c-feature-defs (stream pred)
+  (declare (stream stream) (function pred))
+  (dolist (target-feature-name
+           (sort (mapcar #'c-symbol-name (remove-if-not pred sb-xc:*features*))
+                 #'string<))
+    (format stream "#define LISP_FEATURE_~A~%" target-feature-name)))
+
 (defun write-config-h (*standard-output*)
+  (format t "#include \"platform.inc\"~%")
   ;; It's not great to have a bunch of expressions computing derived features
   ;; in random .h files, because if you forget which #include file defines a
   ;; mystery feature, then your code is wrong. These #defines were formerly in
@@ -3165,9 +3198,7 @@ Legal values for OFFSET are -4, -8, -12, ..."
     (format t "#define THREADS_USING_GCSIGNAL ~D~%" (if threads-stw-signal 1 0))
     (format t "#define GENCGC_IS_PRECISE ~D~%" (if precise 1 0)))
   ;; propagating SB-XC:*FEATURES* into C-level #define's
-  (dolist (target-feature-name (sort (mapcar #'c-symbol-name sb-xc:*features*)
-                                     #'string<))
-    (format t "#define LISP_FEATURE_~A~%" target-feature-name))
+  (write-c-feature-defs *standard-output* (complement #'platform-feature-p))
   (terpri)
   ;; and miscellaneous constants
   (format t "#define SBCL_TARGET_ARCHITECTURE_STRING ~S~%"
@@ -4659,6 +4690,7 @@ static char *event_printf_format[] = {~{~%  ~S~^,~}~%};~%#endif~2%"
                     (funcall lambda stream)
                     (when inclusion-guardp
                       (format stream "#endif~%"))))))
+        (out-to "platform.inc" (write-c-feature-defs stream #'platform-feature-p))
         (out-to "sbcl" (write-config-h stream) (write-constants-h stream))
         (out-to "regnames" (write-regnames-h stream))
         (out-to "errnames" (write-errnames-h stream))
