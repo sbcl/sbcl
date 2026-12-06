@@ -13,10 +13,8 @@
  * files for more information.
  */
 
-#include <stdio.h>
 #include <time.h>
-#include "genesis/sbcl.h"
-#include "runtime.h"
+#include "genesis/platform.inc"
 
 int get_timezone(time_t when, unsigned int *dst)
 {
