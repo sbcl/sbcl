@@ -3940,10 +3940,12 @@ not inlined.")
                                               (type-specifier (lvar-type lvar))))))))))
 
 ;;; Return the name of a function that receives a &REST arg pre-bundled into a list.
-;;; It looks a little threadbare now, pending implementation of additional transforms.
-(defun mv-call-list-helper-for-name (name)
+(defun mv-call-list-helper-for-name (name node)
   (case name
-    (append 'sb-impl::append-lists)))
+    (append 'sb-impl::append-lists)
+    (nconc (if (policy node (= safety 0))
+               'sb-impl::nconc-lists/unsafe
+               'sb-impl::nconc-lists))))
 
 ;;; Return generalized boolean if NODE can be transformed from (APPLY #'somefun arg1 ... argN)
 ;;; into approximately (SOMEFUN-list `(,arg1 ,arg2 ... ,@argN)) - but without the consing
@@ -3952,7 +3954,7 @@ not inlined.")
   (let* ((fun (basic-combination-fun node))
          (uses (lvar-uses fun))
          (name (and (ref-p uses) (lvar-fun-name fun))))
-    (mv-call-list-helper-for-name name)))
+    (mv-call-list-helper-for-name name node)))
 
 ;;; Build a form that passes LEADING-TEMPS followed by TAIL-TEMP as a single
 ;;; list to CALL-FN.  This is needed for situations where the user's code resembles

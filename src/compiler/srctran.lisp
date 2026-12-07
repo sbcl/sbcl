@@ -3773,7 +3773,9 @@
 
 ;;; Fold cases like (let ((xs (list a b))) (apply #'append xs)) back into (append a b).
 (make-defs ((($list-fun $orig)
-             (sb-impl::append-lists append)))
+             (sb-impl::append-lists append)
+             (sb-impl::nconc-lists nconc)
+             (sb-impl::nconc-lists/unsafe nconc)))
   (deftransform $list-fun ((lists) (t) * :important nil)
     (let* ((args (splice-fun-args lists 'list nil))
            (vars (make-gensym-list (length args))))

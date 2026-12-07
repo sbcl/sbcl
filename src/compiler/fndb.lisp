@@ -1213,6 +1213,8 @@
 
 (defknown nconc (&rest (modifying t :butlast t)) t ()
   :call-type-deriver #'nconc-call-type-deriver)
+(defknown (sb-impl::nconc-lists sb-impl::nconc-lists/unsafe) (proper-list) t
+  (no-verify-arg-count))
 
 (defknown nreconc ((modifying list) t) t (important-result))
 (defknown butlast (proper-or-dotted-list &optional unsigned-byte) list (flushable))

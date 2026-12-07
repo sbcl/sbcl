@@ -590,6 +590,71 @@
                 (fail result)
                 (return result)))))))
 
+(macrolet
+    ((define-nconc-lists (name safep)
+       (let ((advance-splice
+               `(do ((next (cdr splice) (cdr next)))
+                    ((atom next))
+                  (setf splice next))))
+         `(defun ,name (lists)
+            ,@(when safep
+                '("Like (APPLY #'NCONC LISTS) using constant stack space."))
+            (declare (optimize speed ,@(unless safep '((safety 0))))
+                     (explicit-check))
+            (flet (,@(when safep
+                       '((fail (object)
+                           (error 'type-error
+                                  :datum object
+                                  :expected-type 'list)))))
+              (let (,@(when safep '((n 0))))
+                ,@(when safep
+                    '((declare (type index n))
+                      ;; Validate proper list and count N before any mutation,
+                      ;; matching APPLY's error behavior on improper LISTS and
+                      ;; bounding traversal even if LISTS contains itself.
+                      (do ((tail lists (cdr tail)))
+                          ((null tail))
+                        (unless (consp tail)
+                          (bogus-arg-to-values-list-error tail)
+                          (return))
+                        (incf n))))
+                (do (,@(when safep '((remaining n (1- remaining))))
+                     (cur lists (cdr cur)))
+                    (,(if safep '(zerop remaining) '(null cur)) nil)
+                  ,@(when safep '((declare (type index remaining))))
+                  (let ((result (car cur)))
+                    (cond
+                      ((null result))
+                      ((consp result)
+                       (let ((splice result))
+                         (declare (type cons splice))
+                         (do (,@(when safep '((rem (1- remaining) (1- rem))))
+                              (c (cdr cur) (cdr c)))
+                             (,(if safep '(zerop rem) '(null c)) result)
+                           ,@(when safep '((declare (type index rem))))
+                           (let ((ele (car c)))
+                             (cond ((null ele)
+                                    (when (cdr splice)
+                                      ,advance-splice
+                                      (rplacd splice nil)))
+                                   ((consp ele)
+                                    ,advance-splice
+                                    (rplacd splice ele)
+                                    (setf splice ele))
+                                   (t
+                                    ,@(when safep
+                                        '((when (> rem 1) (fail ele))))
+                                    ,advance-splice
+                                    (rplacd splice ele)
+                                    (return-from ,name result)))))
+                         (return result)))
+                      (t
+                       ,@(when safep
+                           '((when (> remaining 1) (fail result))))
+                       (return result)))))))))))
+  (define-nconc-lists nconc-lists t)
+  (define-nconc-lists nconc-lists/unsafe nil))
+
 (defun nreconc (x y)
   "Return (NCONC (NREVERSE X) Y)."
   (do ((1st (cdr x) (if (endp 1st) 1st (cdr 1st)))

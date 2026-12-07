@@ -94,3 +94,154 @@
          (res (funcall f (loop for i below n collect (list i)))))
     (assert (= (length res) n))
     (assert (= (first res) 0))))
+
+(with-test (:name :apply-nconc-basic)
+  ;; Constant-stack helper is used for unknown-length lists (unsafe variant
+  ;; under (safety 0)), while known-length (list ...), NOTINLINE, and FLET
+  ;; are preserved.
+  (assert (equal (ctu:ir1-named-calls '(lambda (xs) (apply #'nconc xs)))
+                 '(sb-impl::nconc-lists)))
+  (assert (equal (ctu:ir1-named-calls '(lambda (xs) (apply 'nconc xs)))
+                 '(sb-impl::nconc-lists)))
+  (assert (equal (ctu:ir1-named-calls
+                  '(lambda (xs) (let ((f #'nconc)) (apply f xs))))
+                 '(sb-impl::nconc-lists)))
+  (assert (equal (ctu:ir1-named-calls
+                  '(lambda (a b xs) (declare (optimize speed)) (apply #'nconc a b xs)))
+                 '(sb-impl::nconc-lists)))
+  (assert (equal (ctu:ir1-named-calls
+                  '(lambda (xs) (declare (optimize (safety 0))) (apply #'nconc xs)))
+                 '(sb-impl::nconc-lists/unsafe)))
+  (checked-compile '(lambda (a b xs) (declare (optimize speed)) (apply #'nconc a b xs))
+                   :allow-notes nil)
+  (checked-compile '(lambda (a b xs) (declare (optimize speed (safety 0))) (apply #'nconc a b xs))
+                   :allow-notes nil)
+  (assert (equal (ctu:ir1-named-calls
+                  '(lambda (xs) (declare (list xs)) (apply #'nconc (reverse xs))))
+                 '(sb-impl::nconc-lists sb-impl::list-reverse)))
+  (assert (equal (ctu:ir1-named-calls '(lambda (a b) (apply #'nconc (list a b))))
+                 '(nconc)))
+  (assert (equal (ctu:ir1-named-calls
+                  '(lambda (a b) (let ((xs (list a b))) (apply #'nconc xs))))
+                 '(nconc)))
+  (assert (equal (ctu:ir1-named-calls
+                  '(lambda (a b)
+                     (declare (optimize (safety 0)))
+                     (let ((xs (list a b))) (apply #'nconc xs))))
+                 '(nconc)))
+  (assert (not (member 'sb-impl::nconc-lists
+                       (ctu:ir1-named-calls
+                        '(lambda (xs) (declare (notinline nconc)) (apply #'nconc xs))))))
+  (assert (not (member 'sb-impl::nconc-lists
+                       (ctu:ir1-named-calls
+                        '(lambda (xs)
+                           (declare (sb-ext:disable-package-locks nconc))
+                           (flet ((nconc (&rest args) (length args)))
+                             (apply #'nconc xs))))))))
+
+(with-test (:name :apply-nconc-edge-cases)
+  ;; Valid inputs run under both safe and safety 0 policies.
+  (checked-compile-and-assert
+      ()
+      '(lambda (xs) (apply #'nconc xs))
+    ((nil) nil)
+    (('(1)) 1)
+    (('(nil nil 1)) 1)
+    (((list (cons 1 2))) '(1 . 2) :test #'equal)
+    (((list (cons 1 2) nil)) '(1) :test #'equal)
+    (((list (cons 1 2) nil nil)) '(1) :test #'equal)
+    (((list (list 1) nil nil (list 2))) '(1 2) :test #'equal)
+    (((list (list 1 2) 3)) '(1 2 . 3) :test #'equal))
+  ;; Error cases require safe compilation (safety 0 uses nconc-lists/unsafe).
+  (checked-compile-and-assert
+      (:optimize :safe)
+      '(lambda (xs) (apply #'nconc xs))
+    (('(1 nil)) (condition 'type-error))
+    (((list (list 1) 2 (list 3))) (condition 'type-error))
+    ((42) (condition 'sb-kernel::values-list-argument-error))
+    (((list* (list 1) (list 2) :bad)) (condition 'sb-kernel::values-list-argument-error)))
+  ;; Improper outer list must signal before mutating earlier sublists, and
+  ;; CONTINUE restart ignores the dotted tail.
+  (let* ((f (checked-compile '(lambda (xs) (apply #'nconc xs))))
+         (a (list 1))
+         (b (list 2)))
+    (assert-error (funcall f (list* a b :bad)) sb-kernel::values-list-argument-error)
+    (assert (equal a '(1)))
+    (assert (equal (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                     (funcall f (list* a b :bad)))
+                   '(1 2))))
+  ;; Leading fixed args, including improper tail.
+  (checked-compile-and-assert
+      ()
+      '(lambda (a xs) (apply #'nconc a xs))
+    (((cons 1 2) nil) '(1 . 2) :test #'equal)
+    (((list 1) (list (list 2))) '(1 2) :test #'equal)
+    (((cons 1 2) (list nil)) '(1) :test #'equal))
+  (checked-compile-and-assert
+      ()
+      '(lambda (a b xs) (apply #'nconc a b xs))
+    (((cons 1 2) 3 nil) '(1 . 3) :test #'equal)
+    (((list 1) (list 2) (list (list 3))) '(1 2 3) :test #'equal))
+  (let ((f (checked-compile '(lambda (a xs) (apply #'nconc a xs)))))
+    (assert-error (funcall f (list 1) 42) sb-kernel::values-list-argument-error)
+    (assert (equal (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                     (funcall f (list 1) 42))
+                   '(1)))))
+
+(with-test (:name :apply-nconc-aliasing)
+  ;; Self-containing outer list must behave identically to APPLY (safe mode).
+  (let* ((f (checked-compile '(lambda (xs) (apply #'nconc xs))))
+         (ref (checked-compile '(lambda (xs) (declare (notinline nconc)) (apply #'nconc xs))))
+         (x (list nil (list 2) (list 3)))
+         (y (list nil (list 2) (list 3))))
+    (setf (car x) x (car y) y)
+    (let ((r (funcall f x))
+          (r-ref (funcall ref y)))
+      (assert (eq r x))
+      (assert (eq (car r) x))
+      (assert (equal (cdr r) (cdr r-ref)))
+      (assert (equal (cdr r) '((2 3) (3) 2 3)))))
+  ;; Aliased and circular-tail elements (both safe and safety 0).
+  (dolist (policy '(((safety 1)) ((speed 3) (safety 0))))
+    (let* ((f (checked-compile `(lambda (xs)
+                                  (declare (optimize ,@policy))
+                                  (apply #'nconc xs))))
+           (x (list 1 2))
+           (r (funcall f (list x x))))
+      (assert (eq r x))
+      (assert (eq (cddr r) r)))
+    (let* ((f (checked-compile `(lambda (xs)
+                                  (declare (optimize ,@policy))
+                                  (apply #'nconc xs))))
+           (c (list 3)))
+      (rplacd c c)
+      (let ((r (funcall f (list (list 1 2) c))))
+        (assert (eql (first r) 1))
+        (assert (eql (second r) 2))
+        (assert (eq (cddr r) c))))))
+
+(with-test (:name :apply-nconc-no-dx-contagion)
+  ;; Leading fixed args wrapped in DX LIST* must not themselves become DX.
+  (dolist (decls '(nil ((declare (optimize (speed 3) (safety 0))))))
+    (let* ((f (checked-compile `(lambda (xs) ,@decls (apply #'nconc (list 1 2) xs))))
+           (r (funcall f (list (list 3 4)))))
+      (assert (equal r '(1 2 3 4)))
+      (assert (sb-ext:heap-allocated-p r))
+      (assert (sb-ext:heap-allocated-p (cdr r))))))
+
+(with-test (:name :apply-nconc-single-result-only)
+  ;; Multi-value / zero-value LISTS form: only primary value is used.
+  (checked-compile-and-assert
+      ()
+      '(lambda (f) (apply #'nconc (funcall f)))
+    (((lambda () (values (list (list 1) (list 2)) :ignored))) '(1 2) :test #'equal)
+    (((lambda () (values))) nil)))
+
+(with-test (:name :apply-nconc-stress)
+  ;; Would overflow control stack if all elements were pushed as arguments.
+  (dolist (decls '(nil ((declare (optimize (speed 3) (safety 0))))))
+    (let* ((f (checked-compile `(lambda (xs) ,@decls (apply #'nconc xs))))
+           (n 200000)
+           (res (funcall f (loop for i below n collect (list i)))))
+      (assert (= (length res) n))
+      (assert (= (first res) 0)))))
