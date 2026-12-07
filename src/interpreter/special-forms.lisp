@@ -562,7 +562,9 @@
                    (new-body
                     `(when (,(car item) ,(cadr item) ,@(butlast (cddr item)) t)
                        (go ,(car it))))))
-            (new-body item))) ; everything else
+            ;; A quoted list will interfere with (form . line-number) below
+            (unless (quoted-form item)
+              (new-body item)))) ; everything else
       (let ((body (or (new-body) body)))
         ;; Next assign tags their indices. Interleaving this with the final
         ;; pass would need a fixup step for forward branches, so do this first.

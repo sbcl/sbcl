@@ -153,3 +153,8 @@
 
 (with-test (:name (slot-value defmethod t))
   (assert (= (a-class-x-3 (make-instance 'a-class)) 123)))
+
+(with-test (:name :tagbody-quote)
+  (assert (eql (eval (opaque-identity
+                      '(block nil (tagbody 'a t (return 1)))))
+               1)))
