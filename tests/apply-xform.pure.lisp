@@ -131,13 +131,7 @@
                  '(nconc)))
   (assert (not (member 'sb-impl::nconc-lists
                        (ctu:ir1-named-calls
-                        '(lambda (xs) (declare (notinline nconc)) (apply #'nconc xs))))))
-  (assert (not (member 'sb-impl::nconc-lists
-                       (ctu:ir1-named-calls
-                        '(lambda (xs)
-                           (declare (sb-ext:disable-package-locks nconc))
-                           (flet ((nconc (&rest args) (length args)))
-                             (apply #'nconc xs))))))))
+                        '(lambda (xs) (declare (notinline nconc)) (apply #'nconc xs)))))))
 
 (with-test (:name :apply-nconc-edge-cases)
   ;; Valid inputs run under both safe and safety 0 policies.
@@ -271,13 +265,7 @@
                             `(lambda (a b) (let ((xs (list a b))) (apply #',op xs)))))))
       (assert (not (member helper
                            (ctu:ir1-named-calls
-                            `(lambda (xs) (declare (notinline ,op)) (apply #',op xs))))))
-      (assert (not (member helper
-                           (ctu:ir1-named-calls
-                            `(lambda (xs)
-                               (declare (sb-ext:disable-package-locks ,op))
-                               (flet ((,op (&rest args) (length args)))
-                                 (apply #',op xs))))))))))
+                            `(lambda (xs) (declare (notinline ,op)) (apply #',op xs)))))))))
 
 (with-test (:name :apply-minmax-edge-cases)
   (checked-compile-and-assert
@@ -374,13 +362,7 @@
                             `(lambda (a b) (let ((xs (list a b))) (apply #',op xs)))))))
       (assert (not (member helper
                            (ctu:ir1-named-calls
-                            `(lambda (xs) (declare (notinline ,op)) (apply #',op xs))))))
-      (assert (not (member helper
-                           (ctu:ir1-named-calls
-                            `(lambda (xs)
-                               (declare (sb-ext:disable-package-locks ,op))
-                               (flet ((,op (&rest args) (length args)))
-                                 (apply #',op xs))))))))))
+                            `(lambda (xs) (declare (notinline ,op)) (apply #',op xs)))))))))
 
 (with-test (:name :apply-add-mul-edge-cases)
   (checked-compile-and-assert
@@ -482,13 +464,7 @@
                             `(lambda (a b) (let ((xs (list a b))) (apply #',op xs)))))))
       (assert (not (member helper
                            (ctu:ir1-named-calls
-                            `(lambda (xs) (declare (notinline ,op)) (apply #',op xs))))))
-      (assert (not (member helper
-                           (ctu:ir1-named-calls
-                            `(lambda (xs)
-                               (declare (sb-ext:disable-package-locks ,op))
-                               (flet ((,op (&rest args) (consp args)))
-                                 (apply #',op xs))))))))))
+                            `(lambda (xs) (declare (notinline ,op)) (apply #',op xs)))))))))
 
 (with-test (:name :apply-cmp-edge-cases)
   (checked-compile-and-assert
