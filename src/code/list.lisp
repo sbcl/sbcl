@@ -564,94 +564,150 @@
 ;;; splice, and setting splice to ele) inherently handles (nconc x x),
 ;;; and it avoids running down the last argument to NCONC which allows
 ;;; the last argument to be circular.
-(defun nconc (&rest lists)
-   "Destructively concatenate LISTS."
-   (declare (optimize speed))
-   (flet ((fail (object)
-            (error 'type-error
-                   :datum object
-                   :expected-type 'list)))
-     (do-rest-arg ((result index) lists)
-         (typecase result
-           (cons
-            (let ((splice result))
-              (do-rest-arg ((ele index) lists (1+ index))
-                  (typecase ele
-                    (cons (rplacd (last splice) ele)
-                          (setf splice ele))
-                    (null (rplacd (last splice) nil))
-                    (atom (if (< (1+ index) (length lists))
-                              (fail ele)
-                              (rplacd (last splice) ele)))))
-              (return result)))
-           (null)
-           (atom
-            (if (< (1+ index) (length lists))
-                (fail result)
-                (return result)))))))
-
 (macrolet
-    ((define-nconc-lists (name safep)
-       (let ((advance-splice
-               `(do ((next (cdr splice) (cdr next)))
-                    ((atom next))
-                  (setf splice next))))
-         `(defun ,name (lists)
-            (declare (optimize speed ,@(unless safep '((safety 0))))
-                     (explicit-check))
-            (flet (,@(when safep
-                       '((fail (object)
-                           (error 'type-error
-                                  :datum object
-                                  :expected-type 'list)))))
-              (let (,@(when safep '((n 0))))
-                ,@(when safep
-                    '((declare (type index n))
-                      ;; Validate proper list and count N before any mutation,
-                      ;; matching APPLY's error behavior on improper LISTS and
-                      ;; bounding traversal even if LISTS contains itself.
-                      (do ((tail lists (cdr tail)))
-                          ((null tail))
-                        (unless (consp tail)
-                          (bogus-arg-to-values-list-error tail)
-                          (return))
-                        (incf n))))
-                (do (,@(when safep '((remaining n (1- remaining))))
-                     (cur lists (cdr cur)))
-                    (,(if safep '(zerop remaining) '(null cur)) nil)
-                  ,@(when safep '((declare (type index remaining))))
-                  (let ((result (car cur)))
-                    (cond
-                      ((null result))
-                      ((consp result)
-                       (let ((splice result))
-                         (declare (type cons splice))
-                         (do (,@(when safep '((rem (1- remaining) (1- rem))))
-                              (c (cdr cur) (cdr c)))
-                             (,(if safep '(zerop rem) '(null c)) result)
-                           ,@(when safep '((declare (type index rem))))
-                           (let ((ele (car c)))
-                             (cond ((null ele)
-                                    (when (cdr splice)
-                                      ,advance-splice
-                                      (rplacd splice nil)))
-                                   ((consp ele)
-                                    ,advance-splice
-                                    (rplacd splice ele)
-                                    (setf splice ele))
-                                   (t
-                                    ,@(when safep
-                                        '((when (> rem 1) (fail ele))))
-                                    ,advance-splice
-                                    (rplacd splice ele)
-                                    (return-from ,name result)))))
-                         (return result)))
-                      (t
-                       ,@(when safep
-                           '((when (> remaining 1) (fail result))))
-                       (return result)))))))))))
-  (define-nconc-lists nconc-lists t)
-  (define-nconc-lists nconc-lists/unsafe nil))
+    ((advance-1hop (splice)
+       (let ((next (gensym "NEXT")))
+         `(do ((,next (cdr ,splice) (cdr ,next)))
+              ((atom ,next))
+            (setq ,splice ,next))))
+     ;; Advance SPLICE (a CONS variable) to its last cons, stepping 2 cells per
+     ;; iteration using one LISTP test and one CONSP test. The odd/even exit
+     ;; (when cdr (setq splice ...)) compiles to a branchless CMOVNE on x86-64.
+     (advance-2hop (splice)
+       (let ((cdr (gensym "CDR"))
+             (cddr (gensym "CDDR")))
+         `(loop
+            (let ((,cdr (cdr ,splice)))
+              (unless (listp ,cdr) (return))
+              (let ((,cddr (cdr ,cdr)))
+                (cond ((not (listp ,cddr))
+                       (setq ,splice (truly-the cons ,cdr))
+                       (return))
+                      ((null ,cddr)
+                       (when ,cdr (setq ,splice (truly-the cons ,cdr)))
+                       (return)))
+                (setq ,splice (truly-the cons ,cddr)))))))
+     ;; Fast-path 1-element lists before entering ADVANCE-2HOP.
+     (advance-splice (splice)
+       (let ((cdr (gensym "CDR")))
+         `(let ((,cdr (cdr ,splice)))
+            (when (consp ,cdr)
+              (setq ,splice ,cdr)
+              (advance-2hop ,splice)))))
+     ;; Variant when FIRST-CDR = (cdr SPLICE) is already known non-NIL.
+     (advance-splice-from-cdr (splice first-cdr)
+       `(when (listp ,first-cdr)
+          (setq ,splice (truly-the cons ,first-cdr))
+          (advance-2hop ,splice))))
+  (defun nconc (&rest lists)
+    "Destructively concatenate LISTS."
+    (declare (optimize speed))
+    (flet ((fail (object)
+             (error 'type-error
+                    :datum object
+                    :expected-type 'list)))
+      (do-rest-arg ((result index) lists)
+        (cond ((null result))
+              ((listp result)
+               (let ((splice result))
+                 (declare (type cons splice))
+                 (do-rest-arg ((ele index) lists (1+ index))
+                   (cond ((null ele)
+                          (let ((next (cdr splice)))
+                            (when next
+                              (advance-splice-from-cdr splice next)
+                              (rplacd splice nil))))
+                         ((listp ele)
+                          (advance-splice splice)
+                          (rplacd splice ele)
+                          (setq splice ele))
+                         (t
+                          (when (< (1+ index) (length lists)) (fail ele))
+                          (advance-1hop splice)
+                          (rplacd splice ele)
+                          (return-from nconc result))))
+                 (return result)))
+              (t
+               (if (< (1+ index) (length lists))
+                   (fail result)
+                   (return result)))))))
+
+  (defun nconc-lists (lists)
+    (declare (optimize speed) (explicit-check))
+    (flet ((fail (object)
+             (error 'type-error
+                    :datum object
+                    :expected-type 'list)))
+      (let ((n 0))
+        (declare (type index n))
+        ;; Validate proper list and count N before any mutation,
+        ;; matching APPLY's error behavior on improper LISTS and
+        ;; bounding traversal even if LISTS contains itself.
+        (do ((tail lists (cdr (truly-the cons tail))))
+            ((null tail))
+          (unless (listp tail)
+            (bogus-arg-to-values-list-error tail)
+            (return))
+          (setf n (truly-the index (1+ n))))
+        (do ((remaining n (truly-the index (1- remaining)))
+             (cur lists (cdr (truly-the cons cur))))
+            ((zerop remaining) nil)
+          (declare (type index remaining))
+          (let ((result (car (truly-the cons cur))))
+            (cond ((null result))
+                  ((listp result)
+                   (let ((splice result))
+                     (declare (type cons splice))
+                     (do ((rem (truly-the index (1- remaining))
+                               (truly-the index (1- rem)))
+                          (c (cdr (truly-the cons cur))
+                             (cdr (truly-the cons c))))
+                         ((zerop rem) (return-from nconc-lists result))
+                       (declare (type index rem))
+                       (let ((ele (car (truly-the cons c))))
+                         (cond ((null ele)
+                                (let ((next (cdr splice)))
+                                  (when next
+                                    (advance-splice-from-cdr splice next)
+                                    (rplacd splice nil))))
+                               ((listp ele)
+                                (advance-splice splice)
+                                (rplacd splice ele)
+                                (setq splice ele))
+                               (t
+                                (when (> rem 1) (fail ele))
+                                (advance-1hop splice)
+                                (rplacd splice ele)
+                                (return-from nconc-lists result)))))))
+                  (t
+                   (when (> remaining 1) (fail result))
+                   (return result))))))))
+
+  (defun nconc-lists/unsafe (lists)
+    (declare (optimize speed (safety 0)) (explicit-check))
+    (do ((cur lists (cdr cur)))
+        ((null cur) nil)
+      (let ((result (car cur)))
+        (cond ((null result))
+              ((listp result)
+               (let ((splice result))
+                 (declare (type cons splice))
+                 (do ((c (cdr cur) (cdr c)))
+                     ((null c) (return-from nconc-lists/unsafe result))
+                   (let ((ele (car c)))
+                     (cond ((null ele)
+                            (let ((next (cdr splice)))
+                              (when next
+                                (advance-splice-from-cdr splice next)
+                                (rplacd splice nil))))
+                           (t
+                            (advance-splice splice)
+                            (rplacd splice ele)
+                            (if (listp ele)
+                                (setq splice ele)
+                                (return-from nconc-lists/unsafe result))))))))
+              (t
+               (return result)))))))
 
 (defun nreconc (x y)
   "Return (NCONC (NREVERSE X) Y)."

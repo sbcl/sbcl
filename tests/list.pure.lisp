@@ -504,3 +504,60 @@
   (let (seen)
     (nsublis '((4 . 5)) (opaque-identity (list 1 2))
              :key (lambda (x) (assert (not (member x seen))) (push x seen) x))))
+
+(with-test (:name :nconc-lengths-and-dotted)
+  ;; Exercise every length parity (1..7) for proper and dotted lists across
+  ;; direct NCONC, safe NCONC-LISTS, and unsafe NCONC-LISTS/UNSAFE.
+  (flet ((make-proper (len base)
+           (loop for i below len collect (+ base i)))
+         (make-dotted (len base tail)
+           (let ((res tail))
+             (loop for i downfrom (1- len) to 0 do (push (+ base i) res))
+             res))
+         (runners ()
+           (list (checked-compile '(lambda (xs) (declare (notinline nconc)) (apply #'nconc xs)))
+                 (checked-compile '(lambda (xs) (apply #'nconc xs)))
+                 (checked-compile '(lambda (xs) (declare (optimize (safety 0))) (apply #'nconc xs))))))
+    (dolist (run (runners))
+      (loop for len from 1 to 7 do
+        ;; Proper list followed by cons, nil(s), or final atom
+        (assert (equal (funcall run (list (make-proper len 0) (list 99)))
+                       (append (make-proper len 0) '(99))))
+        (assert (equal (funcall run (list (make-proper len 0) nil nil (list 99)))
+                       (append (make-proper len 0) '(99))))
+        (assert (equal (funcall run (list (make-proper len 0) :end))
+                       (make-dotted len 0 :end)))
+        ;; Dotted list followed by cons, nil(s), or final atom
+        (assert (equal (funcall run (list (make-dotted len 0 :dot) (list 99)))
+                       (append (make-proper len 0) '(99))))
+        (assert (equal (funcall run (list (make-dotted len 0 :dot) nil))
+                       (make-proper len 0)))
+        (assert (equal (funcall run (list (make-dotted len 0 :dot) nil nil))
+                       (make-proper len 0)))
+        (assert (equal (funcall run (list (make-dotted len 0 :dot) :end))
+                       (make-dotted len 0 :end)))
+        ;; Multiple lists of mixed lengths and dottedness
+        (loop for len2 from 1 to 5 do
+          (assert (equal (funcall run (list nil
+                                            (make-dotted len 0 :d1)
+                                            nil
+                                            (make-dotted len2 100 :d2)
+                                            nil
+                                            (list 999)))
+                         (append (make-proper len 0) (make-proper len2 100) '(999))))))))
+  ;; Direct NCONC error cases (non-final atom must error before mutating)
+  (let ((a (list 1 2 3)))
+    (assert-error (nconc a (opaque-identity 42) (list 4)) type-error)
+    (assert (equal a '(1 2 3))))
+  (assert-error (nconc (opaque-identity 42) nil) type-error)
+  (assert (eql (nconc nil nil (opaque-identity 42)) 42))
+  ;; Self-splicing and circular final arg
+  (let* ((x (list 1 2 3))
+         (r (nconc x x)))
+    (assert (eq r x))
+    (assert (eq (cdddr r) r)))
+  (let ((c (list 9)))
+    (rplacd c c)
+    (let ((r (nconc (list 1 2 3) nil c)))
+      (assert (equal (subseq r 0 3) '(1 2 3)))
+      (assert (eq (cdddr r) c)))))
