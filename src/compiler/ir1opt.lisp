@@ -3949,7 +3949,12 @@ not inlined.")
     (max 'sb-kernel::max-list)
     (min 'sb-kernel::min-list)
     (+ 'sb-kernel::+-list)
-    (* 'sb-kernel::*-list)))
+    (* 'sb-kernel::*-list)
+    (= 'sb-kernel::=-list)
+    (< 'sb-kernel::<-list)
+    (> 'sb-kernel::>-list)
+    (<= 'sb-kernel::<=-list)
+    (>= 'sb-kernel::>=-list)))
 
 ;;; Return generalized boolean if NODE can be transformed from (APPLY #'somefun arg1 ... argN)
 ;;; into approximately (SOMEFUN-list `(,arg1 ,arg2 ... ,@argN)) - but without the consing

@@ -243,6 +243,10 @@
   (movable foldable flushable))
 (defknown (< > <= >=) (real &rest real) boolean
   (movable foldable flushable))
+(defknown (sb-kernel::=-list sb-kernel::<-list sb-kernel::>-list
+           sb-kernel::<=-list sb-kernel::>=-list)
+    ((read-only proper-list)) boolean
+  (no-verify-arg-count))
 (defknown (max min) (real &rest real) real
   (movable foldable flushable))
 (defknown (sb-kernel::max-list sb-kernel::min-list) ((read-only proper-list)) real

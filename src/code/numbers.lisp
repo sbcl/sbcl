@@ -956,6 +956,30 @@ The second returned value is the remainder."
   (def <= "Return T if arguments are in strictly non-decreasing order, NIL otherwise.")
   (def >= "Return T if arguments are in strictly non-increasing order, NIL otherwise."))
 
+(macrolet
+    ((define-cmp-list (name op &aux (inequality (neq op '=))
+                                    (elt-type (if inequality 'real 'number)))
+       `(defun ,name (numbers)
+          (declare (explicit-check))
+          (unless (consp numbers)
+            (when numbers (bogus-arg-to-values-list-error numbers))
+            (sb-int:%program-error "~S called with invalid number of arguments: ~S" ',op 0))
+          (let ((n1 (the ,elt-type (car numbers))))
+            (do ((list (cdr numbers) (cdr list)))
+                ((atom list) (when list (bogus-arg-to-values-list-error list)) t)
+              (let ((n2 (car list)))
+                (if (,op n1 n2)
+                    ,(if inequality '(setf n1 n2) nil)
+                    (return (do ((list (cdr list) (cdr list)))
+                                ((atom list)
+                                 (when list (bogus-arg-to-values-list-error list)) nil)
+                              (the ,elt-type (car list)))))))))))
+  (define-cmp-list =-list =)
+  (define-cmp-list <-list <)
+  (define-cmp-list >-list >)
+  (define-cmp-list <=-list <=)
+  (define-cmp-list >=-list >=))
+
 (defun max (number &rest more-numbers)
   "Return the greatest of its arguments; among EQUALP greatest, return
 the first."
