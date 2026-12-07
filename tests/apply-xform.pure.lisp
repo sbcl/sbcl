@@ -245,3 +245,210 @@
            (res (funcall f (loop for i below n collect (list i)))))
       (assert (= (length res) n))
       (assert (= (first res) 0)))))
+
+(with-test (:name :apply-minmax-basic)
+  (dolist (pair '((max . sb-kernel::max-list) (min . sb-kernel::min-list)))
+    (destructuring-bind (op . helper) pair
+      (assert (equal (ctu:ir1-named-calls `(lambda (xs) (apply #',op xs)))
+                     (list helper)))
+      (assert (equal (ctu:ir1-named-calls `(lambda (xs) (apply ',op xs)))
+                     (list helper)))
+      (assert (equal (ctu:ir1-named-calls
+                      `(lambda (xs) (let ((f #',op)) (apply f xs))))
+                     (list helper)))
+      (assert (equal (ctu:ir1-named-calls
+                      `(lambda (a b xs) (declare (optimize speed)) (apply #',op a b xs)))
+                     (list helper)))
+      (checked-compile `(lambda (a b xs) (declare (optimize speed)) (apply #',op a b xs))
+                       :allow-notes nil)
+      (assert (equal (ctu:ir1-named-calls
+                      `(lambda (xs) (declare (list xs)) (apply #',op (reverse xs))))
+                     (list helper 'sb-impl::list-reverse)))
+      (assert (not (member helper
+                           (ctu:ir1-named-calls `(lambda (a b) (apply #',op (list a b)))))))
+      (assert (not (member helper
+                           (ctu:ir1-named-calls
+                            `(lambda (a b) (let ((xs (list a b))) (apply #',op xs)))))))
+      (assert (not (member helper
+                           (ctu:ir1-named-calls
+                            `(lambda (xs) (declare (notinline ,op)) (apply #',op xs))))))
+      (assert (not (member helper
+                           (ctu:ir1-named-calls
+                            `(lambda (xs)
+                               (declare (sb-ext:disable-package-locks ,op))
+                               (flet ((,op (&rest args) (length args)))
+                                 (apply #',op xs))))))))))
+
+(with-test (:name :apply-minmax-edge-cases)
+  (checked-compile-and-assert
+      ()
+      '(lambda (xs) (apply #'max xs))
+    ((nil) (condition 'program-error))
+    (('(5)) 5)
+    (('(-3 7 2 7/2)) 7)
+    (('(1.0 1)) 1.0)
+    (('(1 1.0)) 1)
+    (('(#c(1 2))) (condition 'type-error))
+    (('(1 #c(1 2))) (condition 'type-error))
+    ((42) (condition 'sb-kernel::values-list-argument-error))
+    (('(5 . :bad)) (condition 'sb-kernel::values-list-argument-error))
+    (('(1 5 . :bad)) (condition 'sb-kernel::values-list-argument-error)))
+  (checked-compile-and-assert
+      ()
+      '(lambda (xs) (apply #'min xs))
+    ((nil) (condition 'program-error))
+    (('(5)) 5)
+    (('(3 -7 2 -7/2)) -7)
+    (('(1.0 1)) 1.0)
+    (('(1 1.0)) 1)
+    (('(#c(1 2))) (condition 'type-error))
+    (('(1 #c(1 2))) (condition 'type-error))
+    ((42) (condition 'sb-kernel::values-list-argument-error))
+    (('(5 . :bad)) (condition 'sb-kernel::values-list-argument-error))
+    (('(5 1 . :bad)) (condition 'sb-kernel::values-list-argument-error)))
+  ;; CONTINUE restart on VALUES-LIST-ARGUMENT-ERROR
+  (let ((fmax (checked-compile '(lambda (xs) (apply #'max xs))))
+        (fmin (checked-compile '(lambda (xs) (apply #'min xs)))))
+    (assert-error (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                    (funcall fmax 42))
+                  program-error)
+    (assert-error (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                    (funcall fmin 42))
+                  program-error)
+    (assert (eql 5 (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                     (funcall fmax (list* 1 5 :bad)))))
+    (assert (eql 1 (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                     (funcall fmin (list* 5 1 :bad))))))
+  ;; Leading fixed args, including improper tail
+  (let ((fmax (checked-compile '(lambda (a b xs) (apply #'max a b xs))))
+        (fmin (checked-compile '(lambda (a xs) (apply #'min a xs)))))
+    (assert (eql 9 (funcall fmax 3 9 '(1 5))))
+    (assert (eql 9 (funcall fmax 9 3 nil)))
+    (assert (eql 2 (funcall fmin 10 '(4 2 8))))
+    (assert (eql 10 (funcall fmin 10 nil)))
+    (assert-error (funcall fmin 10 42) sb-kernel::values-list-argument-error)
+    (assert (eql 10 (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                      (funcall fmin 10 42)))))
+  ;; Multi-value / zero-value LISTS form: only primary value is used.
+  (checked-compile-and-assert
+      ()
+      '(lambda (f) (apply #'max (funcall f)))
+    (((lambda () (values '(3 9 4) :ignored))) 9)
+    (((lambda () (values))) (condition 'program-error)))
+  (checked-compile-and-assert
+      ()
+      '(lambda (f) (apply #'min (funcall f)))
+    (((lambda () (values '(3 -2 4) :ignored))) -2)
+    (((lambda () (values))) (condition 'program-error))))
+
+(with-test (:name :apply-minmax-stress)
+  (let* ((fmax (checked-compile '(lambda (xs) (apply #'max xs))))
+         (fmin (checked-compile '(lambda (xs) (apply #'min xs))))
+         (n 200000)
+         (xs (loop for i below n collect i)))
+    (assert (eql (funcall fmax xs) (1- n)))
+    (assert (eql (funcall fmin xs) 0))))
+
+(with-test (:name :apply-add-mul-basic)
+  (dolist (pair '((+ . sb-kernel::+-list) (* . sb-kernel::*-list)))
+    (destructuring-bind (op . helper) pair
+      (assert (equal (ctu:ir1-named-calls `(lambda (xs) (apply #',op xs)))
+                     (list helper)))
+      (assert (equal (ctu:ir1-named-calls `(lambda (xs) (apply ',op xs)))
+                     (list helper)))
+      (assert (equal (ctu:ir1-named-calls
+                      `(lambda (xs) (let ((f #',op)) (apply f xs))))
+                     (list helper)))
+      (assert (equal (ctu:ir1-named-calls
+                      `(lambda (a b xs) (declare (optimize speed)) (apply #',op a b xs)))
+                     (list helper)))
+      (checked-compile `(lambda (a b xs) (declare (optimize speed)) (apply #',op a b xs))
+                       :allow-notes nil)
+      (assert (equal (ctu:ir1-named-calls
+                      `(lambda (xs) (declare (list xs)) (apply #',op (reverse xs))))
+                     (list helper 'sb-impl::list-reverse)))
+      (assert (not (member helper
+                           (ctu:ir1-named-calls `(lambda (a b) (apply #',op (list a b)))))))
+      (assert (not (member helper
+                           (ctu:ir1-named-calls
+                            `(lambda (a b) (let ((xs (list a b))) (apply #',op xs)))))))
+      (assert (not (member helper
+                           (ctu:ir1-named-calls
+                            `(lambda (xs) (declare (notinline ,op)) (apply #',op xs))))))
+      (assert (not (member helper
+                           (ctu:ir1-named-calls
+                            `(lambda (xs)
+                               (declare (sb-ext:disable-package-locks ,op))
+                               (flet ((,op (&rest args) (length args)))
+                                 (apply #',op xs))))))))))
+
+(with-test (:name :apply-add-mul-edge-cases)
+  (checked-compile-and-assert
+      ()
+      '(lambda (xs) (apply #'+ xs))
+    ((nil) 0)
+    (('(5)) 5)
+    (('(1 2 3 4)) 10)
+    (('(1/2 1.5 #c(2 3))) #c(4.0 3.0))
+    (('(:bad)) (condition 'type-error))
+    (('(1 :bad)) (condition 'type-error))
+    ((42) (condition 'sb-kernel::values-list-argument-error))
+    (('(5 . :bad)) (condition 'sb-kernel::values-list-argument-error))
+    (('(2 3 . :bad)) (condition 'sb-kernel::values-list-argument-error)))
+  (checked-compile-and-assert
+      ()
+      '(lambda (xs) (apply #'* xs))
+    ((nil) 1)
+    (('(5)) 5)
+    (('(2 3 4)) 24)
+    (('(1/2 4 #c(1 2))) #c(2 4))
+    (('(:bad)) (condition 'type-error))
+    (('(1 :bad)) (condition 'type-error))
+    ((42) (condition 'sb-kernel::values-list-argument-error))
+    (('(5 . :bad)) (condition 'sb-kernel::values-list-argument-error))
+    (('(2 3 . :bad)) (condition 'sb-kernel::values-list-argument-error)))
+  ;; CONTINUE restart on VALUES-LIST-ARGUMENT-ERROR
+  (let ((fadd (checked-compile '(lambda (xs) (apply #'+ xs))))
+        (fmul (checked-compile '(lambda (xs) (apply #'* xs)))))
+    (assert (eql 0 (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                     (funcall fadd 42))))
+    (assert (eql 1 (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                     (funcall fmul 42))))
+    (assert (eql 5 (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                     (funcall fadd (list* 2 3 :bad)))))
+    (assert (eql 6 (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                     (funcall fmul (list* 2 3 :bad))))))
+  ;; Leading fixed args, including improper tail
+  (let ((fadd (checked-compile '(lambda (a b xs) (apply #'+ a b xs))))
+        (fmul (checked-compile '(lambda (a xs) (apply #'* a xs)))))
+    (assert (eql 15 (funcall fadd 1 2 '(3 4 5))))
+    (assert (eql 3 (funcall fadd 1 2 nil)))
+    (assert (eql 24 (funcall fmul 2 '(3 4))))
+    (assert (eql 2 (funcall fmul 2 nil)))
+    (assert-error (funcall fmul 7 42) sb-kernel::values-list-argument-error)
+    (assert (eql 7 (handler-bind ((sb-kernel::values-list-argument-error #'continue))
+                     (funcall fmul 7 42)))))
+  ;; Multi-value / zero-value LISTS form: only primary value is used.
+  (checked-compile-and-assert
+      ()
+      '(lambda (f) (apply #'+ (funcall f)))
+    (((lambda () (values '(2 3 4) :ignored))) 9)
+    (((lambda () (values))) 0))
+  (checked-compile-and-assert
+      ()
+      '(lambda (f) (apply #'* (funcall f)))
+    (((lambda () (values '(2 3 4) :ignored))) 24)
+    (((lambda () (values))) 1)))
+
+(with-test (:name :apply-add-mul-stress)
+  (let* ((fadd (checked-compile '(lambda (xs) (apply #'+ xs))))
+         (fmul (checked-compile '(lambda (xs) (apply #'* xs))))
+         (n 200000))
+    (assert (eql (funcall fadd (loop for i below n collect i))
+                 (/ (* n (1- n)) 2)))
+    (assert (eql (funcall fmul
+                          (cons 42
+                                (locally (declare (optimize (sb-c::instrument-consing 0)))
+                                  ; FIXME: unrecognized allocator
+                                  (make-list (1- n) :initial-element 1))))
+                 42))))

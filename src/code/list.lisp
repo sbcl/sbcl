@@ -597,8 +597,6 @@
                     ((atom next))
                   (setf splice next))))
          `(defun ,name (lists)
-            ,@(when safep
-                '("Like (APPLY #'NCONC LISTS) using constant stack space."))
             (declare (optimize speed ,@(unless safep '((safety 0))))
                      (explicit-check))
             (flet (,@(when safep

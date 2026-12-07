@@ -155,7 +155,19 @@
 ;;;; (Granted that the difference between very clever and charmingly naivve
 ;;;; can sometimes be sliced exceedingly thing...)
 
-(macrolet ((define-arith (op init doc)
+(macrolet ((define-arith-list (name op init)
+             `(defun ,name (numbers)
+                (declare (explicit-check))
+                (unless (consp numbers)
+                  (when numbers (bogus-arg-to-values-list-error numbers))
+                  (return-from ,name ,init))
+                (let ((result (the number (car numbers))))
+                  (do ((cur (cdr numbers) (cdr cur)))
+                      ((atom cur)
+                       (when cur (bogus-arg-to-values-list-error cur))
+                       result)
+                    (setq result (,op result (car cur)))))))
+           (define-arith (op init doc)
              `(defun ,op (&rest numbers)
                 (declare (explicit-check))
                 ,doc
@@ -164,6 +176,8 @@
                       (do-rest-arg ((n) numbers 1 result)
                         (setq result (,op result n))))
                     ,init))))
+  (define-arith-list +-list + 0)
+  (define-arith-list *-list * 1)
   (define-arith + 0
     "Return the sum of its arguments. With no args, returns 0.")
   (define-arith * 1
@@ -961,6 +975,23 @@ the first."
     (do-rest-arg ((arg) more-numbers 0 n)
       (when (< arg n)
         (setf n arg)))))
+
+(macrolet ((define-minmax-list (name cmp orig)
+             `(defun ,name (numbers)
+                (declare (explicit-check))
+                (unless (consp numbers)
+                  (when numbers (bogus-arg-to-values-list-error numbers))
+                  (sb-int:%program-error "~S called with invalid number of arguments: ~S" ',orig 0))
+                (let ((n (the real (car numbers))))
+                  (do ((cur (cdr numbers) (cdr cur)))
+                      ((atom cur)
+                       (when cur (bogus-arg-to-values-list-error cur))
+                       n)
+                    (let ((arg (car cur)))
+                      (when (,cmp arg n)
+                        (setf n arg))))))))
+  (define-minmax-list max-list > max)
+  (define-minmax-list min-list < min))
 
 #+64-bit
 (defmacro float-bignum-= (float bignum type)

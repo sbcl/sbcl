@@ -3945,7 +3945,11 @@ not inlined.")
     (append 'sb-impl::append-lists)
     (nconc (if (policy node (= safety 0))
                'sb-impl::nconc-lists/unsafe
-               'sb-impl::nconc-lists))))
+               'sb-impl::nconc-lists))
+    (max 'sb-kernel::max-list)
+    (min 'sb-kernel::min-list)
+    (+ 'sb-kernel::+-list)
+    (* 'sb-kernel::*-list)))
 
 ;;; Return generalized boolean if NODE can be transformed from (APPLY #'somefun arg1 ... argN)
 ;;; into approximately (SOMEFUN-list `(,arg1 ,arg2 ... ,@argN)) - but without the consing
