@@ -3776,6 +3776,7 @@
              (sb-impl::append-lists append)
              (sb-impl::nconc-lists nconc)
              (sb-impl::nconc-lists/unsafe nconc)
+             (sb-vm::apply-vector vector)
              (sb-kernel::max-list max)
              (sb-kernel::min-list min)
              (sb-kernel::+-list +)

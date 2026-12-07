@@ -3940,12 +3940,16 @@ not inlined.")
                                               (type-specifier (lvar-type lvar))))))))))
 
 ;;; Return the name of a function that receives a &REST arg pre-bundled into a list.
+;;; ** Using define-function-name-syntax, I may decide to rename all of these
+;;;    so that (APPLY&REST FN) is consistently the name of the thing that applies FN
+;;;    to an already-listified &REST arg. ***
 (defun mv-call-list-helper-for-name (name node)
   (case name
     (append 'sb-impl::append-lists)
     (nconc (if (policy node (= safety 0))
                'sb-impl::nconc-lists/unsafe
                'sb-impl::nconc-lists))
+    (vector 'sb-vm::apply-vector)
     (max 'sb-kernel::max-list)
     (min 'sb-kernel::min-list)
     (+ 'sb-kernel::+-list)

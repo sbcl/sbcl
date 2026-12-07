@@ -1528,6 +1528,8 @@
   :result-arg 1)
 
 (defknown vector (&rest t) simple-vector (flushable foldable-read-only))
+(defknown sb-vm::apply-vector ((read-only proper-list)) simple-vector
+  (no-verify-arg-count))
 
 (defknown aref (array &rest index) t (foldable mv-deriver)
   :call-type-deriver #'array-call-type-deriver)

@@ -804,6 +804,25 @@ of specialized arrays is supported."
   (let ((v (make-array (length objects))))
     (do-rest-arg ((x i) objects 0 v)
       (setf (aref v i) x))))
+
+;;; The only reason this doesn't utilize any existing function is that its error-signaling
+;;; is the same as if the APPLY transform didn't exist.
+;;; This name isn't perfect, but is chosen to bring attention to the transform at least.
+(defun apply-vector (list)
+  (declare (optimize speed) (explicit-check))
+  (let ((length 0))
+    (declare (type index length))
+    (do ((tail list (cdr (truly-the cons tail))))
+        ((null tail))
+      (unless (listp tail)
+        (bogus-arg-to-values-list-error tail)
+        (return))
+      (setf length (truly-the index (1+ length))))
+    (let ((result (make-array length))
+          (tail list))
+      (dotimes (i length result)
+        (setf (svref result i) (car (truly-the cons tail))
+              tail (cdr (truly-the cons tail)))))))
 
 
 ;;;; accessor/setter functions
