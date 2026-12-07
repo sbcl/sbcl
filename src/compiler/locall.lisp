@@ -26,7 +26,6 @@
             (:copier nil))
   (fun nil :read-only t)
   (var nil :read-only t))
-(!set-load-form-method local-call-context (:xc :target) :ignore-it)
 
 ;;; This function propagates information from the variables in the
 ;;; function FUN to the actual arguments in CALL. This is also called

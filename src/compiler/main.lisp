@@ -1406,13 +1406,6 @@ necessary, since type inference may take arbitrarily long to converge.")
         (handler-case (make-load-form constant (make-null-lexenv))
           (error (condition) (sb-c:compiler-error condition)))
       (cond
-        ;; Used mainly as an optimization to avoid dumping internal
-        ;; compiler data structures (see :IGNORE-IT), and to avoid
-        ;; unnecessary top level lambda forcing.
-        ((and (null creation-form) (null init-form))
-         (dump-fop 'fop-empty-list fasl)
-         (fasl-note-handle-for-constant constant (dump-pop fasl) fasl)
-         nil)
         ((and
           ;; MAKE-LOAD-FORM-SAVING-SLOTS on the cross-compiler needs
           ;; the type to be defined for the target.

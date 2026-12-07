@@ -2109,9 +2109,12 @@
          (2lvar (lvar-info lvar)))
     (unless (eq (ir2-lvar-kind 2lvar) :unused)
       (aver (eq (ir2-lvar-kind 2lvar) :stack))
-      (when (leaf-refs (find-constant lvar))
-        (vop current-stack-pointer node block
-             (first (ir2-lvar-locs 2lvar)))))))
+      (let ((lvar-constant (gethash lvar (eql-constants *ir1-namespace*))))
+        (when (and lvar-constant
+                   ;; Find reference from %pop-values and similar
+                   (leaf-refs lvar-constant))
+          (vop current-stack-pointer node block
+               (first (ir2-lvar-locs 2lvar))))))))
 
 ;;;; special binding
 

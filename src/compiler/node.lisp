@@ -231,7 +231,6 @@
   ;; If a single use variable is substituted away, it is kept here so
   ;; that the debugger can still find it.
   (substituted-var nil :type (or null lambda-var)))
-(!set-load-form-method lvar (:xc :target) :ignore-it)
 
 ;;; These are used for annotating a LVAR with information that can't
 ;;; be expressed using types or if the CAST semantics are undesirable
@@ -817,7 +816,6 @@
   block
   target
   info)
-(!set-load-form-method nlx-info (:xc :target) :ignore-it)
 
 
 ;;;; LEAF structures
@@ -885,7 +883,6 @@
   (refs () :type list)
   ;; some kind of info used by the back end
   (info nil))
-(!set-load-form-method leaf (:xc :target) :ignore-it)
 (def-struct-flag-accessors leaf)
 
 ;;; LEAF name operations

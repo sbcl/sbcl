@@ -360,7 +360,10 @@
       ;; The cross-compiler wants to dump CTYPE instances as leaves,
       ;; but CLASSOIDs are excluded since they have a MAKE-LOAD-FORM method.
       #+sb-xc-host (cl:typep obj '(and ctype (not classoid)))
-      (eq obj sb-lockless:+tail+)))
+      (eq obj sb-lockless:+tail+)
+      ;; Compiler structures that shouldn't end up in fasls
+      (typep obj '(or lvar leaf nlx-info
+                   restart-location local-call-context vop-info))))
 
 ;;; Grovel over CONSTANT checking for any sub-parts that need to be
 ;;; processed with MAKE-LOAD-FORM. We have to be careful, because

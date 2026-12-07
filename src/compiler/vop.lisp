@@ -751,7 +751,6 @@
   (tag nil :type (member nil :tagged :untagged :commutative))
   (arg-tags 0 :type (unsigned-byte 32))
   (result-tags 0 :type fixnum))
-(!set-load-form-method vop-info (:xc :target) :ignore-it)
 
 (declaim (inline vop-name))
 (defun vop-name (vop)
