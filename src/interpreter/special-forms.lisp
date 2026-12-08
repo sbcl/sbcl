@@ -565,7 +565,11 @@
             ;; A quoted list will interfere with (form . line-number) below
             (unless (quoted-form item)
               (new-body item)))) ; everything else
-      (let ((body (or (new-body) body)))
+      (let* ((body (or (new-body) body))
+             (n-lines (- (1+ (length body)) (length (tags)))))
+        (when (= n-lines 1)
+          ;; quoted forms were discarded and nothing is left to evaluate
+          (return-from parse-tagbody (return-constant nil)))
         ;; Next assign tags their indices. Interleaving this with the final
         ;; pass would need a fixup step for forward branches, so do this first.
         (let ((line-num 1))
@@ -575,7 +579,7 @@
                 (incf line-num))))
         ;; Collect the executable statements.
         (let ((line-num 1)
-              (lines (make-array (- (1+ (length body)) (length (tags))))))
+              (lines (make-array n-lines)))
           (setf (aref lines 0) (tags))
           (dolist (form body (handler #'eval-tagbody lines))
             (unless (atom form)
