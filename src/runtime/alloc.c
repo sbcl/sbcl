@@ -902,8 +902,10 @@ alloc_thread_struct(void* spaces, unsigned int control_stack_size) {
 #if defined(LISP_FEATURE_WIN32)
     int i;
     for (i = 0; i<NUM_PRIVATE_EVENTS; ++i)
-        thread_private_events(th,i) = CreateEvent(NULL,FALSE,FALSE,NULL);
-    thread_extra_data(th)->synchronous_io_handle_and_flag = 0;
+        extra_data->private_events[i] = CreateEvent(NULL,FALSE,FALSE,NULL);
+    extra_data->synchronous_io_handle_and_flag = 0;
+    extra_data->waiting_in_select = 0;
+    extra_data->wake_read = INVALID_SOCKET;
 #endif
     return th;
 }

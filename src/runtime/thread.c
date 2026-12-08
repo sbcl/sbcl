@@ -518,20 +518,27 @@ unregister_thread(struct thread *th,
 
     arch_os_thread_cleanup(th);
 
-    __attribute__((unused)) struct extra_thread_data *semaphores = thread_extra_data(th);
+    __attribute__((unused)) struct extra_thread_data *extra_data = thread_extra_data(th);
 #ifdef LISP_FEATURE_UNIX
-    os_sem_destroy(&semaphores->sprof_sem);
+    os_sem_destroy(&extra_data->sprof_sem);
 #endif
 #if HAVE_GC_STW_SIGNAL
-    os_sem_destroy(&semaphores->state_sem);
-    os_sem_destroy(&semaphores->state_not_running_sem);
-    os_sem_destroy(&semaphores->state_not_stopped_sem);
+    os_sem_destroy(&extra_data->state_sem);
+    os_sem_destroy(&extra_data->state_not_running_sem);
+    os_sem_destroy(&extra_data->state_not_stopped_sem);
 #endif
 
 #if defined(LISP_FEATURE_WIN32)
     int i;
     for (i = 0; i<NUM_PRIVATE_EVENTS; ++i)
-        CloseHandle(thread_private_events(th,i));
+        CloseHandle(extra_data->private_events[i]);
+    SOCKET wake_r = extra_data->wake_read;
+    if (wake_r != INVALID_SOCKET) {
+      closesocket(wake_r);
+      closesocket(extra_data->wake_write);
+      extra_data->wake_read = INVALID_SOCKET;
+      extra_data->wake_write = INVALID_SOCKET;
+    }
 #endif
     /* Thread structs are reused and their guard pages are not
      * reestablished. */

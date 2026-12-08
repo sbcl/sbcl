@@ -844,10 +844,13 @@ void gc_start_the_world()
 
 # ifdef LISP_FEATURE_WIN32
 
+void wake_socket_select (struct thread*);
+
 void
 wake_thread_io(struct thread * thread)
 {
     SetEvent(thread_private_events(thread,1));
+    wake_socket_select(thread);
     win32_maybe_interrupt_io(thread);
 }
 

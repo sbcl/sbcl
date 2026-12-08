@@ -105,6 +105,9 @@ struct extra_thread_data
     os_context_register_t carried_base_pointer;
     HANDLE synchronous_io_handle_and_flag;
     void* waiting_on_address; // used only if #+sb-futex
+    SOCKET wake_read;
+    SOCKET wake_write;
+    BOOL waiting_in_select;
 #endif
     int arena_count; // number of structures in arena_saveareas
     arena_state* arena_savearea;

@@ -1282,22 +1282,114 @@ char *dirname(char *path)
     return buf;
 }
 
-// 0 - not a socket or other error, 1 - has input, 2 - has no input
+void wake_socket_select (struct thread* thread) {
+    MemoryBarrier();
+    struct extra_thread_data *ed = thread_extra_data(thread);
+    if (ed->waiting_in_select) {
+        char b = 0;
+        send(ed->wake_write, &b, 1, 0);
+    }
+}
+
+static SOCKET
+ensure_wake_socket(struct thread *th)
+{
+    struct extra_thread_data *ed = thread_extra_data(th);
+    if (ed->wake_read != INVALID_SOCKET)
+        return ed->wake_read;
+
+    SOCKET r = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    SOCKET w = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (r == INVALID_SOCKET || w == INVALID_SOCKET)
+        goto fail;
+
+    struct sockaddr_in raddr, waddr;
+    int rlen = sizeof(raddr), wlen = sizeof(waddr);
+    memset(&raddr, 0, sizeof(raddr));
+    memset(&waddr, 0, sizeof(waddr));
+    raddr.sin_family = AF_INET;
+    raddr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    waddr = raddr;
+
+    if (bind(r, (struct sockaddr *)&raddr, sizeof(raddr)) == SOCKET_ERROR ||
+        bind(w, (struct sockaddr *)&waddr, sizeof(waddr)) == SOCKET_ERROR ||
+        getsockname(r, (struct sockaddr *)&raddr, &rlen) == SOCKET_ERROR ||
+        getsockname(w, (struct sockaddr *)&waddr, &wlen) == SOCKET_ERROR ||
+        connect(w, (struct sockaddr *)&raddr, rlen) == SOCKET_ERROR ||
+        connect(r, (struct sockaddr *)&waddr, wlen) == SOCKET_ERROR)
+        goto fail;
+
+    u_long nb = 1;
+    ioctlsocket(r, FIONBIO, &nb);
+    ioctlsocket(w, FIONBIO, &nb);
+
+    ed->wake_read = r;
+    MemoryBarrier();
+    ed->wake_write = w;
+    return r;
+
+  fail:
+    if (r != INVALID_SOCKET) closesocket(r);
+    if (w != INVALID_SOCKET) closesocket(w);
+    lose("Couldn't create a wake socket");
+}
+
+
+static void
+drain_wake_socket(SOCKET wake_r)
+{
+    char buf[64];
+    while (recv(wake_r, buf, sizeof(buf), 0) > 0)
+        ;
+}
+
+// 0 - not a socket or other error, 1 - has input, 2 - has no input, 3 - interrupted
 int
 socket_input_available(HANDLE socket, long time, long utime)
 {
-    int count = 0;
-    int wsaErrno = GetLastError();
-    TIMEVAL timeout = {time, utime};
+    DWORD saved_error = GetLastError();
+    struct thread *th = get_sb_vm_thread();
+    SOCKET wake_r = INVALID_SOCKET;
+    TIMEVAL timeout;
+    TIMEVAL *timeout_ptr = NULL;
     fd_set readfds, errfds;
+    int count;
 
     FD_ZERO(&readfds);
     FD_ZERO(&errfds);
-    FD_SET((uword_t)socket, &readfds);
-    FD_SET((uword_t)socket, &errfds);
+    FD_SET((SOCKET)socket, &readfds);
+    FD_SET((SOCKET)socket, &errfds);
 
-    count = select(0, &readfds, NULL, &errfds, &timeout);
-    SetLastError(wsaErrno);
+    if (time == 0 && utime <= 0) {
+        timeout.tv_sec = 0;
+        timeout.tv_usec = 0;
+        timeout_ptr = &timeout;
+    } else {
+        if (time >= 0) {
+            timeout.tv_sec = time;
+            timeout.tv_usec = utime > 0 ? utime : 0;
+            timeout_ptr = &timeout;
+        }
+        wake_r = ensure_wake_socket(th);
+        thread_extra_data(th)->waiting_in_select = 1;
+        MemoryBarrier();
+        if (read_TLS(INTERRUPTS_ENABLED, th) != NIL &&
+            read_TLS(THRUPTION_PENDING, th) == LISP_T) {
+            SetLastError(saved_error);
+            thread_extra_data(th)->waiting_in_select = 0;
+            return 3;
+        }
+        FD_SET(wake_r, &readfds);
+    }
+
+    count = select(0, &readfds, NULL, &errfds, timeout_ptr);
+    thread_extra_data(th)->waiting_in_select = 0;
+
+
+    if (wake_r != INVALID_SOCKET)
+        drain_wake_socket(wake_r);
+
+    SetLastError(saved_error);
 
     if (count == SOCKET_ERROR)
         /* This is an error in select() itself, not with the socket. */
@@ -1308,6 +1400,9 @@ socket_input_available(HANDLE socket, long time, long utime)
      * would retrieve an EOF error) */
     else if (FD_ISSET(socket, &readfds))
         return 1;
+    else if (wake_r != INVALID_SOCKET && FD_ISSET(wake_r, &readfds)) {
+        return 3;
+    }
     else
         /* This is an error in the socket. The count was positive, and
          * it wasn't in the read set, so it must be in the error set. */
