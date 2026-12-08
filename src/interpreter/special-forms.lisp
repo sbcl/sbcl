@@ -546,7 +546,10 @@
                        (new-body `(,op ,test ,branch))
                        (when fallthru
                          (new-body
-                          (if (atom fallthru) `(progn ,fallthru) fallthru)))
+                          (if (or (atom fallthru)
+                                  (quoted-form fallthru))
+                              `(progn ,fallthru)
+                              fallthru)))
                        t))))
             ;; Transform a WHEN or UNLESS if there is more than one subform
             ;; in the consequent, and the last subform is a control transfer.
