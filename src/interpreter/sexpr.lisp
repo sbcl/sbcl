@@ -137,17 +137,18 @@
   (values-list values))
 
 ;; Forward defs
-(declaim (ftype function digest-form %eval eval-setq reutrn-constant))
+(declaim (ftype function digest-form %eval eval-setq return-constant))
 
 (declaim (inline quoted-form))
 (defun quoted-form (form)
   (let (cdr obj)
-    (when (and (consp form)
-               (eq (car form) 'quote)
-               (consp (setq cdr (cdr form)))
-               (null (cdr cdr))
-               (not (%instancep (setq obj (car cdr)))))
-      obj)))
+    (if (and (consp form)
+             (eq (car form) 'quote)
+             (consp (setq cdr (cdr form)))
+             (null (cdr cdr))
+             (not (%instancep (setq obj (car cdr)))))
+        (values t obj)
+        (values nil nil))))
 
 ;;; Return a SEXPR object that will, when dispatched, evaluate FORM.
 ;;; Unlike optimizations on SEXPRS whereby they install the most-specific
@@ -167,22 +168,24 @@
 ;;; as the argument to %SEXPR should just become a SEXPR for (ONE-THING).
 ;;;
 (defun %sexpr (form)
-  (cond ((and (atom form)
-              (not (%instancep form))
-              (or (not (symbolp form))
-                  ;; Only builtin constants and keywords are assumed
-                  ;; to be written in stone. Others generate a continuable
-                  ;; error on redefinition, and this eval will always
-                  ;; get the current definition.
-                  (and (eq (info :variable :kind form) :constant)
-                       (memq (symbol-package form)
-                             (load-time-value (list (find-package "KEYWORD")
-                                                    (find-package "CL"))))
-                       (progn (setq form (symbol-value form)) t))))
-         form)
-        ((quoted-form form))
-        (t ; DIGEST-FORM is the generic handler
-         (%make-sexpr (handler #'digest-form form) form))))
+  (if (and (atom form)
+           (not (%instancep form))
+           (or (not (symbolp form))
+               ;; Only builtin constants and keywords are assumed
+               ;; to be written in stone. Others generate a continuable
+               ;; error on redefinition, and this eval will always
+               ;; get the current definition.
+               (and (eq (info :variable :kind form) :constant)
+                    (memq (symbol-package form)
+                          (load-time-value (list (find-package "KEYWORD")
+                                                 (find-package "CL"))))
+                    (progn (setq form (symbol-value form)) t))))
+      form
+      (multiple-value-bind (quoted-p unquoted) (quoted-form form)
+        (if quoted-p
+            unquoted
+            ;; DIGEST-FORM is the generic handler
+            (%make-sexpr (handler #'digest-form form) form)))))
 
 ;;; Return a SEXPR that will evaluate zero or more FORMS.
 (defun %progn (forms)
