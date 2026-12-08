@@ -877,13 +877,10 @@ Test case.
 ;;; a function and vice versa. Extra checks are done on every use of the symbol
 ;;; as a function name.
 (defun fluid-def-p (symbol)
-  ;; Todo: add most system-internal packages here probably
-  (not (memq (symbol-package symbol)
-             (load-time-value
-              (mapcar #'find-package '("CL" "SB-KERNEL" "SB-INT" "SB-IMPL"
-                                       "SB-C" "SB-VM" "SB-ALIEN" "SB-ALIEN-INTERNALS"
-                                       "SB-LOOP"
-                                       "SB-SYS" #+sb-thread "SB-THREAD"))))))
+  (let ((package (symbol-package symbol)))
+    (not (or (eq package *cl-package*)
+             (and package
+                  (system-package-p package))))))
 
 #|
 * (defmacro baz (n) `(nth ,n *mumble*))
