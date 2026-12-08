@@ -91,11 +91,22 @@
          (cond
           ((symbolp exp)
            ;; CLHS 3.1.2.1.1 Symbols as Forms
-           (binding* (((val expanded-p type) (expand-or-eval-symbol env exp))
-                      (eval-val (if expanded-p (%eval val env) val)))
-             (when (and type (not (itypep eval-val type)))
-               (typecheck-fail/ref exp eval-val type))
-             eval-val))
+           (multiple-value-bind (val expanded-p type)
+               (expand-or-eval-symbol env exp)
+             (cond ((not expanded-p)
+                    (when (and type (not (itypep val type)))
+                      (typecheck-fail/ref exp val type))
+                    val)
+                   (type
+                    (multiple-value-call
+                        (lambda (&rest values)
+                          (unless (itypep (first values) type)
+                            (typecheck-fail/ref exp (first values) type))
+                          (apply #'values values))
+                      (%eval val env)))
+                   (t
+                    ;; Can return multiple values
+                    (%eval val env)))))
           ;; CLHS 3.1.2.1.3 Self-Evaluating Objects
           ;; We can save a few instructions vs. testing ATOM
           ;; because SYMBOLP was already picked off.

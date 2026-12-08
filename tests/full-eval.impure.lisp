@@ -157,4 +157,23 @@
 (with-test (:name :tagbody-quote)
   (assert (eql (eval (opaque-identity
                       '(block nil (tagbody 'a t (return 1)))))
-               1)))
+               1))
+  (assert (eql
+           (eval (opaque-identity '(block nil
+                                    (tagbody
+                                       (if t 'a (go done))
+                                       (return 2)
+                                     done))))
+           2)))
+
+(with-test (:name :symbol-macro-multiple-values)
+  (assert (equal (eval (opaque-identity
+                        '(symbol-macrolet ((mv (values 1 2)))
+                          (multiple-value-list mv))))
+                 '(1 2)))
+  (assert (equal (eval (opaque-identity
+                        `(symbol-macrolet ((mv (values 1 2)))
+                           (declare (optimize (safety 3) (speed 0))
+                                    (integer mv))
+                           (multiple-value-list mv))))
+                 '(1 2))))
