@@ -3441,7 +3441,7 @@
                                    (- delta high))))
                      (addr-reg (or lip
                                    (if (sc-is dest 32-bit-reg)
-                                       (make-random-tn (sc-or-lose 'unsigned-reg) (tn-offset dest))
+                                       (make-random-tn (sc-or-lose 'sb-vm::unsigned-reg) (tn-offset dest))
                                        dest))))
                 ;; ADR
                 (emit-pc-relative segment 0
