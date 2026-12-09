@@ -1253,3 +1253,10 @@
                                         :adjustable t))))
     (assert (equalp (adjust-array a '(1 4))
                     (opaque-identity #2A((1.0 2.0 0.0 0.0)))))))
+
+(with-test (:name :displaced-to-type)
+  (assert-type
+   (lambda (n)
+     (values (make-array 1 :element-type 'character :displaced-to n)
+             n))
+   (values (vector character) (or (array character) null) &optional)))

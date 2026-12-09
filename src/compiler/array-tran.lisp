@@ -805,34 +805,56 @@
       (make-array-type '* :element-type (array-type-element-type type)
                           :specialized-element-type (array-type-specialized-element-type type)))))
 
+
+(defun widetag-element-type (widetag)
+  (or (cond ((constant-lvar-p widetag)
+             (let ((saetp
+                     (find (lvar-value widetag)
+                           sb-vm:*specialized-array-element-type-properties*
+                           :key #'sb-vm:saetp-typecode)))
+               (when saetp
+                 (sb-vm:saetp-ctype saetp))))
+            ((typep (lvar-type widetag) 'numeric-union-type)
+             (loop for type in (sb-kernel::flatten-numeric-union-types (lvar-type widetag))
+                   for tag = (nth-value 1 (type-singleton-p type))
+                   collect (or (find tag
+                                     sb-vm:*specialized-array-element-type-properties*
+                                     :key #'sb-vm:saetp-typecode)
+                               (return))
+                   into saetps
+                   finally (mapcar #'sb-vm:saetp-specifier saetps))))
+      *wild-type*))
+
 (defun %make-array-derive-type (widetag dims adjustable fill-pointer displaced-to node)
-  (let ((element-type *wild-type*))
-    (cond ((constant-lvar-p widetag)
-           (let ((saetp
-                   (find (lvar-value widetag)
-                         sb-vm:*specialized-array-element-type-properties*
-                         :key #'sb-vm:saetp-typecode)))
-             (when saetp
-               (setf element-type (sb-vm:saetp-ctype saetp)))))
-          ((typep (lvar-type widetag) 'numeric-union-type)
-           (loop for type in (sb-kernel::flatten-numeric-union-types (lvar-type widetag))
-                 for tag = (nth-value 1 (type-singleton-p type))
-                 collect (or (find tag
-                                   sb-vm:*specialized-array-element-type-properties*
-                                   :key #'sb-vm:saetp-typecode)
-                             (return))
-                 into saetps
-                 finally (setf element-type
-                               (mapcar #'sb-vm:saetp-specifier saetps)))))
+  (let ((element-type (widetag-element-type widetag)))
+    (when (and (not (eq element-type *wild-type*))
+               (not (listp element-type))
+               (not (unsupplied-or-nil displaced-to)))
+      (assert-lvar-type displaced-to (type-union (make-array-type '* :element-type element-type
+                                                                     :specialized-element-type element-type)
+                                                 (specifier-type 'null))
+                        (%coerce-to-policy node)))
     (derive-make-array-type dims element-type
                             adjustable fill-pointer displaced-to
                             node)))
+
+
 
 (defoptimizer (%make-array derive-type)
     ((dims widetag n-bits &key adjustable fill-pointer displaced-to
            &allow-other-keys)
      node)
   (%make-array-derive-type widetag dims adjustable fill-pointer displaced-to node))
+
+(defoptimizer (%make-array externally-checkable-type) ((dims widetag n-bits &key displaced-to &allow-other-keys)
+                                                       node lvar)
+  (when (eq displaced-to lvar)
+    (let ((element-type (widetag-element-type widetag)))
+      (when (and (not (eq element-type *wild-type*))
+                 (not (listp element-type)))
+        (type-union (make-array-type '* :element-type element-type
+                                        :specialized-element-type element-type)
+                    (specifier-type 'null))))))
 
 (defoptimizer (sb-vm::%make-simple-array derive-type)
     ((dims widetag n-bits) node)
