@@ -1215,6 +1215,7 @@
   :derive-type (sequence-result-nth-arg 0 :preserve-dimensions t))
 (defknown sb-impl::copy-list-to (proper-or-dotted-list cons) cons
   (no-verify-arg-count))
+(defknown sb-vm::list-copier-helper (cons) (values list cons cons) ())
 (defknown copy-alist (proper-list) list (flushable))
 (defknown copy-tree (t) t (flushable recursive))
 (defknown revappend (proper-list t) t (flushable))

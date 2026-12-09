@@ -430,6 +430,7 @@
          (last (1- length)))
     (declare (dynamic-extent result)
              (sb-c::no-debug result tail))
+    ;; TODO: Use LIST-COPIER-HELPER
     (loop
      (cond
        ((< (truly-the index index) last)
@@ -448,9 +449,23 @@
              (fast-&rest-nth (truly-the index last) lists))
        (cdr result)))))
 
+#+(or arm64 x86-64)
+(defmacro fast-list-copier-macro (list-to-copy &rest loop-end-forms)
+  ;; unhygienic macro: the invoker can assume that we bind variables of known names
+  `(do (head tail (input (the cons ,list-to-copy))) (nil)
+     (multiple-value-bind (more copy new-tail) (sb-vm::list-copier-helper input)
+       (if tail (rplacd tail copy) (setq head copy))
+       (unless more ,@loop-end-forms (return head))
+       (setq input more tail new-tail))))
+
 (defun append2 (x y)
   (if (null x)
       y
+      #+(or arm64 x86-64)
+      (fast-list-copier-macro x
+            (the list (cdr new-tail)) ; for effect
+            (rplacd new-tail y))
+      #-(or arm64 x86-64)
       (let* ((result (cons (car x) y))
              (tail result))
         (do ((more (cdr x) (cdr more)))
@@ -468,6 +483,7 @@
   (let* ((result (unaligned-dx-cons nil))
          (tail result))
     (declare (dynamic-extent result) (sb-c::no-debug result tail))
+    ;; TODO: Use LIST-COPIER-HELPER
     (do ((inputs lists next)
          (next (cdr lists) (cdr next)))
         ((atom next)
@@ -485,6 +501,9 @@
 
 (defun copy-list (list)
   "Return a new list which is EQUAL to LIST. LIST may be improper."
+  #+(or arm64 x86-64)
+  (when list (fast-list-copier-macro list))
+  #-(or arm64 x86-64)
   (copy-list-macro list))
 
 (defun copy-list-to (list tail)
@@ -497,12 +516,20 @@
                  cell)))
       ((atom orig) (rplacd (truly-the cons splice) orig))))
 
+;;; Callers who need to ensure that a list resides on the heap and not in arena
+;;; (or maybe even the stack) are very few:
+;;;  - PCL function generators
+;;;  - ctype instance canonicalization
+;;;  - the macroexpander of ETYPECASE (to produce the error expression)
+;;;  - the debugger
 (defun ensure-heap-list (list)
   (declare (sb-c::tlab :system))
   ;; If some cons is not on the heap then copy the whole list
   (if (do ((cons list (cdr cons)))
           ((null cons) nil)
         (unless (dynamic-space-obj-p cons) (return t)))
+      ;; It is not performance-critical to inline this COPY-LIST.
+      ;; The reason for inlining is to respect the system TLAB decl.
       (copy-list-macro list)
       list))
 

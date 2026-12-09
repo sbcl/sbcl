@@ -597,6 +597,96 @@
             (inst mov (ea (- -8 list-pointer-lowtag) temp) temp))
           (finish-list alloc result))))))
 
+(define-allocator (list-copier-helper)
+  (:translate list-copier-helper)
+  (:args (list :scs (descriptor-reg) :target input))
+  (:results (remaining-input :scs (descriptor-reg))
+            (new-list-head :scs (descriptor-reg))
+            (new-list-tail :scs (descriptor-reg)))
+  (:temporary (:sc descriptor-reg :from (:argument 0) :to (:result 0)) input)
+  (:temporary (:sc descriptor-reg :to (:result 0)) freeptr limit temp)
+  (:temporary (:sc descriptor-reg :to (:result 2)) last)
+#|
+Register lifetime specs:
+
+                  :load  (:argument 0)  (:result 0)  (:result 1)  (:result 2)
+list:            --------------|
+remaining-input:                             |--------------------------------
+new-list-head:                                            |-------------------
+new-list-tail:                                                         |------
+input:                         |-------------|
+freeptr:            |------------------------|
+limit:              |------------------------|
+temp:               |------------------------|
+last:               |--------------------------------------------------|
+|#
+
+  (:generator 0
+    (move input list)
+    (let* ((systemp (system-tlab-p 0 node))
+           (tlab (if systemp thread-sys-cons-tlab-slot thread-cons-tlab-slot))
+           (freeptr-ea (thread-slot-ea tlab)) ; #+gs-seg is bitrotted
+           (limit-ea (ea (sb-x86-64-asm::ea-segment freeptr-ea)
+                         (+ n-word-bytes (ea-disp freeptr-ea))
+                         (ea-base freeptr-ea)))
+           (fallback (gen-label)))
+      (pseudo-atomic ()
+        (inst mov freeptr freeptr-ea)
+        (inst mov limit limit-ea)
+        (inst cmp freeptr limit)
+        (inst jmp :ae fallback)
+        (inst mov last freeptr)
+        ;; FREEPTR becomes the head of the result list. Don't need to know the
+        ;; original value of FREEPTR until returning from the vop.
+        ;; Thus we can use it to allocate each additional cons.
+        (inst push freeptr)
+        (inst add freeptr 16) ; this is where the next cons will go
+        COPY
+        (loadw temp input cons-car-slot list-pointer-lowtag)
+        (loadw input input cons-cdr-slot list-pointer-lowtag)
+        (storew temp last cons-car-slot 0)
+        ;; Termination test - INPUT is an atom, our TLAB is out of space
+        (inst lea :dword temp (ea (- list-pointer-lowtag) input))
+        (inst cmp input null-tn)
+        (inst jmp :e TERMINATE)
+        (inst test :byte temp lowtag-mask)
+        (inst jmp :nz TERMINATE)
+        (inst cmp freeptr limit)
+        (inst jmp :ae PARTIAL)
+        ;; chain LAST to its successor
+        (inst lea temp (ea list-pointer-lowtag freeptr))
+        (storew temp last cons-cdr-slot 0)
+        (inst mov last freeptr)
+        (inst add freeptr 16)
+        (inst jmp COPY)
+        (assemble (:elsewhere)
+          (emit-label FALLBACK)
+          (inst push 16)
+          (invoke-asm-routine 'call (if systemp 'sys-list-alloc-tramp 'list-alloc-tramp) node)
+          (inst mov last (ea rsp-tn)) ; load LAST from the stack, but don't pop
+          (inst mov freeptr freeptr-ea) ; was already bumped by the C fallback
+          (inst mov limit limit-ea)
+          (inst jmp COPY))
+      PARTIAL
+        ;; Plop a 0 in the CDR of LAST, and return the remainder of the input.
+        (storew 0 last cons-cdr-slot 0)
+        ;; The input list has more conses but our TLAB ran out of space.
+        ;; Writeback FREEPTR first because any of the vop results could pack into this register.
+        (inst mov freeptr-ea freeptr)
+        ;; Moving INPUT to REMAINING-INPUT can not clobber LAST, because LAST
+        ;; and INPUT can't be packed in the same physical reg.
+        (inst mov remaining-input input) ; first vop result
+        (inst jmp OUT)
+      TERMINATE
+        (storew input last cons-cdr-slot 0)
+        ;; We were able to copy the whole input.
+        (inst mov freeptr-ea freeptr) ; as above, writeback first
+        (inst mov remaining-input null-tn) ; first vop result. This also can't clobber LAST
+      OUT
+        (inst lea new-list-tail (ea list-pointer-lowtag last)) ; 3rd vop result
+        (inst pop new-list-head) ; 2nd vop result
+        (inst add new-list-head list-pointer-lowtag)))))
+
 (define-vop ()
   (:translate unaligned-dx-cons)
   (:args (car))

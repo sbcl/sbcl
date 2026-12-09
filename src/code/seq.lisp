@@ -678,6 +678,10 @@
     (the extended-sequence (values (sb-sequence:copy-seq sequence)))))
 
 (defun list-copy-seq (sequence)
+  #+(or arm64 x86-64)
+  (when sequence ; never call fast-list-copier-macro on NIL
+    (fast-list-copier-macro sequence (the list (cdr new-tail)))) ; for effect
+  #-(or arm64 x86-64)
   (copy-list-macro sequence :check-proper-list t))
 
 ;;;; FILL
