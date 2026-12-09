@@ -402,3 +402,25 @@
            (sb-int:info :function :type 'try-values-decl-4)
            (sb-kernel:specifier-type
             '(function (integer &rest t) (values real &optional))))))
+
+(defun (setf 0argfun) () 1)
+(defun (setf 1argfun) (x) (list 1 x))
+(defun (setf 2argfun) (x y) (list 1 x y))
+
+(defun test-setf0 () (funcall #'(setf 0argfun)))
+(defun test-setf1 (x) (funcall #'(setf 1argfun) x))
+(defun test-setf2 (x y) (funcall #'(setf 2argfun) x y))
+
+;; lp #2191394
+(with-test (:name :redefine-non-symbol-named-funs)
+  (assert (= 1 (test-setf0)))
+  (defun (setf 0argfun) () 2)
+  (assert (= 2 (test-setf0)))
+
+  (assert (equal '(1 hi)  (test-setf1 'hi)))
+  (defun (setf 1argfun) (x) (list 2 x))
+  (assert (equal '(2 hey)  (test-setf1 'hey)))
+
+  (assert (equal '(1 hi world) (test-setf2 'hi 'world)))
+  (defun (setf 2argfun) (x y) (list 2 x y))
+  (assert (equal '(2 hey world) (test-setf2 'hey 'world))))

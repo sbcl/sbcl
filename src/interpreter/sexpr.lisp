@@ -1063,8 +1063,25 @@ Test case.
 ;;; where CALL-SYMBOL doesn't exist. I would have figured it would be performed
 ;;; as late as possible, as if by CALL-SYMBOL.
 (defun apply-probably-fun (name args env &aux (n-args 0))
-  (declare (symbol name))
+  (declare (type (or symbol list) name))
   (multiple-value-setq (args n-args) (arglist-to-sexprs args))
+
+  ;; Functions named by lists are "definitely" (not "probably") functions,
+  ;; however they could be undefined.
+  (when (consp name)
+    (return-from apply-probably-fun
+      ;; I'm not optimizing for different arity. Always pass the constant data as
+      ;; a simple-vector whose 0th element is an FDEFN and whose remaining elements
+      ;; comprise digested sepxrs.
+      (let ((data (coerce (cons (find-or-create-fdefn name) args) 'vector)))
+        (hlambda GLOBAL-CALL-NONSYMBOL (data) (env)
+          (declare (simple-vector data))
+          (let* ((arglist (make-list (1- (length data)))) (tail arglist))
+            (dotimes (i (1- (length data))
+                        (apply (sb-c:safe-fdefn-fun (svref data 0)) arglist))
+              (rplaca tail (dispatch (svref data (1+ i)) env))
+              (pop tail)))))))
+
   (macrolet
       ((funcall-n (n &aux (s (case n (0 'data) (1 '(car data)) (t '(svref data 0)))))
          `(hlambda (GLOBAL-CALL ,n) (data) (env sexpr)
@@ -1183,17 +1200,15 @@ Test case.
             ;; to get to the point where fdefns do not store "both" representations
             ;; of one function pointer, because we can't assume that multi-word CAS
             ;; is a thing.  Or use a mutex (horrible).
-            (setf (%symbol-function fname) compiled-fun)))))
+            (setf (%symbol-function fname) compiled-fun))))))
 
-    (when (fluid-def-p fname)
-      ;; Return a handler that calls FNAME very carefully
-      (return-from digest-global-call
-        (apply-probably-fun fname args env))))
+  (when (fluid-def-p (fun-name-block-name fname))
+    ;; Return a handler that calls FNAME allowing for redefinition
+    (return-from digest-global-call (apply-probably-fun fname args env)))
 
   ;; Try to recognize (FUNCALL constant-fun ...)
   ;; This syntax is required when using SETF functions, and it should
   ;; be no less efficient than (F args).
-  ;; But, [FIXME?] can FUNCALL be rebound lexically?
   (when (and (eq fname 'funcall)
              (not (endp args)) ; FUNCALL demands at least one arg
              (typep (first args)
