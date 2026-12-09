@@ -501,7 +501,8 @@ possibly temporarily, because it might be used internally.")
    "ENSURE-HEAP-LIST"
    "SYS-COPY-STRUCT"
    "SYS-TLAB-ADJOIN-EQ"
-   "SYS-TLAB-APPEND"
+   "SYS-TLAB-APPEND2"
+   "SYS-TLAB-COPY-LIST"
 
    ;; communication between the runtime and Lisp
 

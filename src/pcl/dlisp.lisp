@@ -61,7 +61,7 @@
 (defun make-dlap-lambda-list (nargs applyp)
   (let ((required (make-dfun-required-args nargs)))
     (if applyp
-        (values (sys-tlab-append required '(&rest .rest.))
+        (values (sys-tlab-append2 required '(&rest .rest.))
                 required
                 '((sb-c::%rest-list .rest.))
                 '(.rest.))

@@ -517,15 +517,12 @@ distinct from the global value. Can also be SETF."
   nor fbound and has no properties, else it has a copy of SYMBOL's
   function, value and property list."
   (declare (type symbol symbol))
-  (declare (sb-c::tlab :system)) ; heap-cons the property list if copying it
   (let ((new-symbol (make-symbol (symbol-name symbol))))
     (when copy-props
       ;; Just like for %INTERN, we set the global value. However, should we really _copy_
       ;; a thread-local value if one existed? I don't know but I don't think so.
       (%set-symbol-global-value new-symbol (%primitive sb-c:fast-symbol-value symbol))
-      (locally (declare (optimize speed)) ; will inline COPY-LIST
-        (setf (symbol-plist new-symbol)
-              (copy-list (symbol-plist symbol))))
+      (setf (symbol-plist new-symbol) (sys-tlab-copy-list (symbol-plist symbol)))
       (when (fboundp symbol)
         (setf (symbol-function new-symbol) (symbol-function symbol))))
     new-symbol))

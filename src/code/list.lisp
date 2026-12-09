@@ -447,20 +447,25 @@
        (unless more ,@loop-end-forms (return head))
        (setq input more tail new-tail))))
 
-(defun append2 (x y)
-  (if (null x)
-      y
-      #+(or arm64 x86-64)
-      (fast-list-copier-macro x
-            (the list (cdr new-tail)) ; for effect
-            (rplacd new-tail y))
-      #-(or arm64 x86-64)
-      (let* ((result (cons (car x) y))
-             (tail result))
-        (do ((more (cdr x) (cdr more)))
-            ((null more)
-             result)
-          (rplacd (truly-the cons tail) (setf tail (cons (car more) y)))))))
+(macrolet ((append2-impl ()
+             `(if (null x)
+                  y
+                  #+(or arm64 x86-64)
+                  (fast-list-copier-macro x
+                   (the list (cdr new-tail)) ; for effect
+                   (rplacd new-tail y))
+                  #-(or arm64 x86-64)
+                  (let* ((result (cons (car x) y))
+                         (tail result))
+                    (do ((more (cdr x) (cdr more)))
+                        ((null more)
+                         result)
+                      (rplacd (truly-the cons tail) (setf tail (cons (car more) y))))))))
+  (defun append2 (x y) (append2-impl))
+  (defun sys-tlab-append2 (x y)
+    (declare (type list x) (sb-c::tlab :system))
+    #+system-tlabs (append2-impl)
+    #-system-tlabs (append2 x y)))
 
 ;;; (APPLY #'APPEND LISTS) gets transformed into append-lists
 ;;; which avoids pushing all lists as args.
@@ -499,12 +504,16 @@
 
 ;;;; list copying functions
 
-(defun copy-list (list)
-  "Return a new list which is EQUAL to LIST. LIST may be improper."
-  #+(or arm64 x86-64)
-  (when list (fast-list-copier-macro list))
-  #-(or arm64 x86-64)
-  (copy-list-macro list))
+(macrolet ((copy-list-impl ()
+             #+(or arm64 x86-64) `(when list (fast-list-copier-macro list))
+             #-(or arm64 x86-64) `(copy-list-macro list)))
+  (defun copy-list (list)
+    "Return a new list which is EQUAL to LIST. LIST may be improper."
+    (copy-list-impl))
+  (defun sys-tlab-copy-list (list)
+    (declare (sb-c::tlab :system) (list list))
+    #+system-tlabs (copy-list-impl)
+    #-system-tlabs (copy-list list)))
 
 (defun copy-list-to (list tail)
   (declare (explicit-check))
@@ -539,14 +548,11 @@
 ;;;  - the macroexpander of ETYPECASE (to produce the error expression)
 ;;;  - the debugger
 (defun ensure-heap-list (list)
-  (declare (sb-c::tlab :system))
   ;; If some cons is not on the heap then copy the whole list
   (if (do ((cons list (cdr cons)))
           ((null cons) nil)
         (unless (dynamic-space-obj-p cons) (return t)))
-      ;; It is not performance-critical to inline this COPY-LIST.
-      ;; The reason for inlining is to respect the system TLAB decl.
-      (copy-list-macro list)
+      (sys-tlab-copy-list list)
       list))
 
 (defun copy-alist (alist)
@@ -1874,8 +1880,3 @@
 (defun sys-tlab-adjoin-eq (item list)
   (declare (sb-c::tlab :system))
   (if (memq item list) list (cons item list)))
-
-(defun sys-tlab-append (a b)
-  (declare (sb-c::tlab :system))
-  (named-let recurse ((a a) (b b))
-    (if a (cons (car a) (recurse (cdr a) b)) b)))
