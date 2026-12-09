@@ -3087,4 +3087,12 @@
                 (= f #.sb-ext:double-float-positive-infinity))
             (error "")
             (rational f)))
+    ((0.5) 1/2))
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (f)
+        (if (or (= f #.sb-ext:double-float-positive-infinity)
+                (= f #.sb-ext:double-float-positive-infinity))
+            (error "")
+            (rationalize f)))
     ((0.5) 1/2)))

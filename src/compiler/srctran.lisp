@@ -8627,7 +8627,7 @@
                                       (typecase bound
                                         (null nil)
                                         (cons
-                                         (let ((bound (%%rational (car bound))))
+                                         (let ((bound (%%rationalize (car bound))))
                                            (when bound
                                              (list bound))))
                                         (t (%%rationalize bound)))))
