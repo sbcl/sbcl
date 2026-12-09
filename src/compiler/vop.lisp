@@ -828,18 +828,7 @@
   ;; the number of elements in the SB. If finite, this is the total
   ;; size. If unbounded, this is the size that the SB is initially
   ;; allocated at.
-  (size 0 :type index :read-only t))
-
-(!set-load-form-method storage-base (:xc #+sb-devel :target)
-                       (lambda (sc env)
-                         (declare (ignore env))
-                         `(locally (declare (notinline sb-or-lose))
-                            (sb-or-lose ',(sb-name sc)))))
-
-;;; A FINITE-SB holds information needed by the packing algorithm for
-;;; finite SBs.
-(defstruct (finite-sb-template (:include storage-base) (:copier nil)
-                               (:predicate nil) (:conc-name finite-sb-))
+  (size 0 :type index :read-only t)
   ;; for indirecting access of read/write slots of this SB into
   ;; a proxy object specific to one compiler invocation.
   (index 0 :type (mod #+sb-xc-host 8 ; arbitrary limit
@@ -850,6 +839,15 @@
   ;; current-size must always be a multiple of this. It is assumed
   ;; to be a power of two.
   (size-alignment 1 :type index :read-only t))
+
+(!set-load-form-method storage-base (:xc #+sb-devel :target)
+                       (lambda (sc env)
+                         (declare (ignore env))
+                         `(locally (declare (notinline sb-or-lose))
+                            (sb-or-lose ',(sb-name sc)))))
+
+;;; A FINITE-SB holds information needed by the packing algorithm for
+;;; finite SBs.
 (defstruct (finite-sb (:copier nil) (:predicate nil) (:conc-name fsb-)
                       (:constructor make-finite-sb (conflicts always-live live-tns)))
   ;; the number of locations currently allocated in this SB
@@ -878,7 +876,7 @@
   ;; length was used on the previously packed component.
   (last-block-count 0 :type index)
   (wired-map 0 :type sb-vm:finite-sc-offset-map))
-(declaim (freeze-type storage-base finite-sb-template finite-sb))
+(declaim (freeze-type storage-base finite-sb))
 
 ;;; Give this a per-thread initial value so that it can be declaimed ALWAYS-BOUND.
 ;;; The compiler will never see that value. It does not have to be type-correct,
@@ -888,20 +886,20 @@
 
 ;;; All these are SETFable
 (defmacro finite-sb-current-size (sb)
-  `(fsb-current-size (svref *finite-sbs* (finite-sb-index ,sb))))
+  `(fsb-current-size (truly-the finite-sb (svref *finite-sbs* (sb-index ,sb)))))
 (defmacro finite-sb-last-offset (sb)
-  `(fsb-last-offset (svref *finite-sbs* (finite-sb-index ,sb))))
+  `(fsb-last-offset (truly-the finite-sb (svref *finite-sbs* (sb-index ,sb)))))
 (defmacro finite-sb-conflicts (sb)
-  `(fsb-conflicts (svref *finite-sbs* (finite-sb-index ,sb))))
+  `(fsb-conflicts (truly-the finite-sb (svref *finite-sbs* (sb-index ,sb)))))
 (defmacro finite-sb-always-live (sb)
-  `(fsb-always-live (svref *finite-sbs* (finite-sb-index ,sb))))
+  `(fsb-always-live (truly-the finite-sb (svref *finite-sbs* (sb-index ,sb)))))
 (defmacro finite-sb-wired-map (sb)
-  `(fsb-wired-map (svref *finite-sbs* (finite-sb-index ,sb))))
+  `(fsb-wired-map (truly-the finite-sb (svref *finite-sbs* (sb-index ,sb)))))
 
 (defmacro finite-sb-live-tns (sb)
-  `(fsb-live-tns (svref *finite-sbs* (finite-sb-index ,sb))))
+  `(fsb-live-tns (truly-the finite-sb (svref *finite-sbs* (sb-index ,sb)))))
 (defmacro finite-sb-last-block-count (sb)
-  `(fsb-last-block-count (svref *finite-sbs* (finite-sb-index ,sb))))
+  `(fsb-last-block-count (truly-the finite-sb (svref *finite-sbs* (sb-index ,sb)))))
 
 ;;; the STORAGE-CLASS structure holds the storage base that storage is allocated
 ;;; in and information used to select locations within the SB
@@ -911,7 +909,7 @@
   ;; the number used to index SC cost vectors
   (number 0 :type sc-number)
   ;; the storage base that this SC allocates storage from
-  (sb nil :type (or storage-base null))
+  (sb (missing-arg) :type storage-base)
   ;; the size of elements in this SC, in units of locations in the SB
   (element-size 0 :type index)
   ;; if our SB is finite, a vector of the locations in this SC

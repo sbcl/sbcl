@@ -52,7 +52,7 @@
   (declare (type (cons (eql quote) (cons symbol null)) name)) ;; used to be a function
   `(fsb-current-size
     (truly-the finite-sb
-               (svref *finite-sbs* ,(finite-sb-index (sb-or-lose (second name)))))))
+               (svref *finite-sbs* ,(sb-index (sb-or-lose (second name)))))))
 
 ;;; the TN that is used to hold the number stack frame-pointer in
 ;;; VOP's function, or NIL if no number stack frame was allocated

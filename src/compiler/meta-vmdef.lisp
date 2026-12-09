@@ -50,11 +50,11 @@
 
       (push (if (eq kind :non-packed)
                 `(make-storage-base :name ',name :kind ,kind)
-                `(make-finite-sb-template
-                                 :index ,(incf index) :name ',name
-                                 :kind ,kind :size ,size
-                                 :size-increment ,size-increment
-                                 :size-alignment ,size-alignment))
+                `(make-storage-base
+                  :index ,(incf index) :name ',name
+                  :kind ,kind :size ,size
+                  :size-increment ,size-increment
+                  :size-alignment ,size-alignment))
             forms)))
   ;; Do not clobber the global var while running the cross-compiler.
   `(eval-when (#-sb-xc :compile-toplevel :load-toplevel :execute)
