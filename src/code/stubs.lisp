@@ -303,3 +303,12 @@ VECTOR must be specialized.")
    n
    (byte count (- sb-vm:n-word-bits count))
    (ash n (- count))))
+
+(dolist (f sb-c::allocator-functions)
+  (let ((info (sb-int:info :function :info f)))
+    (unless (or (and info
+                     (or (sb-c::fun-info-ltn-annotate info)
+                         (sb-c::fun-info-ir2-convert info)
+                         (sb-c::fun-info-templates info)))
+                (fboundp f)) ; some allocators are ordinary functions
+      (error "bug in ir1util- ~S lacks IR magic and not FBOUNDP" f))))

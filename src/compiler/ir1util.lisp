@@ -1093,6 +1093,31 @@
                  (return (eq node1 0)))))
         (dominates-p block1 block2))))
 
+;;; Functions known to return a freshly allocated object.
+;;; SET-SLOT-OLD-P uses this to elide GC write barriers when storing VALUE
+;;; into a slot of OBJECT: if OBJECT came from one of these, and VALUE
+;;; already existed beforehand (so it has survived at least as many GCs),
+;;; OBJECT cannot be in an older generation than VALUE.
+(defconstant-eqx allocator-functions
+    '(list*
+      list
+      %make-list
+      sb-impl::%sys-make-list
+      %listify-rest-args
+      %make-structure-instance
+      %make-instance
+      %make-instance/mixed
+      %make-funcallable-instance
+      allocate-vector
+      initialize-vector
+      copy-structure
+      copy-list
+      copy-tree
+      copy-seq
+      subseq
+      vector-subseq)
+  #'equal)
+
 (defun set-slot-old-p (node nth-object nth-value)
   (flet ((pseudo-static-value-p (lvar)
            (block nil
@@ -1157,20 +1182,7 @@
                         (allocator-p (allocator)
                           (or (and (combination-p allocator)
                                    (or
-                                    (lvar-fun-is (combination-fun allocator) '(list* list %make-list
-                                                                               %listify-rest-args
-                                                                               %make-structure-instance
-                                                                               %make-instance
-                                                                               %make-instance/mixed
-                                                                               %make-funcallable-instance
-                                                                               allocate-vector
-                                                                               initialize-vector
-                                                                               copy-structure
-                                                                               copy-list
-                                                                               copy-tree
-                                                                               copy-seq
-                                                                               subseq
-                                                                               vector-subseq))
+                                    (lvar-fun-is (combination-fun allocator) allocator-functions)
                                     (and (lvar-fun-is (combination-fun allocator) '(sb-vm::splat))
                                          (let ((allocator (principal-lvar-ref-use
                                                            (principal-lvar (first (combination-args allocator))))))
