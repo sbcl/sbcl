@@ -2350,9 +2350,9 @@
   (loop for e in list
         collect (list 'quote e)))
 
-(make-defs ((($fun $proper)
-             (copy-list nil)
-             (list-copy-seq t)))
+(make-defs ((($fun $proper $sys-tlab-form)
+             (copy-list nil (sys-tlab-copy-list seq))
+             (list-copy-seq t (copy-list-macro seq :check-proper-list t))))
   (deftransform $fun ((seq) * * :node node)
     (or (cmatch (node :transform nil)
           (($fun (remove &rest args))
@@ -2375,11 +2375,14 @@
                                    ',(car last)
                                    ',(cdr last)))
                          `(list ,@(quote-list list))))))))
-        (when (policy node (or (> speed space) (> instrument-consing 1)))
-          ;; If speed is more important than space, or cons profiling is wanted,
-          ;; then inline the whole copy loop.
-          (delay-ir1-transform node :constraint)
-          `(copy-list-macro seq :check-proper-list $proper))
+        (cond ((policy node (> instrument-consing 1))
+               ;; Cons profiling needs the loop inlined to attribute conses to
+               ;; the caller (and inherits any lexical TLAB declaration).
+               (delay-ir1-transform node :constraint)
+               '(copy-list-macro seq :check-proper-list $proper))
+              ((sb-vm::env-system-tlab-p (node-lexenv node))
+               (delay-ir1-transform node :constraint)
+               '$sys-tlab-form))
         (give-up-ir1-transform))))
 
 ;; Vectors are always copied

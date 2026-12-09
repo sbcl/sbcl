@@ -1719,20 +1719,13 @@ invoked. In that case it will store into PLACE and start over."
               `(sb-c::%funcall ,fn-sym . ,arg-forms)))))
 
 ;;; Ordinarily during self-build, nothing would need this macro except the
-;;; calls in src/code/list, and src/code/seq.
-;;; However, if cons profiling is enabled, then all calls to COPY-LIST
-;;; transform into the macro, so it must be available early.
-;;; Also: arm64 and x86-64 use SB-VM::LIST-COPIER-HELPER in defining COPY-LIST,
-;;; COPY-SEQ, and APPEND2, though I'm not ready to enable it as the policy-dependent
-;;; inline implementation of COPY-{SEQ,LIST}. It would be perfectly fine, but
-;;; some pending changes will reduce code size, and those tweaks require altering
-;;; the C fallback slightly which I prefer to avoid in the initial take on it.
-;;; Additionally, part of the contract of this macro is to count each individual
-;;; cons when compiling with allocation profiling, but the list-copier-helper
-;;; lacks cons profiling instrumentation.
-;;; And inlining COPY-LIST (at ~65+ x86-64 instructions) is probably beyond the
-;;; code size that makes sense to inline for speed; the main advantage is
-;;; to identify the allocation site and/or respect sytem tlab declarations.
+;;; fallback implementations in src/code/list and src/code/seq on architectures
+;;; without SB-VM::LIST-COPIER-HELPER.
+;;; However, when cons profiling is enabled (or for LIST-COPY-SEQ with a system
+;;; TLAB declaration), calls transform into this macro, so it must be available
+;;; early. Part of the contract of this macro is to count each individual cons
+;;; when compiling with allocation profiling, whereas list-copier-helper lacks
+;;; cons profiling instrumentation.
 (sb-xc:defmacro copy-list-macro (input &key check-proper-list)
   ;; Unless CHECK-PROPER-LIST is true, the list is copied correctly
   ;; even if the list is not terminated by NIL. The new list is built

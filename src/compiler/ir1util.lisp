@@ -1112,6 +1112,8 @@
       initialize-vector
       copy-structure
       copy-list
+      sys-tlab-copy-list
+      list-copy-seq
       copy-tree
       copy-seq
       subseq

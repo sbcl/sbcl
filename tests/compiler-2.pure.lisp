@@ -1552,10 +1552,30 @@
               (complex (realpart z) (imagpart z)))))))
 
 (with-test (:name :copy-list-inlined)
-  (let ((f (checked-compile
-            `(lambda (x) (declare (optimize speed)) (copy-list x)))))
-    ;; Should not have a call to COPY-LIST (or anything)
-    (assert (not (ctu:find-code-constants f :type 'sb-kernel:fdefn)))))
+  (assert (null (ctu:ir1-named-calls
+                 '(lambda (x)
+                   (declare (optimize (sb-c:instrument-consing 2)))
+                   (copy-list x)))))
+  (assert (equal (ctu:ir1-named-calls
+                  '(lambda (x)
+                    (declare (optimize speed (sb-c:instrument-consing 0)))
+                    (copy-list x)))
+                 '(copy-list)))
+  #+system-tlabs
+  (progn
+    (assert (equal (ctu:ir1-named-calls
+                    '(lambda (x)
+                      (declare (optimize speed (sb-c:instrument-consing 0))
+                               (sb-c::tlab :system))
+                      (copy-list x)))
+                   '(sb-int:sys-tlab-copy-list)))
+    ;; Cons profiling takes precedence so conses are attributed to the caller
+    ;; while still inheriting the lexical system TLAB declaration.
+    (assert (null (ctu:ir1-named-calls
+                   '(lambda (x)
+                     (declare (optimize (sb-c:instrument-consing 2))
+                              (sb-c::tlab :system))
+                     (copy-list x)))))))
 
 (with-test (:name :move-from-fixnum+-1)
   (checked-compile-and-assert

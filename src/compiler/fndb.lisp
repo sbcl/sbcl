@@ -1211,7 +1211,7 @@
 (defknown sb-impl::append-lists ((read-only proper-list)) t
   (no-verify-arg-count))
 
-(defknown copy-list (proper-or-dotted-list) list (flushable)
+(defknown (copy-list sys-tlab-copy-list) (proper-or-dotted-list) list (flushable)
   :derive-type (sequence-result-nth-arg 0 :preserve-dimensions t))
 (defknown sb-impl::copy-list-to (proper-or-dotted-list cons) cons
   (no-verify-arg-count))
