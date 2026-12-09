@@ -1350,7 +1350,7 @@ socket_input_available(HANDLE socket, long time, long utime)
     DWORD saved_error = GetLastError();
     struct thread *th = get_sb_vm_thread();
     SOCKET wake_r = INVALID_SOCKET;
-    TIMEVAL timeout;
+    TIMEVAL timeout = {0, 0};
     TIMEVAL *timeout_ptr = NULL;
     fd_set readfds, errfds;
     int count;
@@ -1360,11 +1360,10 @@ socket_input_available(HANDLE socket, long time, long utime)
     FD_SET((SOCKET)socket, &readfds);
     FD_SET((SOCKET)socket, &errfds);
 
-    if (time == 0 && utime <= 0) {
-        timeout.tv_sec = 0;
-        timeout.tv_usec = 0;
-        timeout_ptr = &timeout;
-    } else {
+    /* Try without a timeout first. Maybe it's not a socket, maybe it already has input. */
+    count = select(0, &readfds, NULL, &errfds, &timeout);
+
+    if (count == 0 && !(time == 0 && utime <= 0)) {
         if (time >= 0) {
             timeout.tv_sec = time;
             timeout.tv_usec = utime > 0 ? utime : 0;
@@ -1379,15 +1378,17 @@ socket_input_available(HANDLE socket, long time, long utime)
             thread_extra_data(th)->waiting_in_select = 0;
             return 3;
         }
+        FD_ZERO(&readfds);
+        FD_ZERO(&errfds);
+        FD_SET((SOCKET)socket, &readfds);
+        FD_SET((SOCKET)socket, &errfds);
         FD_SET(wake_r, &readfds);
-    }
 
-    count = select(0, &readfds, NULL, &errfds, timeout_ptr);
-    thread_extra_data(th)->waiting_in_select = 0;
+        count = select(0, &readfds, NULL, &errfds, timeout_ptr);
+        thread_extra_data(th)->waiting_in_select = 0;
 
-
-    if (wake_r != INVALID_SOCKET)
         drain_wake_socket(wake_r);
+    }
 
     SetLastError(saved_error);
 
