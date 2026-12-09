@@ -30,7 +30,7 @@
   (:report (lambda (condition stream)
              (handler-case
                  (format stream "~@<The slot ~/sb-ext:print-symbol-with-prefix/ ~
-                         is unbound in the object ~A.~@:>"
+                         is unbound in the object ~S.~@:>"
                          (cell-error-name condition)
                          (unbound-slot-instance condition))
                (serious-condition ()
