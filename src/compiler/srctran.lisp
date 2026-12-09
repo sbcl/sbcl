@@ -6786,9 +6786,9 @@
        (error 'division-by-zero)
        ,else))
 
-(deftransform / ((x y) ((constant-arg (eql 0)) integer) *)
+(deftransform / ((x y) ((constant-arg (eql 0)) rational) *)
   "fold zero arg"
-  (check-div-by-zero x  0))
+  `(check-div-by-zero y 0))
 
 (macrolet ((def (name)
              `(deftransform ,name ((x y) ((constant-arg (integer 0 0)) integer)
