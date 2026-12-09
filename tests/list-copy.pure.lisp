@@ -1,5 +1,5 @@
-;;;; Tests for bulk list copying (COPY-LIST, LIST-COPY-SEQ, APPEND2)
-;;;; across cons-TLAB boundaries.
+;;;; Tests for bulk list copying (COPY-LIST, LIST-COPY-SEQ, APPEND2,
+;;;; APPEND-LISTS) across cons-TLAB boundaries.
 
 #-(and sb-thread (or arm64 x86-64)) (invoke-restart 'run-tests::skip-file)
 
@@ -67,6 +67,41 @@
       (verify-fresh-copy multi  (call-aligned rem fn-append2 multi tail2) tail2)
       (assert-error (call-aligned rem fn-copy-seq dotted) type-error)
       (assert-error (call-aligned rem fn-append2 dotted tail1) type-error))))
+
+(defun verify-append (copies final result)
+  (let ((c result))
+    (dolist (orig copies)
+      (loop for o on orig
+            do (assert (and (consp c) (not (eq o c)) (eql (car o) (car c))))
+               (setf c (cdr c))))
+    (assert (eql c final))))
+
+(with-test (:name :append-lists-tlab-crossings)
+  (let* ((a (loop for i below 20 collect i))
+         (b (loop for i from 100 below 120 collect i))
+         (dotted (make-dotted-list 20 :dot))
+         (multi-len (+ 10 (truncate sb-vm:gencgc-page-bytes +cons-bytes+) 10))
+         (multi1 (loop for i below multi-len collect i))
+         (multi2 (loop for i below multi-len collect (- i)))
+         (dotted-multi (make-dotted-list multi-len :dot))
+         (tail1 (list 'a 'b))
+         (tail2 (list 'x 'y))
+         (fn-apply (compile nil '(lambda (xs) (apply #'append xs))))
+         (xs-ab (list a nil b tail1))
+         (xs-ab-atom (list a nil b :tail))
+         (xs-nils (list nil nil nil tail1))
+         (xs-multi (list multi1 nil multi2 tail2))
+         (xs-dotted (list a dotted tail1))
+         (xs-dotted-multi (list a dotted-multi tail1))
+         (xs-bad-atom (list a 42 tail1)))
+    (dolist (rem '(0 1 10))
+      (verify-append (list a b) tail1 (call-aligned rem fn-apply xs-ab))
+      (verify-append (list a b) :tail (call-aligned rem fn-apply xs-ab-atom))
+      (verify-append nil tail1 (call-aligned rem fn-apply xs-nils))
+      (verify-append (list multi1 multi2) tail2 (call-aligned rem fn-apply xs-multi))
+      (assert-error (call-aligned rem fn-apply xs-dotted) type-error)
+      (assert-error (call-aligned rem fn-apply xs-dotted-multi) type-error)
+      (assert-error (call-aligned rem fn-apply xs-bad-atom) type-error))))
 
 ;;; Deterministically trigger gencgc.c's discontiguous cons-TLAB refill:
 ;;; plant a closed gen-0 cons page P (above user cons-tlab Q) with 1 cons free

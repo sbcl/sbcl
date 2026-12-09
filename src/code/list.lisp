@@ -472,7 +472,6 @@
   (let* ((result (unaligned-dx-cons nil))
          (tail result))
     (declare (dynamic-extent result) (sb-c::no-debug result tail))
-    ;; TODO: Use LIST-COPIER-HELPER
     (do ((inputs lists next)
          (next (cdr lists) (cdr next)))
         ((atom next)
@@ -482,6 +481,18 @@
            (if (cdr result)
                (progn (rplacd (truly-the cons tail) last) (cdr result))
                last)))
+      #+(or arm64 x86-64)
+      (let ((input (the list (car inputs))))
+        (when input
+          (do ((input (truly-the cons input))) (nil)
+            (multiple-value-bind (more copy new-tail) (sb-vm::list-copier-helper input)
+              (rplacd (truly-the cons tail) copy)
+              (setq tail new-tail)
+              (unless more
+                (the list (cdr new-tail)) ; check proper list
+                (return))
+              (setq input (truly-the cons more))))))
+      #-(or arm64 x86-64)
       (dolist (elt (car inputs))
         (rplacd (truly-the cons tail) (setf tail (list elt)))))))
 
