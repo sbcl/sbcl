@@ -40,12 +40,6 @@
   ;; The VOP that emitted this location (for node, save-set, ir2-block, etc.)
   (vop nil :type vop))
 
-(defstruct (restart-location
-            (:constructor make-restart-location (&optional label tn))
-            (:copier nil))
-  (label nil :type (or null label))
-  (tn nil :type (or null tn) :read-only t))
-
 ;;; This is called during code generation in places where there is an
 ;;; "interesting" location: someplace where we are likely to end up
 ;;; in the debugger, and thus want debug info.

@@ -1959,6 +1959,19 @@
                         (node (node-lexenv thing))
                         (functional (functional-lexenv thing)))))))
 
+
+(defstruct (local-call-context
+            (:constructor make-local-call-context (fun var))
+            (:copier nil))
+  (fun nil :read-only t)
+  (var nil :read-only t))
+
+(defstruct (restart-location
+            (:constructor make-restart-location (&optional label tn))
+            (:copier nil))
+  (label nil :type (or null label))
+  (tn nil :type (or null tn) :read-only t))
+
 ;;;; Freeze some structure types to speed type testing.
 
 (declaim (freeze-type node lexenv ctran lvar cblock component cleanup

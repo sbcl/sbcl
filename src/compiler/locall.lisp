@@ -21,12 +21,6 @@
 
 (in-package "SB-C")
 
-(defstruct (local-call-context
-            (:constructor make-local-call-context (fun var))
-            (:copier nil))
-  (fun nil :read-only t)
-  (var nil :read-only t))
-
 ;;; This function propagates information from the variables in the
 ;;; function FUN to the actual arguments in CALL. This is also called
 ;;; by the VALUES IR1 optimizer when it sleazily converts MV-BINDs to
