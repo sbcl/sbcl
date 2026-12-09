@@ -970,6 +970,12 @@
   ;; for operand loading. This prevents load-TN packing from thrashing
   ;; by spilling a lot.
   (reserve-locations (missing-arg) :type sc-locations :read-only t))
+
+(!set-load-form-method storage-class (:xc #+sb-devel :target)
+                        (lambda (sc env)
+                          (declare (ignore env))
+                          `(gethash ',(sc-name sc) *backend-sc-names*)))
+
 (defprinter (storage-class :conc-name "SC-")
   name)
 

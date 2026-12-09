@@ -24,6 +24,13 @@
   (the storage-class
        (or (gethash x *backend-sc-names*)
            (error "~S is not a defined storage class." x))))
+
+#-sb-xc-host
+(define-compiler-macro sc-or-lose (&whole whole x)
+  (or (and (constantp x)
+           (gethash (constant-form-value x) *backend-sc-names*))
+      whole))
+
 (defun sb-or-lose (x)
   (the storage-base
        (dovector (sb *backend-sbs*
