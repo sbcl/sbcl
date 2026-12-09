@@ -253,7 +253,8 @@
               (t
                (coerce-error))))
            ((csubtypep type (specifier-type 'sequence))
-            (let ((class (find-class output-type-spec nil)))
+            (let ((class (and (classoid-p type)
+                              (classoid-pcl-class type))))
               (if class
                   (coerce-to-extended-sequence object class)
                   (coerce-error))))
