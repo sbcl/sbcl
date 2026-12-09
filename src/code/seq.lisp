@@ -1940,11 +1940,14 @@ many elements are copied."
                               (let ((e (apply-key key (pop l))))
                                 (when (<= i 1)
                                   (cond ((not ivp)
+                                         (the list (cdr (truly-the cons tail)))
                                          (setf (cdr tail) e))
                                         (from-end
                                          (setq tail (copy-list-to e tail))
+                                         (the list (cdr (truly-the cons tail)))
                                          (setf (cdr tail) initial-value))
                                         (t
+                                         (the list (cdr (truly-the cons tail)))
                                          (setf (cdr tail) e)
                                          (return-from reduce-append (append initial-value (cdr head)))))
                                   (return))
@@ -1962,11 +1965,14 @@ many elements are copied."
                     (let ((e (apply-key key (pop l))))
                       (when (endp l)
                         (cond ((not ivp)
+                               (the list (cdr (truly-the cons tail)))
                                (setf (cdr tail) e))
                               (from-end
                                (setq tail (copy-list-to e tail))
+                               (the list (cdr (truly-the cons tail)))
                                (setf (cdr tail) initial-value))
                               (t
+                               (the list (cdr (truly-the cons tail)))
                                (setf (cdr tail) e)
                                (return-from reduce-append (append initial-value (cdr head)))))
                         (return))
@@ -1989,11 +1995,14 @@ many elements are copied."
                            (incf i)
                            (when (= i end)
                              (cond ((not ivp)
+                                    (the list (cdr (truly-the cons tail)))
                                     (setf (cdr tail) e))
                                    (from-end
                                     (setq tail (copy-list-to e tail))
+                                    (the list (cdr (truly-the cons tail)))
                                     (setf (cdr tail) initial-value))
                                    (t
+                                    (the list (cdr (truly-the cons tail)))
                                     (setf (cdr tail) e)
                                     (return-from reduce-append (append initial-value (cdr head)))))
                              (return))
