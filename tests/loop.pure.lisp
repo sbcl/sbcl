@@ -500,3 +500,10 @@
              append (opaque-identity (list i i)) and do (loop-finish)
              else append (list i)))
    (('(2 3 4)) '(2 3 3) :test #'equal)))
+
+(with-test (:name :copy-list-to-dotted)
+ (checked-compile-and-assert
+     (:optimize :default)
+     `(lambda (l)
+        (loop for x in l append x))
+   (('((1) 2)) '(1 . 2) :test #'equal)))
