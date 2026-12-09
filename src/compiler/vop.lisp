@@ -830,6 +830,12 @@
   ;; allocated at.
   (size 0 :type index :read-only t))
 
+(!set-load-form-method storage-base (:xc #+sb-devel :target)
+                       (lambda (sc env)
+                         (declare (ignore env))
+                         `(locally (declare (notinline sb-or-lose))
+                            (sb-or-lose ',(sb-name sc)))))
+
 ;;; A FINITE-SB holds information needed by the packing algorithm for
 ;;; finite SBs.
 (defstruct (finite-sb-template (:include storage-base) (:copier nil)
@@ -972,9 +978,10 @@
   (reserve-locations (missing-arg) :type sc-locations :read-only t))
 
 (!set-load-form-method storage-class (:xc :target)
-                        (lambda (sc env)
-                          (declare (ignore env))
-                          `(gethash ',(sc-name sc) *backend-sc-names*)))
+                       (lambda (sc env)
+                         (declare (ignore env))
+                         `(locally (declare (notinline sc-or-lose))
+                            (sc-or-lose ',(sc-name sc)))))
 
 (defprinter (storage-class :conc-name "SC-")
   name)

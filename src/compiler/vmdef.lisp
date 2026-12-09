@@ -28,7 +28,7 @@
 #-sb-xc-host
 (define-compiler-macro sc-or-lose (&whole whole x)
   (or (and (constantp x)
-           (gethash (constant-form-value x) *backend-sc-names*))
+           (sc-or-lose (constant-form-value x)))
       whole))
 
 (defun sb-or-lose (x)
@@ -37,6 +37,12 @@
                      (error "~S is not a defined storage base." x))
          (when (eq (sb-name sb) x)
            (return sb)))))
+
+#-sb-xc-host
+(define-compiler-macro sb-or-lose (&whole whole x)
+  (or (and (constantp x)
+           (sb-or-lose (constant-form-value x)))
+      whole))
 
 (defun sc-number-or-lose (x)
   (the sc-number (sc-number (sc-or-lose x))))
