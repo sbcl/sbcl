@@ -3078,3 +3078,13 @@
          (declare (bignum x))
          (sb-c::mask-signed-field sb-vm:n-word-bits x))
     (((ldb (byte 300 0) -1)) -1)))
+
+(with-test (:name :rational-infinities-type)
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (f)
+        (if (or (= f #.sb-ext:double-float-positive-infinity)
+                (= f #.sb-ext:double-float-positive-infinity))
+            (error "")
+            (rational f)))
+    ((0.5) 1/2)))

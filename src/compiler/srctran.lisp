@@ -8606,8 +8606,11 @@
                                         (rational x)))
                                     (%rational (bound)
                                       (typecase bound
-                                        (cons (list (%%rational (car bound))))
                                         (null nil)
+                                        (cons
+                                         (let ((bound (%%rational (car bound))))
+                                           (when bound
+                                             (list bound))))
                                         (t (%%rational bound)))))
                              (make-numeric-type
                               'rational
@@ -8622,8 +8625,11 @@
                                         (rationalize x)))
                                     (%rationalize (bound)
                                       (typecase bound
-                                        (cons (list (%%rationalize (car bound))))
                                         (null nil)
+                                        (cons
+                                         (let ((bound (%%rational (car bound))))
+                                           (when bound
+                                             (list bound))))
                                         (t (%%rationalize bound)))))
                              (make-numeric-type
                               'rational
