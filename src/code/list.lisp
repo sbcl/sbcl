@@ -509,6 +509,20 @@
 (defun copy-list-to (list tail)
   (declare (explicit-check))
   (the list (cdr (truly-the cons tail)))
+  #+(or arm64 x86-64)
+  (progn
+    (when list
+      (do (head
+           (input (the cons list)))
+          (nil)
+        (multiple-value-bind (more copy new-tail) (sb-vm::list-copier-helper input)
+          (rplacd tail copy)
+          (setf tail new-tail)
+          (unless more
+            (return head))
+          (setq input more))))
+    tail)
+  #-(or arm64 x86-64)
   (do ((orig list (cdr orig))
        (splice tail
                (let ((cell (list (car orig))))
