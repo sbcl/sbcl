@@ -48,8 +48,11 @@
 ;;; the size of the NAME'd SB in the currently compiled component.
 ;;; This is useful mainly for finding the size for allocating stack
 ;;; frames.
-(defun sb-allocated-size (name)
-  (finite-sb-current-size (sb-or-lose name)))
+(defmacro sb-allocated-size (name)
+  (declare (type (cons (eql quote) (cons symbol null)) name)) ;; used to be a function
+  `(fsb-current-size
+    (truly-the finite-sb
+               (svref *finite-sbs* ,(finite-sb-index (sb-or-lose (second name)))))))
 
 ;;; the TN that is used to hold the number stack frame-pointer in
 ;;; VOP's function, or NIL if no number stack frame was allocated
