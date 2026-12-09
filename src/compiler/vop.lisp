@@ -971,7 +971,7 @@
   ;; by spilling a lot.
   (reserve-locations (missing-arg) :type sc-locations :read-only t))
 
-(!set-load-form-method storage-class (:xc #+sb-devel :target)
+(!set-load-form-method storage-class (:xc :target)
                         (lambda (sc env)
                           (declare (ignore env))
                           `(gethash ',(sc-name sc) *backend-sc-names*)))
