@@ -14,20 +14,19 @@
 #-sb-fasteval (invoke-restart 'run-tests::skip-file)
 
 (setf sb-ext:*evaluator-mode* :interpret)
-
-(in-package sb-interpreter)
-
-(test-util:with-test (:name :write-bogus-function-instance)
+(import '(sb-interpreter::validate-keywords))
+(with-test (:name :write-bogus-function-instance)
   (write-to-string
    (sb-pcl::class-prototype (find-class 'sb-kernel:interpreted-function))))
 
-(test-util:with-test (:name :type-checker-for-function)
+(with-test (:name :type-checker-for-function)
   ;; The test for (FUNCTION (HAIR) (MORE-HAIR)) is just FUNCTIONP.
   ;; The test for not that is (NOT FUNCTION).
-  (assert (eq (type-checker (specifier-type '(function (cons) cons)))
+  (assert (eq (sb-interpreter::type-checker
+               (sb-kernel:specifier-type '(function (cons) cons)))
               #'functionp))
-  (assert (type-checker (specifier-type
-                         '(not (function (integer) integer))))))
+  (assert (sb-interpreter::type-checker
+           (sb-kernel:specifier-type '(not (function (integer) integer))))))
 
 (defvar *invocation-count* 0)
 
@@ -37,7 +36,7 @@
 
 (defun foo (x &optional (howmuch 1)) (incf (what-cell x) howmuch))
 
-(test-util:with-test (:name :interpreter-macro-cache-flush)
+(with-test (:name :interpreter-macro-cache-flush)
   (let ((cell (cons 0 0)))
     (foo cell)
     (foo cell)
@@ -55,7 +54,7 @@
     (assert (= *invocation-count* 2)) ; once more
     (assert (= (cdr cell) 30))))
 
-(test-util:with-test (:name :interpreter-eval-if-cond-nil-nil)
+(with-test (:name :interpreter-eval-if-cond-nil-nil)
   (let ((x 0))
     (flet ((foo () (setq x 1)))
       ;; this was accidentally optimizing out the call to FOO
@@ -80,7 +79,7 @@
        (assert (search "odd number" (simple-condition-format-control c))))
      (:no-error () (error "Expected an error"))))
 
-(test-util:with-test (:name :interpreter-keyword-parsing)
+(with-test (:name :interpreter-keyword-parsing)
   ;; Keyword parsing
   ;; No error - &allow-other-keys was specified.
   (validate-keywords '(:foo 3 :bar 2 :baz 3) 1 #(:foo))
@@ -116,7 +115,7 @@
   (foo 1 2 3)
   (foo 1 2 3 :akey 'hi))
 
-(test-util:with-test (:name :interpreter-type-checking)
+(with-test (:name :interpreter-type-checking)
 
   (expect-type-error (the integer (values 'a 1 2)))
 
@@ -231,7 +230,7 @@
     (simple-error ()) ; "unknown type"
     (:no-error (&rest ignore) (error "Expected an ERROR"))))
 
-(test-util:with-test (:name :tagbody-if-optimizer)
+(with-test (:name :tagbody-if-optimizer)
   (assert
    (string= "ABC"
             (with-output-to-string (*standard-output*)
@@ -252,7 +251,7 @@
   (declaim (inline foo-compare))
   (defun foo-compare (a b) (foo= a b)))
 
-(test-util:with-test (:name :inline-lexenv-not-too-hairy)
+(with-test (:name :inline-lexenv-not-too-hairy)
   (assert (sb-c::fun-name-inline-expansion 'foo-compare)))
 
 (defmacro use-hairy-env (x &environment e)
@@ -266,7 +265,7 @@
 ;;; Arguably the interpreter could be modified such that it only chokes
 ;;; if you _actually_ try to reference parts of the complex lexenv
 ;;; that you're not allowed to, but that's a whole other ball of wax.
-(test-util:with-test (:name :eval-in-complex-lexenv)
+(with-test (:name :eval-in-complex-lexenv)
   (let ((answer
          (funcall (compile nil '(lambda (a) (cons a (use-hairy-env (+ 1 2)))))
                   45)))
@@ -275,14 +274,14 @@
     (assert (eql (second answer) t))
     (assert (eql (third answer) 3))))
 
-(test-util:with-test (:name :exited-block :fails-on :ppc64)
+(with-test (:name :exited-block :fails-on :ppc64)
   (handler-case (funcall (let ((x 1)) (block b (lambda () (return-from b)))))
     (condition (c)
       (assert (and (typep c 'sb-int:simple-control-error)
                    (search "exited block" (simple-condition-format-control c)))))
     (:no-error (&rest whatever) (error "Expected an error"))))
 
-(test-util:with-test (:name :exited-tagbody :fails-on :ppc64)
+(with-test (:name :exited-tagbody :fails-on :ppc64)
   (handler-case (funcall
                  (block zot
                    (tagbody
@@ -294,16 +293,16 @@
                             (simple-condition-format-control c)))))
      (:no-error (&rest whatever) (error "Expected an error"))))
 
-(test-util:with-test (:name :argless-lambda)
+(with-test (:name :argless-lambda)
   (assert (eq ((lambda () (declare (special *some-var*)) (setq *some-var* t)))
               t)))
 
-(test-util:with-test (:name :typecheck-symbol-not-null)
+(with-test (:name :typecheck-symbol-not-null)
   (funcall (lambda (x) (the (and symbol (not null)) x))
            'foo))
 
 (defstruct testme x)
-(test-util:with-test (:name :compiled-equalp-method)
+(with-test (:name :compiled-equalp-method)
   (assert (compiled-function-p
            (sb-kernel:layout-equalp-impl
             (sb-kernel:find-layout 'testme)))))
@@ -311,7 +310,7 @@
   (let ((source-loc (sb-interpreter:fun-source-location f)))
     (setf (slot-value source-loc 'sb-c::namestring) "myfile.lisp")))
 (defun foo (s) (testme-x s))
-(test-util:with-test (:name :source-namestring)
+(with-test (:name :source-namestring)
   (assert (string= (sb-kernel::function-file-namestring #'testme-x)
                    "myfile.lisp"))
   (foo (make-testme))
@@ -325,7 +324,7 @@
   (deftype thingz (&optional d)
     `(or ,@(mapcar (lambda (x) `(,x ,d)) (some-things)))))
 ;;; FUNCTION-LAMBDA-EXPRESSION could incorrectly return NIL for the second value
-(test-util:with-test (:name :fun-lambda-expr-closure)
+(with-test (:name :fun-lambda-expr-closure)
   (assert (nth-value 1 (function-lambda-expression (sb-int:info :type :expander 'thingz))))
   ;; and make sure the expander actually works
   (assert (typep "hey" '(thingz 3))))
@@ -338,7 +337,7 @@
 
 (defun f ()
   (fancypkg:mystruct-x (fancypkg:make-mystruct)))
-(test-util:with-test (:name :jit-compiled-struct-accessor-locked-pkg)
+(with-test (:name :jit-compiled-struct-accessor-locked-pkg)
   (assert (eql (f) 3))
   (assert (not (compiled-function-p #'f)))
   (assert (compiled-function-p #'fancypkg:mystruct-x)))
@@ -346,7 +345,7 @@
 (defun try-an-undefined-function (x)
   (funcall (cond ((vectorp x) #'copy-seq) (t #'this-is-not-defined)) x))
 
-(test-util:with-test (:name :right-error-message-for-non-function)
+(with-test (:name :right-error-message-for-non-function)
   (assert (search "The function COMMON-LISP-USER::THIS-IS-NOT-DEFINED is undefined."
                   (handler-case (try-an-undefined-function 3)
                     (undefined-function (c) (write-to-string c :escape nil)))))
@@ -383,7 +382,7 @@
   (declare (values real))
   (- n (reduce #'+ rest)))
 
-(test-util:with-test (:name :try-values-decls)
+(with-test (:name :try-values-decls)
   (assert (sb-kernel:type=
            (sb-int:info :function :type 'try-values-decl-1)
            (sb-kernel:specifier-type
