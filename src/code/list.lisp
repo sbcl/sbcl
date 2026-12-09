@@ -522,14 +522,13 @@
   (progn
     (when list
       (if (consp list)
-          (do (head
-               (input list))
+          (do ((input list))
               (nil)
             (multiple-value-bind (more copy new-tail) (sb-vm::list-copier-helper input)
               (rplacd tail copy)
               (setf tail new-tail)
               (unless more
-                (return head))
+                (return))
               (setq input more)))
           (rplacd tail list)))
     tail)
