@@ -640,6 +640,7 @@ last:               |--------------------------------------------------|
         ;; original value of FREEPTR until returning from the vop.
         ;; Thus we can use it to allocate each additional cons.
         (inst push freeptr)
+        LOOP
         (inst add freeptr 16) ; this is where the next cons will go
         COPY
         (loadw temp input cons-car-slot list-pointer-lowtag)
@@ -657,8 +658,7 @@ last:               |--------------------------------------------------|
         (inst lea temp (ea list-pointer-lowtag freeptr))
         (storew temp last cons-cdr-slot 0)
         (inst mov last freeptr)
-        (inst add freeptr 16)
-        (inst jmp COPY)
+        (inst jmp LOOP)
         (assemble (:elsewhere)
           (emit-label FALLBACK)
           (inst push 16)

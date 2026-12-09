@@ -84,6 +84,7 @@
         (inst b :hs fallback)
         (move head freeptr)
         (move last freeptr)
+        LOOP
         (inst add freeptr freeptr (* cons-size n-word-bytes))
         COPY
         (loadw car input cons-car-slot list-pointer-lowtag)
@@ -98,8 +99,7 @@
         (inst add tmp-tn freeptr list-pointer-lowtag)
         (inst stp car tmp-tn (@ last))
         (move last freeptr)
-        (inst add freeptr freeptr (* cons-size n-word-bytes))
-        (inst b COPY)
+        (inst b LOOP)
         (assemble (:elsewhere)
           (emit-label FALLBACK)
           (inst mov tmp-tn (* cons-size n-word-bytes))
