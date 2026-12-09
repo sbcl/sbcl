@@ -423,31 +423,20 @@
 
 (defun append (&rest lists)
   "Construct and return a list by concatenating LISTS."
-  (let* ((result (unaligned-dx-cons nil))
-         (tail result)
-         (index 0)
-         (length (length lists))
-         (last (1- length)))
-    (declare (dynamic-extent result)
-             (sb-c::no-debug result tail))
-    ;; TODO: Use LIST-COPIER-HELPER
-    (loop
-     (cond
-       ((< (truly-the index index) last)
-        (let ((list (fast-&rest-nth (truly-the index index) lists)))
-          (dolist (elt list)
-            (setf (cdr (truly-the cons tail)) (list elt)
-                  tail (cdr tail))))
-        (incf index))
-       (t (return nil))))
-    (cond
-      ((zerop length) nil)
-      ((null (cdr result))
-       (fast-&rest-nth (truly-the index last) lists))
+  (let ((i (1- (length lists))))
+    (case i
+      (-1 nil)
+      (0 (fast-&rest-nth 0 lists))
+      ;; Every value of (LENGTH LISTS) gets the same base case for 2 as a tail-call
+      ;; of APPEND2, so we don't need to pick it off at this level.
+      ;; Also note that statically observable 2-arg calls are transformed anyway.
       (t
-       (setf (cdr (truly-the cons tail))
-             (fast-&rest-nth (truly-the index last) lists))
-       (cdr result)))))
+       (let ((result (fast-&rest-nth i lists)))
+         (loop
+          (decf i)
+          (if (zerop i)
+              (return (append2 (fast-&rest-nth 0 lists) result))
+              (setq result (append2 (fast-&rest-nth i lists) result)))))))))
 
 #+(or arm64 x86-64)
 (defmacro fast-list-copier-macro (list-to-copy &rest loop-end-forms)
