@@ -827,24 +827,26 @@
 
 (defun %make-array-derive-type (widetag dims adjustable fill-pointer displaced-to node)
   (let ((element-type (widetag-element-type widetag)))
-    (when (and (not (eq element-type *wild-type*))
-               (not (listp element-type))
-               (not (unsupplied-or-nil displaced-to)))
-      (assert-lvar-type displaced-to (type-union (make-array-type '* :element-type element-type
-                                                                     :specialized-element-type element-type)
-                                                 (specifier-type 'null))
-                        (%coerce-to-policy node)))
     (derive-make-array-type dims element-type
                             adjustable fill-pointer displaced-to
                             node)))
-
-
 
 (defoptimizer (%make-array derive-type)
     ((dims widetag n-bits &key adjustable fill-pointer displaced-to
            &allow-other-keys)
      node)
   (%make-array-derive-type widetag dims adjustable fill-pointer displaced-to node))
+
+(defoptimizer (%make-array optimizer)
+    ((dims widetag n-bits &key displaced-to &allow-other-keys) node)
+  (unless (unsupplied-or-nil displaced-to)
+    (let ((et (array-type-upgraded-element-type (single-value-type (node-derived-type node)))))
+      (unless (eq et *wild-type*)
+        (assert-lvar-type displaced-to
+                          (type-union (make-array-type '* :element-type et
+                                                          :specialized-element-type et)
+                                      (specifier-type 'null))
+                          (%coerce-to-policy node))))))
 
 (defoptimizer (%make-array externally-checkable-type) ((dims widetag n-bits &key displaced-to &allow-other-keys)
                                                        node lvar)

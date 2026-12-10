@@ -418,19 +418,17 @@
           (reoptimize-lvar lvar)))))
   (values))
 
-
 (defun type-asserted-p (lvar type)
   (or (values-subtypep (lvar-derived-type lvar) type)
       ;; Just doing values-subtypep is not enough since it may be an
       ;; intersection of types. Need to see if there's a cast that
       ;; actually checks that particular type.
       (do-uses (node lvar t)
-        (unless
-            (typecase node
-              (cast
-               (values-subtypep (coerce-to-values (cast-asserted-type node)) type))
-              (t
-               (values-subtypep (node-derived-type node) type)))
+        (unless (values-subtypep
+                 (if (cast-p node)
+                     (coerce-to-values (cast-asserted-type node))
+                     (node-derived-type node))
+                 type)
           (return)))))
 
 ;;; This is similar to DERIVE-NODE-TYPE, but asserts that it is an
