@@ -39,11 +39,10 @@
            (return sb)))))
 
 #-sb-xc-host
-(eval-when (:compile-toplevel #+sb-devel :load-toplevel)
-  (define-compiler-macro sb-or-lose (&whole whole x)
-    (or (and (constantp x)
-             (sb-or-lose (constant-form-value x)))
-        whole)))
+(define-compiler-macro sb-or-lose (&whole whole x)
+  (or (and (constantp x)
+           (sb-or-lose (constant-form-value x)))
+      whole))
 
 (defun sc-number-or-lose (x)
   (the sc-number (sc-number (sc-or-lose x))))
@@ -85,11 +84,10 @@
            (error "~S is not a defined primitive type." name))))
 
 #-sb-xc-host
-(eval-when (:compile-toplevel #+sb-devel :load-toplevel)
-  (define-compiler-macro primitive-type-or-lose (&whole whole x)
-    (or (and (constantp x)
-             (primitive-type-or-lose (constant-form-value x)))
-        whole)))
+(define-compiler-macro primitive-type-or-lose (&whole whole x)
+  (or (and (constantp x)
+           (primitive-type-or-lose (constant-form-value x)))
+      whole))
 
 ;;; Return true if SC is either one of PTYPE's SC's, or one of those
 ;;; SC's alternate or constant SCs.

@@ -86,7 +86,7 @@
 (defprinter (primitive-type)
   name)
 
-(!set-load-form-method primitive-type (:xc #+sb-devel :target)
+(!set-load-form-method primitive-type (:xc :target)
                        (lambda (sc env)
                          (declare (ignore env))
                          `(locally (declare (notinline primitive-type-or-lose))
