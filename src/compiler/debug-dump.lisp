@@ -292,9 +292,6 @@
              compiled-code-location-live)
             (t
              0))
-      (if equal-live
-          compiled-code-location-equal-live
-          0)
       (position-or-lose kind +compiled-code-location-kinds+))
      byte-buffer)
     (write-var-integer (- loc *previous-location*) byte-buffer)
@@ -389,24 +386,27 @@
 ;;; on weird successors.
 (defun dump-block-successors (block env)
   (declare (type cblock block) (type environment env))
-  (let* ((tail (component-tail (block-component block)))
-         (succ (block-succ block))
-         (valid-succ
-          (if (and succ
-                   (or (eq (car succ) tail)
-                       (not (eq (block-environment (car succ)) env))))
-              ()
-              succ))
-         (byte-buffer *byte-buffer*))
-    (write-var-integer (ash (length valid-succ) compiled-debug-block-nsucc-shift)
-                       byte-buffer)
-    (let ((base (block-number
-                 (node-block
-                  (lambda-bind (environment-lambda env))))))
-      (dolist (b valid-succ)
-        (write-var-integer
-         (the index (- (block-number b) base))
-         byte-buffer))))
+  (if (policy (block-home-lambda block)
+          (= insert-step-conditions 3))
+      (let* ((tail (component-tail (block-component block)))
+             (succ (block-succ block))
+             (valid-succ
+               (if (and succ
+                        (or (eq (car succ) tail)
+                            (not (eq (block-environment (car succ)) env))))
+                   ()
+                   succ))
+             (byte-buffer *byte-buffer*))
+        (write-var-integer (ash (length valid-succ) compiled-debug-block-nsucc-shift)
+                           byte-buffer)
+        (let ((base (block-number
+                     (node-block
+                      (lambda-bind (environment-lambda env))))))
+          (dolist (b valid-succ)
+            (write-var-integer
+             (the index (- (block-number b) base))
+             byte-buffer))))
+      (vector-push-extend 0 *byte-buffer*))
   (values))
 
 ;;; Return a vector and an integer (or null) suitable for use as the
@@ -675,9 +675,6 @@
         (setq flags (logior flags compiled-debug-var-save-loc-p)))
       (when indirect
         (setq flags (logior flags compiled-debug-var-indirect-p)))
-      (when (integerp package-p)
-        (setf flags (logior flags compiled-debug-var-uninterned)))
-
       (when (and (not name-id) (integerp package-p))
         (setf flags (logior flags compiled-debug-var-uninterned)))
       (vector-push-extend flags buffer)
@@ -1049,8 +1046,7 @@
         (let ((len (length blocks)))
           (write-var-integer len *byte-buffer*)
           (dotimes (i len)
-            (vector-push-extend (mask-field (byte 8 0) (aref blocks i))
-                                *byte-buffer*)))))
+            (vector-push-extend (aref blocks i) *byte-buffer*)))))
 
     (when (compiled-debug-fun-tlf-number dfun)
       (write-var-integer (compiled-debug-fun-tlf-number dfun)
