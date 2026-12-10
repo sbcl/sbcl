@@ -324,7 +324,7 @@
          (res (make-tn 0
                        :constant
                        *backend-t-primitive-type*
-                       (svref *backend-sc-numbers* sb-vm:constant-sc-number)))
+                       (sc-or-lose 'sb-vm::constant)))
          (constants (ir2-component-constants component)))
     (setf (tn-type res) *universal-type*)
     (do ((i 1 (1+ i)))

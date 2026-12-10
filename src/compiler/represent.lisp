@@ -691,7 +691,7 @@
                 ((eql value 0f0)
                  (let* ((tn (tn-ref-tn x-tn-ref))
                         (new-tn (make-tn 0 :constant (tn-primitive-type tn)
-                                         (svref *backend-sc-numbers* sb-vm:immediate-sc-number))))
+                                         (sc-or-lose 'sb-vm::immediate))))
                    (setf (tn-type new-tn) (tn-ref-type x-tn-ref)
                          (tn-leaf new-tn) constant)
                    (change-tn-ref-tn x-tn-ref new-tn)
@@ -1076,11 +1076,9 @@
                       (cond #+(or arm64 x86-64)
                             ((eql (tn-value tn) 0f0)
                              ;; Can be loaded using just SINGLE-FLOAT-WIDETAG.
-                             (setf (tn-sc tn)
-                                   (svref *backend-sc-numbers* sb-vm:immediate-sc-number)))
+                             (setf (tn-sc tn) (sc-or-lose 'sb-vm::immediate)))
                             (t
-                             (setf (tn-sc tn)
-                                   (svref *backend-sc-numbers* sb-vm:constant-sc-number)
+                             (setf (tn-sc tn) (sc-or-lose 'sb-vm::constant)
                                    (tn-offset tn)
                                    (or (position (tn-leaf tn)
                                                  (ir2-component-constants 2comp))
