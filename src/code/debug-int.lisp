@@ -1762,6 +1762,7 @@
                     (tlf-offset (or tlf-number
                                     (sb-c:read-var-integerf blocks i)))
                     (equal-live (logtest sb-c::compiled-code-location-equal-live flags))
+                    (live (logtest sb-c::compiled-code-location-live flags))
                     (form-number
                       (cond ((logtest sb-c::compiled-code-location-same-form-number flags)
                              prev-form-number)
@@ -1769,9 +1770,15 @@
                              (setf prev-form-number
                                    (sb-c:read-var-integerf blocks i)))))
                     (live-set
-                      (cond (equal-live
+                      (cond ((and equal-live live)
+                             ;; Single bit difference
+                             (let ((copy (copy-seq prev-live))
+                                   (bit (sb-c:read-var-integerf blocks i)))
+                               (setf (sbit copy bit) (logxor (sbit copy bit) 1)
+                                     prev-live copy)))
+                            (equal-live
                              prev-live)
-                            ((logtest sb-c::compiled-code-location-live flags)
+                            (live
                              (setf prev-live
                                    (sb-c:read-packed-bit-vector live-set-len blocks i)))
                             (t

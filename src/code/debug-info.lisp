@@ -78,9 +78,10 @@
 (defconstant compiled-code-location-live             (ash #b00100 4))
 
 ;;; Means the previous live-set is the same. Since -live is implied,
-;;; the -live bit is repurposed to mean that the form-number is also
-;;; the same.
+;;; the -live bit can be repurposed
 (defconstant compiled-code-location-equal-live       (ash #b01000 4))
+(defconstant compiled-code-location-live-delta
+  (logior compiled-code-location-live compiled-code-location-equal-live))
 
 
 ;;;; DEBUG-FUN objects

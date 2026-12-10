@@ -229,6 +229,15 @@
                             (ldb (byte registers-size 0) x))
             (ash x (- registers-size)))))
 
+(defun single-bit-diff-index (a b)
+  (declare (type simple-bit-vector a b))
+  (let ((diff nil))
+    (dotimes (i (length a) diff)
+      (when (/= (sbit a i) (sbit b i))
+        (when diff
+          (return-from single-bit-diff-index nil))
+        (setf diff i)))))
+
 ;;; Dump a compiled debug-location into *BYTE-BUFFER* that describes
 ;;; the code/source map and live info. If true, VOP is the VOP
 ;;; associated with this location, for use in determining whether TNs
@@ -255,7 +264,12 @@
                               (find 1 live)))
          (equal-live (and anything-alive
                           (equal live *previous-live*)))
-
+         (delta-live (and anything-alive
+                          (not equal-live)
+                          *previous-live*
+                          (> (length live) 8)
+                          (= (length live) (length *previous-live*))
+                          (single-bit-diff-index live *previous-live*)))
          (path (node-source-path node))
          (loc (if (fixnump label) label (label-position label)))
          (form-number (source-path-form-number path))
@@ -271,13 +285,9 @@
           compiled-code-location-same-form-number
           0)
       (cond (equal-live
-             (cond ;; (same-form-number
-                   ;;  ;; Repurpose this bit for equal-form-number since
-                   ;;  ;; -equal-live and -live don't need to appear at the
-                   ;;  ;; same time.
-                   ;;  compiled-code-location-live)
-                   (t
-                    0)))
+             compiled-code-location-equal-live)
+            (delta-live
+             compiled-code-location-live-delta)
             (anything-alive
              compiled-code-location-live)
             (t
@@ -296,10 +306,12 @@
       (setf *previous-form-number* form-number)
       (write-var-integer form-number byte-buffer))
 
-    (when (and anything-alive
-               (not equal-live))
-      (setf *previous-live* live)
-      (write-packed-bit-vector live byte-buffer))
+    (cond (delta-live
+           (setf *previous-live* live)
+           (write-var-integer delta-live byte-buffer))
+          ((and anything-alive (not equal-live))
+           (setf *previous-live* live)
+           (write-packed-bit-vector live byte-buffer)))
     (when stepping
       (write-var-string stepping byte-buffer))
     (when context
