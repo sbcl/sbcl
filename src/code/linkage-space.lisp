@@ -128,8 +128,18 @@
                   (initial-count (extern-alien "initial_linkage_table_count" int)))
               (when (plusp initial-count)
                 (when (null bits)
-                  (setf bits (make-array initial-count :element-type 'bit :initial-element 0)
-                        *linkage-cell-modified* bits))
+                  (flet ((prefill (bits)
+                           ;; This repeats logic from elftool. The right solution is that elftool
+                           ;; should write the bit array in the first place.
+                           (dolist (variant '(+ssse3+popcnt-routines+ +bmi2-routines+
+                                              +avx2-routines+))
+                             (loop for (symbol function) on (symbol-value variant) by #'cddr
+                                   do (setf (bit bits (fname-linkage-index symbol)) 1)))
+                           (setf (bit bits (fname-linkage-index 'find-packagel)) 1)
+                           bits))
+                    (setf bits (prefill (make-array initial-count
+                                                    :element-type 'bit :initial-element 0))
+                          *linkage-cell-modified* bits)))
                 (when (and (< index (length bits)) (= (sbit bits index) 0))
                   ;; Undo direct linkage in any code object that calls the entrypoint
                   ;; currently in this linkage cell.

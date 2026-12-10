@@ -1564,7 +1564,19 @@ lisp_fun_linkage_space: .zero ~:*~D
   (multiple-value-bind (hi lo) (floor index smallvec-elts)
     (let ((inner (translate (svref *name-map* hi) spacemap)))
       (translate (weak-vector-ref inner lo) spacemap))))
+
 #+x86-64
+(progn
+(defglobal *always-indirect-calls*
+  (loop for (symbol function) on (append sb-vm::+ssse3+popcnt-routines+
+                                         sb-vm::+bmi2-routines+
+                                         sb-vm::+avx2-routines+)
+        by #'cddr collect symbol))
+;; Assert that the package constraint in the logic below stays correct.
+(let ((pkgs (mapcar 'find-package '("SB-IMPL" "SB-VM" "SB-BIGNUM"))))
+  (dolist (symbol *always-indirect-calls*)
+    (unless (member (symbol-package symbol) pkgs)
+      (error "Strange cpu-specific symbol: ~S~%" symbol))))
 (defun use-indirection-p (index spacemap)
   (let ((name (linkage-index-to-name index spacemap)))
     (if (symbolp name)
@@ -1574,20 +1586,10 @@ lisp_fun_linkage_space: .zero ~:*~D
              ;; Users like to encapsulate this apparently
              (string= str "FIND-PACKAGE"))
             ;; Functions below sometimes get redefined on startup
-            (#.(sb-impl::package-id (find-package "SB-BIGNUM"))
-             (string= str "MULTIPLY-BIGNUM-AND-FIXNUM"))
-            (#.(sb-impl::package-id (find-package "SB-VM"))
-             (member str '(sb-vm::simd-reverse32 sb-vm::simd-reverse8
-                           sb-vm::simd-nreverse32 sb-vm::simd-nreverse8
-                           #+sb-unicode
-                           sb-vm::utf8-crlf-to-character-string
-                           #+sb-unicode
-                           sb-vm::utf8-crlf-to-base-string
-                           sb-vm::character-string-to-utf8
-                           sb-vm::simd-position32 sb-vm::simd-position32-from-end
-                           sb-vm::simd-position8 sb-vm::simd-position8-from-end)
-                     :test 'string=)))))))
-#+x86-64
+            ((#.(sb-impl::package-id (find-package "SB-VM"))
+              #.(sb-impl::package-id (find-package "SB-IMPL"))
+              #.(sb-impl::package-id (find-package "SB-BIGNUM")))
+             (find str *always-indirect-calls* :test 'string=)))))))
 (defun bypass-indirection-cells
     (code vaddr core has-immobile-space
      &optional print
@@ -1672,8 +1674,6 @@ lisp_fun_linkage_space: .zero ~:*~D
                       (setf (sap-ref-8 sap 0) #xe9 ; JMP rel32
                             (signed-sap-ref-32 sap 1) (+ disp 3)))))))))))))
 
-
-#+x86-64
 (defun redirect-text-space-calls (pathname)
   (with-open-file (stream pathname :element-type '(unsigned-byte 8)
                          :direction :io :if-exists :overwrite)
@@ -1712,6 +1712,7 @@ lisp_fun_linkage_space: .zero ~:*~D
                                  (bypass-indirection-cells obj vaddr core t))
                                immobile-text-core-space-id spacemap))))
           (persist-to-file spacemap core-offset stream))))))
+)
 
 (defun split-core (input-pathname asm-pathname &rest args)
   (let ((tmp (flet ((try-directory (dir)
