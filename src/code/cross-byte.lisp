@@ -13,7 +13,9 @@
 (in-package "SB-INT")
 
 ;; Inlining these allows type inference to work.
-(declaim (inline sb-xc:dpb sb-xc:ldb sb-xc:mask-field))
+(declaim (inline sb-xc:byte sb-xc:byte-size sb-xc:byte-position
+                 sb-xc:dpb sb-xc:ldb sb-xc:mask-field uncross-byte
+                 sb-xc:ldb-test sb-xc:deposit-field))
 
 (defun sb-xc:byte (size position)
   (cons size position))
