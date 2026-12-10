@@ -1751,6 +1751,9 @@
              (push (sb-c::read-var-integerf blocks i) successors))
            (dotimes (k (sb-c:read-var-integerf blocks i))
              (let* ((flags (aref+ blocks i))
+                    (stepping-p (and (= flags sb-c::compiled-code-location-stepping-mark)
+                                     (setf flags (aref+ blocks i))
+                                     t))
                     (kind (svref sb-c::+compiled-code-location-kinds+
                                  (ldb sb-c::compiled-code-location-kind-byte
                                       flags)))
@@ -1760,8 +1763,7 @@
                                     (sb-c:read-var-integerf blocks i)))
                     (equal-live (logtest sb-c::compiled-code-location-equal-live flags))
                     (form-number
-                      (cond ((and equal-live
-                                  (logtest sb-c::compiled-code-location-live flags))
+                      (cond ((logtest sb-c::compiled-code-location-same-form-number flags)
                              prev-form-number)
                             (t
                              (setf prev-form-number
@@ -1775,7 +1777,7 @@
                             (t
                              (make-array (* live-set-len 8) :element-type 'bit))))
                     (step-info
-                      (if (logtest sb-c::compiled-code-location-stepping flags)
+                      (if stepping-p
                           (sb-c:read-var-string blocks i)
                           ""))
                     (context

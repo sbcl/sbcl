@@ -66,11 +66,14 @@
       :known-return :local-call-site :assembly-call-site)
   #'equalp)
 
+(defconstant compiled-code-location-stepping-mark 15)
+
 (eval-when (:compile-toplevel)
-  (assert (<= (integer-length (1- (length +compiled-code-location-kinds+))) 4)))
+  (assert (<= (integer-length (1- (length +compiled-code-location-kinds+))) 4))
+  (assert (< (1- (length +compiled-code-location-kinds+)) compiled-code-location-stepping-mark)))
 
 ;;; Location flags, encoded in the high 4 bits of location kind byte
-(defconstant compiled-code-location-stepping         (ash #b00001 4))
+(defconstant compiled-code-location-same-form-number (ash #b00001 4))
 (defconstant compiled-code-location-context          (ash #b00010 4))
 (defconstant compiled-code-location-live             (ash #b00100 4))
 

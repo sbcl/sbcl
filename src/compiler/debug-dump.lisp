@@ -259,22 +259,23 @@
          (path (node-source-path node))
          (loc (if (fixnump label) label (label-position label)))
          (form-number (source-path-form-number path))
-         (same-form-number (and equal-live
-                                 (eql form-number *previous-form-number*))))
+         (same-form-number (eql form-number *previous-form-number*)))
+    (when stepping
+      (vector-push-extend compiled-code-location-stepping-mark byte-buffer))
     (vector-push-extend
      (logior
       (if context
           compiled-code-location-context
           0)
-      (if stepping
-          compiled-code-location-stepping
+      (if same-form-number
+          compiled-code-location-same-form-number
           0)
       (cond (equal-live
-             (cond (same-form-number
-                    ;; Repurpose this bit for equal-form-number since
-                    ;; -equal-live and -live don't need to appear at the
-                    ;; same time.
-                    compiled-code-location-live)
+             (cond ;; (same-form-number
+                   ;;  ;; Repurpose this bit for equal-form-number since
+                   ;;  ;; -equal-live and -live don't need to appear at the
+                   ;;  ;; same time.
+                   ;;  compiled-code-location-live)
                    (t
                     0)))
             (anything-alive
