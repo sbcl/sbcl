@@ -2699,6 +2699,22 @@
     (declare (ignore foo bar))
     (assert (= count0 count1 count2))))
 
+;; and for effective methods that check keywords
+(defclass fgens-keys-a () ())
+(defclass fgens-keys-b () ())
+(defgeneric fgens-keys (x &key))
+(defmethod fgens-keys ((x fgens-keys-a) &key k) k)
+(defmethod fgens-keys ((x fgens-keys-b) &key k) k)
+(with-test (:name (:fgens-sharing :keyword-check))
+  (let* ((a (make-instance 'fgens-keys-a))
+         (b (make-instance 'fgens-keys-b))
+         (foo (fgens-keys a :k 1))
+         (count1 (hash-table-count sb-pcl::*fgens*))
+         (bar (fgens-keys b :k 1))
+         (count2 (hash-table-count sb-pcl::*fgens*)))
+    (declare (ignore foo bar))
+    (assert (= count1 count2))))
+
 
 ;;; Classes shouldn't be their own direct or indirect superclasses or
 ;;; metaclasses.

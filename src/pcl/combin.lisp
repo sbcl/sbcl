@@ -327,6 +327,7 @@
             generic-function form method-alist-p wrappers-p)
        (fast-method-call '.fast-call-method-list.)
        (t '.call-method-list.)))
+    (check-applicable-keywords (cons '.check-applicable-keywords. (cdr form)))
     (t (default-test-converter form))))
 
 ;;; CMUCL comment (2003-10-15):
@@ -577,6 +578,10 @@
         (values (if allowp t keys) nopt)))))
 
 (defun wrap-with-applicable-keyword-check (effective valid-keys keyargs-start)
+  `(progn (check-applicable-keywords ,valid-keys ,keyargs-start)
+          ,effective))
+
+(defmacro check-applicable-keywords (valid-keys keyargs-start)
   `(progn
      (multiple-value-bind (more-context more-count) (sb-c::%rest-context .rest.)
        (declare (ignorable more-context))
@@ -605,8 +610,7 @@
                  (if (or (unbound-marker-p lose)
                          allowp)
                      (sb-c::restart-point ,restart)
-                     (sb-c::%unknown-key-arg-error lose ,restart)))))))
-     ,effective))
+                     (sb-c::%unknown-key-arg-error lose ,restart)))))))))
 
 ;;;; the STANDARD method combination type. This is coded by hand
 ;;;; (rather than with DEFINE-METHOD-COMBINATION) for bootstrapping
