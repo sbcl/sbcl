@@ -44,6 +44,14 @@
              (int-sap (get-lisp-obj-address fname))
              (- (ash symbol-hash-slot word-shift) other-pointer-lowtag)))))
 
+;;; Copy the defparameter that contained cpu-features into a constant
+(defconstant-eqx cpu-variant-routines
+  '#.(coerce (loop for (keyword) on *cpu-features* by #'cddr
+                   collect (package-symbolicate "SB-VM" '+ keyword '-routines+))
+             'vector)
+  #'equalp)
+(export 'cpu-variant-routines) ; for elftool
+
 (macrolet ((entry-addr (index f)
              `(values #+ppc64 (truly-the word
                                          (+ (get-lisp-obj-address ,f)
@@ -131,8 +139,7 @@
                   (flet ((prefill (bits)
                            ;; This repeats logic from elftool. The right solution is that elftool
                            ;; should write the bit array in the first place.
-                           (dolist (variant '(+ssse3+popcnt-routines+ +bmi2-routines+
-                                              +avx2-routines+))
+                           (dovector (variant cpu-variant-routines)
                              (loop for (symbol function) on (symbol-value variant) by #'cddr
                                    do (setf (bit bits (fname-linkage-index symbol)) 1)))
                            (setf (bit bits (fname-linkage-index 'find-packagel)) 1)

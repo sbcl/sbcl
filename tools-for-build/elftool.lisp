@@ -1568,10 +1568,9 @@ lisp_fun_linkage_space: .zero ~:*~D
 #+x86-64
 (progn
 (defglobal *always-indirect-calls*
-  (loop for (symbol function) on (append sb-vm::+ssse3+popcnt-routines+
-                                         sb-vm::+bmi2-routines+
-                                         sb-vm::+avx2-routines+)
-        by #'cddr collect symbol))
+    (loop for symbol across sb-vm:cpu-variant-routines
+          append (loop for (symbol function) on (symbol-value symbol) by #'cddr
+                       collect symbol)))
 ;; Assert that the package constraint in the logic below stays correct.
 (let ((pkgs (mapcar 'find-package '("SB-IMPL" "SB-VM" "SB-BIGNUM"))))
   (dolist (symbol *always-indirect-calls*)

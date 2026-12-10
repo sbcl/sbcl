@@ -157,6 +157,9 @@
     (lispobj@baseptr sap (widetag@baseptr sap))))
 
 
+;;; DEFINE-LOAD-TIME-GLOBAL is wrong here because we need it at compile-time.
+;;; DEFGLOBAL here would error with "Unexpected (SET-SYMBOL-GLOBAL-VALUE *CPU-FEATURES* NIL)"
+;;; So DEFPARAMETER it shall be.
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *cpu-features* nil))
 
