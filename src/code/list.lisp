@@ -597,6 +597,13 @@
 
 (defun revappend (x y)
   "Return (append (reverse x) y)."
+  #+(or arm64 x86-64)
+  (do ((input x)
+       (result y))
+      ((endp input) result)
+    (multiple-value-setq (input result)
+      (sb-vm::list-reverse-helper (truly-the cons input) result)))
+  #-(or arm64 x86-64)
   (do ((top x (cdr top))
        (result y (cons (car top) result)))
       ((endp top) result)))

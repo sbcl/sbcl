@@ -687,6 +687,80 @@ last:               |--------------------------------------------------|
         (inst pop new-list-head) ; 2nd vop result
         (inst add new-list-head list-pointer-lowtag)))))
 
+(define-allocator (list-reverse-helper)
+  (:translate list-reverse-helper)
+  (:args (list :scs (descriptor-reg) :target input)
+         (tail :scs (descriptor-reg any-reg) :target acc))
+  (:results (remaining-input :scs (descriptor-reg))
+            (result :scs (descriptor-reg)))
+  (:temporary (:sc descriptor-reg :from (:argument 0) :to (:result 0)
+               :target remaining-input) input)
+  (:temporary (:sc descriptor-reg :from (:argument 1) :to (:result 1)
+               :target result) acc)
+  (:temporary (:sc descriptor-reg :from :eval :to (:result 0)) freeptr limit temp)
+#|
+Register lifetime specs:
+                  (:argument 0)  (:argument 1)  :eval  (:result 0)  (:result 1)
+list:            -------|
+tail:            ----------------------|
+remaining-input:                                            |-------------------
+result:                                                                  |------
+input:                  |-----------------------------------|
+acc:                                   |---------------------------------|
+freeptr:                                          |---------|
+limit:                                            |---------|
+temp:                                             |---------|
+|#
+  (:generator 0
+    (move input list)
+    (move acc tail)
+    (let* ((systemp (system-tlab-p 0 node))
+           (tlab (if systemp thread-sys-cons-tlab-slot thread-cons-tlab-slot))
+           (freeptr-ea (thread-slot-ea tlab)) ; #+gs-seg is bitrotted
+           (limit-ea (ea (sb-x86-64-asm::ea-segment freeptr-ea)
+                         (+ n-word-bytes (ea-disp freeptr-ea))
+                         (ea-base freeptr-ea)))
+           (fallback (gen-label)))
+      (pseudo-atomic ()
+        (inst mov freeptr freeptr-ea)
+        (inst mov limit limit-ea)
+        (inst cmp freeptr limit)
+        (inst jmp :ae fallback)
+        LOOP
+        (loadw temp input cons-car-slot list-pointer-lowtag)
+        (loadw input input cons-cdr-slot list-pointer-lowtag)
+        (storew temp freeptr cons-car-slot 0)
+        (storew acc freeptr cons-cdr-slot 0)
+        (inst lea acc (ea list-pointer-lowtag freeptr))
+        (inst add freeptr 16)
+        CHECK
+        ;; Stop if INPUT is not a cons, or our TLAB is out of space.
+        (inst lea :dword temp (ea (- list-pointer-lowtag) input))
+        (inst cmp input null-tn)
+        (inst jmp :e DONE)
+        (inst test :byte temp lowtag-mask)
+        (inst jmp :nz DONE)
+        (inst cmp freeptr limit)
+        (inst jmp :b LOOP)
+        (assemble (:elsewhere)
+          (emit-label FALLBACK)
+          (inst push 16)
+          (invoke-asm-routine 'call (if systemp 'sys-list-alloc-tramp 'list-alloc-tramp) node)
+          (inst pop freeptr) ; newly allocated cons (untagged)
+          (loadw temp input cons-car-slot list-pointer-lowtag)
+          (loadw input input cons-cdr-slot list-pointer-lowtag)
+          (storew temp freeptr cons-car-slot 0)
+          (storew acc freeptr cons-cdr-slot 0)
+          (inst lea acc (ea list-pointer-lowtag freeptr))
+          (inst mov freeptr freeptr-ea) ; was already bumped by the C fallback
+          (inst mov limit limit-ea)
+          (inst jmp CHECK))
+        DONE
+        ;; Writeback FREEPTR first because any of the vop results could pack into it.
+        (inst mov freeptr-ea freeptr)
+        (move remaining-input input)
+        (move result acc)))))
+
 (define-vop ()
   (:translate unaligned-dx-cons)
   (:args (car))

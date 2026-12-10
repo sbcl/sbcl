@@ -1,5 +1,5 @@
-;;;; Tests for bulk list copying (COPY-LIST, LIST-COPY-SEQ, APPEND2,
-;;;; APPEND-LISTS) across cons-TLAB boundaries.
+;;;; Tests for bulk list copying/reversing (COPY-LIST, LIST-COPY-SEQ, APPEND2,
+;;;; APPEND-LISTS, LIST-REVERSE, REVAPPEND) across cons-TLAB boundaries.
 
 #-(and sb-thread (or arm64 x86-64)) (invoke-restart 'run-tests::skip-file)
 
@@ -103,6 +103,44 @@
       (assert-error (call-aligned rem fn-apply xs-dotted-multi) type-error)
       (assert-error (call-aligned rem fn-apply xs-bad-atom) type-error))))
 
+(defun verify-reversed (orig tail result)
+  (let* ((n (length orig))
+         (c result)
+         (expected (make-array n)))
+    (loop for x in orig for i from (1- n) downto 0 do (setf (aref expected i) x))
+    (loop for i below n
+          do (assert (and (consp c) (eql (car c) (aref expected i))))
+             (setf c (cdr c)))
+    (assert (eql c tail))))
+
+(with-test (:name :reverse-tlab-crossings)
+  (let* ((one (list :only))
+         (input (loop for i below 20 collect i))
+         (dotted (make-dotted-list 20 :dot))
+         (multi-len (+ 10 (truncate sb-vm:gencgc-page-bytes +cons-bytes+) 10))
+         (multi (loop for i below multi-len collect i))
+         (dotted-multi (make-dotted-list multi-len :dot))
+         (tail1 (list 'a 'b))
+         (fn-reverse   (compile nil '(lambda (x) (declare (list x)) (reverse x))))
+         (fn-revappend (compile nil '(lambda (x y) (revappend x y)))))
+    (dolist (rem '(0 1 10))
+      (assert (null (call-aligned rem fn-reverse nil)))
+      (verify-reversed one nil (call-aligned rem fn-reverse one))
+      (verify-reversed input nil (call-aligned rem fn-reverse input))
+      (verify-reversed multi nil (call-aligned rem fn-reverse multi))
+      (assert (eq tail1 (call-aligned rem fn-revappend nil tail1)))
+      (assert (eql 42 (call-aligned rem fn-revappend nil 42)))
+      (verify-reversed one tail1 (call-aligned rem fn-revappend one tail1))
+      (verify-reversed one 42 (call-aligned rem fn-revappend one 42))
+      (verify-reversed input tail1 (call-aligned rem fn-revappend input tail1))
+      (verify-reversed input :dot (call-aligned rem fn-revappend input :dot))
+      (verify-reversed multi tail1 (call-aligned rem fn-revappend multi tail1))
+      (assert-error (call-aligned rem fn-reverse dotted) type-error)
+      (assert-error (call-aligned rem fn-reverse dotted-multi) type-error)
+      (assert-error (call-aligned rem fn-revappend dotted tail1) type-error)
+      (assert-error (call-aligned rem fn-revappend dotted-multi tail1) type-error)
+      (assert-error (call-aligned rem fn-revappend 42 tail1) type-error))))
+
 ;;; Deterministically trigger gencgc.c's discontiguous cons-TLAB refill:
 ;;; plant a closed gen-0 cons page P (above user cons-tlab Q) with 1 cons free
 ;;; via sys-cons-tlab, fill Q completely, then COPY-LIST. FALLBACK closes Q
@@ -132,7 +170,18 @@
           (loop while (> (tlab-remaining slot) 0) do (push :fill-q keep))
           (values (copy-list input) free-p keep)))))
 
-  (mapc #'compile '(fill-sys-leave-one-above copy-list-discontiguous))
+  (defun reverse-discontiguous (input)
+    (declare (list input))
+    (let ((slot sb-vm::thread-cons-tlab-slot))
+      (sb-ext:gc :full t)
+      (let* ((keep (cons :start-q nil))
+             (q0 (tlab-free slot)))
+        (multiple-value-bind (free-p keep-p) (fill-sys-leave-one-above q0)
+          (push keep-p keep)
+          (loop while (> (tlab-remaining slot) 0) do (push :fill-q keep))
+          (values (reverse input) free-p keep)))))
+
+  (mapc #'compile '(fill-sys-leave-one-above copy-list-discontiguous reverse-discontiguous))
 
   (with-test (:name :copy-list-discontiguous-refill)
     (dolist (input (list (loop for i below 20 collect i)
@@ -145,4 +194,14 @@
           (assert (= a0 free-p))
           (assert (> (abs (- a1 a0)) sb-vm:gencgc-page-bytes))
           (assert (= (- a2 a1) +cons-bytes+))
-          (verify-fresh-copy input copied))))))
+          (verify-fresh-copy input copied))))
+    (let ((input (loop for i below 20 collect i)))
+      (multiple-value-bind (rev free-p keep) (reverse-discontiguous input)
+        (declare (ignore keep))
+        (let ((a0 (cons-address (nthcdr 19 rev)))
+              (a1 (cons-address (nthcdr 18 rev)))
+              (a2 (cons-address (nthcdr 17 rev))))
+          (assert (= a0 free-p))
+          (assert (> (abs (- a1 a0)) sb-vm:gencgc-page-bytes))
+          (assert (= (- a2 a1) +cons-bytes+))
+          (verify-reversed input nil rev))))))

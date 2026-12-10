@@ -1216,6 +1216,7 @@
 (defknown sb-impl::copy-list-to (proper-or-dotted-list cons) cons
   (no-verify-arg-count))
 (defknown sb-vm::list-copier-helper (cons) (values list cons cons) ())
+(defknown sb-vm::list-reverse-helper (cons t) (values t cons) ())
 (defknown copy-alist (proper-list) list (flushable))
 (defknown copy-tree (t) t (flushable recursive))
 (defknown revappend (proper-list t) t (flushable))

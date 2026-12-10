@@ -987,7 +987,7 @@ many elements are copied."
   "Return a new sequence containing the same elements but in reverse order."
   (declare (explicit-check))
   (seq-dispatch-checking sequence
-    (list-reverse sequence)
+    (truly-the list (revappend sequence nil))
     (vector-reverse sequence)
     ;; The type deriver says that LIST => LIST and VECTOR => VECTOR
     ;; but does not claim to know anything about extended-sequences.
@@ -999,9 +999,7 @@ many elements are copied."
     (the consed-sequence (values (sb-sequence:reverse sequence)))))
 
 (defun list-reverse (list)
-  (do ((new-list ()))
-      ((endp list) new-list)
-    (push (pop list) new-list)))
+  (truly-the list (revappend list nil)))
 
 (defun list-reverse-into-vector (list)
   (declare (explicit-check))
