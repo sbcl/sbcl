@@ -322,3 +322,18 @@
   (let ((tid (sb-thread:thread-os-tid *current-thread*)))
     (when (plusp tid) ; SunOS returns 0
       (assert (eq (sb-thread::%thread-from-tid tid) *current-thread*)))))
+
+(test-util:with-test (:name :find-only-sys-alloc-in-thread-start
+                      :skipped-on (or (not :system-tlabs)
+                                      (not :sb-thread)
+                                      (not (or :arm64 :x86-64))))
+  (let ((n 0))
+    (dolist (name '("MAKE-THREAD" "START-THREAD"))
+      (let ((lines (ctu:disassembly-lines
+                    (symbol-function (find-symbol name "SB-THREAD"))
+                    t)))
+        (dolist (line lines)
+          (when (search "ALLOC-TRAMP" line)
+            (incf n)
+            (assert (search "SYS-" line))))))
+    (assert (plusp n))))

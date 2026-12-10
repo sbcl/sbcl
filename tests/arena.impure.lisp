@@ -392,6 +392,14 @@
       (assert (< frac 1))))))
 
 (test-util:with-test (:name :thread-arena-inheritance)
+  (setq sb-thread::*arena-inheritance* nil) ; set it to NOT the default
+  (with-arena (*arena*)
+    (let ((thread
+           (sb-thread:make-thread
+            (lambda ()
+              (assert (not (arena-p (thread-current-arena))))))))
+      (sb-thread:join-thread thread)))
+  (setq sb-thread::*arena-inheritance* t) ; set it back to the default
   (with-arena (*arena*)
     (let ((thread
            (sb-thread:make-thread

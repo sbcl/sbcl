@@ -324,7 +324,7 @@
              (incf n))))))
     n))
 
-(defun disassembly-lines (fun)
+(defun disassembly-lines (fun &optional component)
   ;; FIXME: I don't remember what this override of the hook is for.
   (sb-int:encapsulate 'sb-disassem::add-debugging-hooks 'test
                       (lambda (f &rest args) (declare (ignore f args))))
@@ -335,6 +335,8 @@
                 (with-output-to-string (s)
                   (let ((sb-disassem:*disassem-location-column-width* 0)
                         (*print-pretty* nil))
-                    (disassemble fun :stream s)))
+                    (if component
+                        (sb-disassem:disassemble-code-component fun :stream s)
+                        (disassemble fun :stream s))))
                 #\newline)))
     (sb-int:unencapsulate 'sb-disassem::add-debugging-hooks 'test)))

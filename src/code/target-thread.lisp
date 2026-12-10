@@ -376,6 +376,11 @@ created and old ones may exit at any time."
 
 (sb-ext:define-load-time-global *initial-thread* nil)
 
+;;; Inheriting the active arena was probably a terrible idea.
+;;; For backwards-compatibility this defaults to T,
+;;; but for most purposes this is better off as NIL.
+(sb-ext:define-load-time-global *arena-inheritance* t)
+
 ;;; *JOINABLE-THREADS* is a list of THREAD instances.
 ;;; I had attempted to construct the list using the thread's memory to create cons
 ;;; cells but that turned out to be flawed- the cells must be freshly heap-allocated,
@@ -1832,8 +1837,9 @@ session."
   (bug "This and many other things will crash on MIPS/ARM either
   until they do linkage tables like everyone else, or until all those
   things can deal with either way of doing linkage.")
-  ;; New thread's arena starts out as this thread's arena.
-  (setf (thread-ref thread-sap :arena) (thread-ref (current-thread-sap) :arena))
+  (when *arena-inheritance*
+    ;; New thread's arena starts out as this thread's arena.
+    (setf (thread-ref thread-sap :arena) (thread-ref (current-thread-sap) :arena)))
   #+win32
   (/= 0 (alien-funcall (extern-alien "create_lisp_thread"
                                      (function unsigned system-area-pointer))
@@ -2106,6 +2112,15 @@ session."
 (defmacro startup-info-sigmask (th) `(svref (thread-startup-info ,th) 5))
 (defmacro startup-info-fp-modes (th) `(svref (thread-startup-info ,th) 6))
 
+(defmacro call-thread-start-fn ()
+  ;; Separated out just because RUN is getting obnoxiously big to view
+  `(let ((f (startup-info-function *current-thread*))
+         (args (startup-info-arglist *current-thread*)))
+     ;; Clobbering STARTUP-INFO prevents garbage retention.
+     (setf (thread-startup-info *current-thread*) 0)
+     ;; NIL means no args, not 1 NIL arg
+     (if (listp args) (apply f args) (funcall f args))))
+
 (defun run (); All threads other than the initial thread start via this function.
   (setf (thread-control-stack-start *current-thread*) ; for SB-EXT:STACK-ALLOCATED-P
         (get-lisp-obj-address sb-vm:*control-stack-start*)
@@ -2158,11 +2173,7 @@ session."
                                 (unwind-protect
                                      (catch '%return-from-thread
                                        (sb-c::inspect-unwinding
-                                        ;; Clobbering STARTUP-INFO prevents garbage retention,
-                                        ;; but is there some significance to using the value 0?
-                                        (apply (startup-info-function *current-thread*)
-                                               (prog1 (startup-info-arglist *current-thread*)
-                                                 (setf (thread-startup-info *current-thread*) 0)))
+                                        (call-thread-start-fn)
                                         #'sb-di::catch-runaway-unwind))
                                   (when (and *exit-in-progress*
                                              (not (thread-ephemeral-p *current-thread*)))
@@ -2201,15 +2212,23 @@ and can be retrieved by JOIN-THREAD.
 
 Invoking the initial ABORT restart established by MAKE-THREAD
 terminates the thread."
+  (declare (type sb-kernel:function-designator function))
+  (declare (sb-c::tlab :system)
+           (inline %make-thread %make-semaphore make-waitqueue make-mutex))
   #-sb-thread (declare (ignore function name arguments))
   #-sb-thread (error "Not supported in unithread builds.")
   #+sb-thread
-  (let ((name (when name (possibly-base-stringize-to-heap name))))
-    (unless (or (atom arguments) (proper-list-p arguments))
-      (error "~S received an improper list of arguments: ~S" 'make-thread arguments))
-    (start-thread (sb-vm:without-arena (%make-thread name nil (make-semaphore :name name)))
-                  (coerce function 'function)
-                  (ensure-list arguments))))
+  (binding* ((function (coerce function 'function))
+             (nil
+              (unless (or (atom arguments) (proper-list-p arguments))
+                (error "~S received an improper list of arguments: ~S"
+                       'make-thread arguments)))
+             (name (when name (possibly-base-stringize-to-heap name)))
+             (thread
+              (%make-thread name nil
+                            (%make-semaphore 0 (make-mutex :name name)
+                                             (make-waitqueue :name name)))))
+    (start-thread thread function arguments)))
 
 ;;; System-internal use only
 #+sb-thread
@@ -2222,35 +2241,36 @@ terminates the thread."
 
 #+sb-thread
 (defun start-thread (thread function arguments)
+  (declare (sb-c::tlab :system))
   (let* ((trampoline
           (lambda (arg)
             ;; If an error occurs prior to getting the thread into a consistent lisp state,
             ;; there's no chance of debugging anything anyway.
             (declare (optimize (safety 0)))
-            (let ((new-thread
+            ;; Purposely shadow THREAD so we don't accidentally close over it.
+            (let ((thread
                    (%make-lisp-obj (logior (get-lisp-obj-address arg)
                                            sb-vm:instance-pointer-lowtag))))
-              ;; Now that this thread is known to GC, NEW-THREAD is either implicitly
+              ;; Now that this thread is known to GC, THREAD is either implicitly
               ;; pinned (on conservative gc) or movable. It can hance be deleted from
               ;; *STARTING-THREADS* list which occurs lazily on the next MAKE-THREAD.
               ;; To avoid unnecessary GC work meanwhile, smash the cell in *STARTING-THREADS*
-              ;; that points to NEW-THREAD. That cell is pointed to by the startup-info.
-              (rplaca (startup-info-thread-cell new-thread) 0)
-              (init-thread-local-storage new-thread) ; assign *CURRENT-THREAD*
+              ;; that points to THREAD. That cell is pointed to by the startup-info.
+              (rplaca (startup-info-thread-cell thread) 0)
+              (init-thread-local-storage thread) ; assign *CURRENT-THREAD*
               ;; Expose this thread in *ALL-THREADS*.
               ;; Why not set this before calling pthread_create() ? If it fails there should
               ;; be no transient effect on the list of all threads. But it's indeterminate
               ;; whether the creating or created thread will make progress first,
               ;; so they both do this assignment.
-              (setf (thread-%visible new-thread) 1)
+              (setf (thread-%visible thread) 1)
               ;; Foreign threads don't pass the saved FP modes, so the modes have to be
               ;; restored here and not in RUN.
               #+(or win32 darwin freebsd)
-              (setf (sb-vm:floating-point-modes) (startup-info-fp-modes new-thread))
-              (try-set-os-thread-name (thread-%name new-thread))
+              (setf (sb-vm:floating-point-modes) (startup-info-fp-modes thread))
+              (try-set-os-thread-name (thread-%name thread))
               ;; Join creator's session if there was one
-              (let ((session (startup-info-session new-thread)))
-                (declare (sb-c::tlab :system))
+              (let ((session (startup-info-session thread)))
                 (when session
                   (sb-ext:atomic-push thread (session-new-enrollees session)))))
             (run)))
@@ -2282,9 +2302,8 @@ terminates the thread."
           (alien-funcall sigaddset (vector-sap child-sigmask) sb-unix:sigalrm))))
     (binding* ((thread-sap (allocate-thread-memory) :EXIT-IF-NULL)
                ;; CELL becomes the first element in the list of *STARTING-THREADS*
-               ;; I think it has to get allocated outside of the called thread.
-               (cell (locally (declare (sb-c::tlab :system))
-                       (list thread)))
+               ;; It has to get allocated outside of the called thread.
+               (cell (list thread))
                (startup-info
                 (vector trampoline cell *session* function arguments
                         (if (position 1 child-sigmask) ; if there are any signals masked
