@@ -85,6 +85,12 @@
 
 (defprinter (primitive-type)
   name)
+
+(!set-load-form-method primitive-type (:xc #+sb-devel :target)
+                       (lambda (sc env)
+                         (declare (ignore env))
+                         `(locally (declare (notinline primitive-type-or-lose))
+                            (primitive-type-or-lose ',(primitive-type-name sc)))))
 
 ;;;; IR1 annotations used for IR2 conversion
 

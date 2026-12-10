@@ -281,11 +281,10 @@
                (make-nlx-sp-tn env))
              (environment-live-tn
               (make-normal-tn
-               (primitive-type-or-lose
-                (ecase (cleanup-kind (nlx-info-cleanup nlx))
-                  (:catch
-                      'catch-block)
-                  ((:unwind-protect :block :tagbody)
-                   'unwind-block))))
+               (ecase (cleanup-kind (nlx-info-cleanup nlx))
+                 (:catch
+                  (primitive-type-or-lose 'catch-block))
+                 ((:unwind-protect :block :tagbody)
+                  (primitive-type-or-lose 'unwind-block))))
               env)))))
   (values))
