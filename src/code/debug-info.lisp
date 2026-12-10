@@ -36,9 +36,17 @@
 (defconstant compiled-debug-var-environment-live       #b00000100)
 (defconstant compiled-debug-var-save-loc-p             #b00001000)
 (defconstant compiled-debug-var-same-name-p            #b00010000) ;; if -packaged => -same-package-p
-(defconstant compiled-debug-var-minimal-p              #b00100000)
-(defconstant compiled-debug-var-deleted-p              #b01000000) ;; if !-minimal => -context-symbol
+(defconstant compiled-debug-common-name-p              #b00100000)
+(defconstant compiled-debug-var-deleted-p              #b01000000) ;; if !-same-name-p => -context-symbol
 (defconstant compiled-debug-var-indirect-p             #b10000000)
+
+(defglobal *common-var-names*
+    #("EXPR" "STREAM" "VALUE" ".DEFAULTING-TEMP." "OBJECT" "KEY" "I" "NAME" "X" "VAL" "TYPE" "INDEX" "A" "STRING" "START" "END" "ARGS" "Y" ".NEXT-METHOD-CALL."
+      "B" "FORMAT-ARG1" "DATA" "RESULT" "ARG" "NEW-VALUE" "COUNT" "BODY" "FORM" "S" "V" "INSTANCE" "N" "FUN" "VAR" "LENGTH" "LIST" "OFFSET" "INPUT" "FORMAT"
+      "ITEM" "ARRAY" "N-SUPPLIED-0" ".PV." "CLASS" "CLASSOID-CELL" "SOURCE" "SIZE" "VECTOR" "SYMBOL" ".REST-ARG." "MODE" "TEST" "CHAR" ".ARG1." "ELEMENT" "THING"
+      "CODE" "PARENT" "SEQ" "FORMAT-ARG3" "STR" "RES" "NEW"))
+
+(declaim ((simple-vector 63) *common-var-names*))
 
 ;;;; compiled debug blocks
 ;;;;
@@ -55,9 +63,6 @@
 ;;;;    first live mask (length in bytes determined by number of VARIABLES)
 ;;;;    ...more <kind, delta, top level form offset, form-number, live-set>
 ;;;;       tuples...
-
-(defconstant-eqx compiled-debug-block-nsucc-shift 1 #'equalp)
-(defconstant compiled-debug-block-elsewhere-p #b1)
 
 (defconstant-eqx compiled-code-location-kind-byte (byte 4 0) #'equalp)
 (defconstant-eqx +compiled-code-location-kinds+

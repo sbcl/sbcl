@@ -592,7 +592,9 @@
     (and pkg
          (or (eq (nth-value 1 (find-symbol (symbol-name sym) pkg)) :external)
              #-sb-xc-host
-             (fboundp sym)))))
+             (or
+              (fboundp sym)
+              (eq pkg #.(find-package "SB-PCL")))))))
 
 ;;; Dump info to represent VAR's location being TN. ID is an integer
 ;;; that makes VAR's name unique in the function. BUFFER is the vector
@@ -616,81 +618,81 @@
          (indirect (and (lambda-var-indirect var)
                         (not (lambda-var-explicit-value-cell var))
                         (neq (lambda-environment fun)
-                             (lambda-environment (lambda-var-home var))))))
+                             (lambda-environment (lambda-var-home var)))))
+         (inline-cost (cond ((or minimal same-name-p) 0)
+                            ((not package-p)
+                             (1+ (length (symbol-name name))))
+                            ((or (eq package *cl-package*)
+                                 (system-package-p package))
+                             (+ 2 (length (symbol-name name))))
+                            (t
+                             (+ 2 (length (symbol-name name))
+                                (length (sb-xc:package-name package))))))
+         (name-id (and (not minimal)
+                       (not same-name-p)
+                       ;; Put symbols as is into contexts if they
+                       ;; are plausibly going to be remain in the
+                       ;; image
+                       (or (position name *contexts* :test #'eq)
+                           (and (>= inline-cost
+                                    (if (= (length *contexts*) 1) 33 9))
+                                (retained-symbol-p name)
+                                (vector-push-extend name *contexts*)))))
+         (common-name (unless (or minimal same-name-p name-id)
+                        (position (symbol-name name) *common-var-names* :test #'equal))))
     (declare (type (and sb-xc:fixnum unsigned-byte) flags))
-    (let ((info (lambda-var-arg-info var)))
-      ;; &more vars need no name
-      (when (and info
-                 (memq (arg-info-kind info)
-                       '(:more-context :more-count)))
-        (setq minimal t)))
-    (let* ((inline-cost (cond ((or minimal same-name-p) 0)
-                              ((not package-p)
-                               (1+ (length (symbol-name name))))
-                              ((or (eq package *cl-package*)
-                                   (system-package-p package))
-                               (+ 2 (length (symbol-name name))))
-                              (t
-                               (+ 2 (length (symbol-name name))
-                                  (length (sb-xc:package-name package))))))
-           (name-id (and (not minimal)
-                         (not same-name-p)
-                         ;; Put symbols as is into contexts if they
-                         ;; are plausibly going to be remain in the
-                         ;; image
-                         (or (position name *contexts* :test #'eq)
-                             (and (>= inline-cost
-                                      (if (= (length *contexts*) 1) 33 9))
-                                  (retained-symbol-p name)
-                                  (vector-push-extend name *contexts*))))))
-      (cond (minimal
-             (setq flags (logior flags compiled-debug-var-minimal-p))
-             (unless (and tn (tn-offset tn))
-               (setq flags (logior flags compiled-debug-var-deleted-p))))
-            (same-name-p
-             (setq flags (logior flags compiled-debug-var-same-name-p)))
-            (name-id
-             (setq flags (logior flags compiled-debug-var-deleted-p))) ;; unused if not minimal
-            ((not package)
-             (setq flags (logior flags compiled-debug-var-uninterned)))
-            (package-p
-             (setq flags (logior flags compiled-debug-var-packaged))
-             (cond ((eq package *previous-package*)
-                    (setf flags (logior flags compiled-debug-var-same-name-p)) ;; overloaded
-                    (setf package-p nil))
-                   ;; Write a packe-id integer
-                   ((or (eq package *cl-package*)
-                        (system-package-p package))
-                    (let ((id (sb-impl::package-id package)))
-                      (when (< id sb-impl::+last-stable-package-id+) ;; exclude contribs
-                        (setf package-p id)))))))
-      (when (and (not copy-p)
-                 (or (eq kind :environment)
-                     (and (eq kind :debug-environment)
-                          (null (basic-var-sets var))))
-                 (not (gethash tn (ir2-component-spilled-tns
-                                   (component-info *component-being-compiled*))))
-                 (or (eq (lambda-var-home var) fun)
-                     (member var (environment-closure (lambda-environment fun))))
-                 (not (optional-leaf-p var))) ;; not always initialized
-        (setq flags (logior flags compiled-debug-var-environment-live)))
-      (when save-tn
-        (setq flags (logior flags compiled-debug-var-save-loc-p)))
-      (when indirect
-        (setq flags (logior flags compiled-debug-var-indirect-p)))
-      (when (and (not name-id) (integerp package-p))
-        (setf flags (logior flags compiled-debug-var-uninterned)))
-      (vector-push-extend flags buffer)
-      (unless (or minimal same-name-p)
-        (cond (name-id
-               (write-var-integer name-id buffer))
-              (t
-               (write-var-string (symbol-name name) buffer)
-               (when package-p
-                 (if (integerp package-p)
-                     (vector-push-extend package-p buffer)
-                     (write-var-string (sb-xc:package-name package) buffer))
-                 (setf *previous-package* package))))))
+    (cond (minimal
+           (setq flags (logior flags compiled-debug-var-same-name-p))
+           (unless (and tn (tn-offset tn))
+             (setq flags (logior flags compiled-debug-var-deleted-p))))
+          (same-name-p
+           (setq flags (logior flags compiled-debug-var-same-name-p)))
+          (name-id
+           (setq flags (logior flags compiled-debug-var-deleted-p))) ;; unused if not minimal
+          ((not package)
+           (setq flags (logior flags compiled-debug-var-uninterned)))
+          (package-p
+           (setq flags (logior flags compiled-debug-var-packaged))
+           (cond ((eq package *previous-package*)
+                  (setf flags (logior flags compiled-debug-var-same-name-p)) ;; overloaded
+                  (setf package-p nil))
+                 ;; Write a packe-id integer
+                 ((or (eq package *cl-package*)
+                      (system-package-p package))
+                  (let ((id (sb-impl::package-id package)))
+                    (when (< id sb-impl::+last-stable-package-id+) ;; exclude contribs
+                      (setf package-p id)))))))
+    (when common-name
+      (setq flags (logior flags compiled-debug-common-name-p)))
+    (when (and (not copy-p)
+               (or (eq kind :environment)
+                   (and (eq kind :debug-environment)
+                        (null (basic-var-sets var))))
+               (not (gethash tn (ir2-component-spilled-tns
+                                 (component-info *component-being-compiled*))))
+               (or (eq (lambda-var-home var) fun)
+                   (member var (environment-closure (lambda-environment fun))))
+               (not (optional-leaf-p var))) ;; not always initialized
+      (setq flags (logior flags compiled-debug-var-environment-live)))
+    (when save-tn
+      (setq flags (logior flags compiled-debug-var-save-loc-p)))
+    (when indirect
+      (setq flags (logior flags compiled-debug-var-indirect-p)))
+    (when (and (not name-id) (integerp package-p))
+      (setf flags (logior flags compiled-debug-var-uninterned)))
+    (vector-push-extend flags buffer)
+    (unless (or minimal same-name-p)
+      (cond (name-id
+             (write-var-integer name-id buffer))
+            (t
+             (if common-name
+                 (vector-push-extend common-name buffer)
+                 (write-var-string (symbol-name name) buffer))
+             (when package-p
+               (if (integerp package-p)
+                   (vector-push-extend package-p buffer)
+                   (write-var-string (sb-xc:package-name package) buffer))
+               (setf *previous-package* package)))))
 
     (cond (indirect
            ;; Indirect variables live in the parent frame, and are
@@ -757,7 +759,10 @@
                    (frob-dumped dumped gensym-p))))
              (frob-lambda (x gensym-p)
                (dolist (leaf (lambda-vars x))
-                 (frob-leaf leaf (leaf-info leaf) gensym-p))))
+                 (frob-leaf leaf (leaf-info leaf) gensym-p)))
+             (more-var-p (dumped)
+               (let ((info (lambda-var-arg-info (dumped-var-var dumped))))
+                 (and info (memq (arg-info-kind info) '(:more-context :more-count))))))
       (when (>= level 1)
         (do-environment-ir2-blocks (2block (lambda-environment fun))
           (let ((block (ir2-block-block 2block)))
@@ -779,37 +784,47 @@
 
         (unless (functional-kind-eq fun external)
           (dolist (dumped (found))
-            (frob-dumped dumped (>= level 2))))))
+            (frob-dumped dumped (>= level 2)))))
 
-    (clrhash var-locs)
-    (setf (fill-pointer *byte-buffer*) 0)
-    (let ((sorted (stable-sort
-                   (sort (vars) #'string<
-                         :key (lambda (x)
-                                (symbol-name (dumped-var-name x))))
-                   #'string<
-                   :key (lambda (x)
-                          (let ((package (sb-xc:symbol-package (dumped-var-name x))))
-                            (when package
-                              (sb-xc:package-name package))))))
-          (prev-name nil)
-          (i 0)
-          ;; XEPs don't have any useful variables
-          (minimal (functional-kind-eq fun external))
-          *previous-package*)
-      (declare (type index i))
-      (dolist (x sorted)
-        (let ((var (dumped-var-var x))
-              (name (dumped-var-name x))
-              (tn (dumped-var-tn x)))
-          (dump-1-var fun var tn minimal *byte-buffer*
-                      name
-                      (and prev-name (eq prev-name name))
-                      (neq var (or (tn-leaf tn) var)))
-          (setf prev-name name)
-          (setf (gethash var var-locs) i)
-          (incf i)))
-      (copy-seq *byte-buffer*))))
+      (clrhash var-locs)
+      (setf (fill-pointer *byte-buffer*) 0)
+      (let* ((all-vars (vars))
+             (more-vars (remove-if-not #'more-var-p all-vars))
+             (other-vars (remove-if #'more-var-p all-vars))
+             (sorted (stable-sort
+                      (sort other-vars #'string<
+                            :key (lambda (x)
+                                   (symbol-name (dumped-var-name x))))
+                      #'string<
+                      :key (lambda (x)
+                             (let ((package (sb-xc:symbol-package (dumped-var-name x))))
+                               (when package
+                                 (sb-xc:package-name package))))))
+             (prev-name nil)
+             (i 0)
+             (minimal (functional-kind-eq fun external))
+             *previous-package*)
+        (declare (type index i))
+        (dolist (x more-vars)
+          (let ((var (dumped-var-var x))
+                (tn (dumped-var-tn x)))
+            (dump-1-var fun var tn t *byte-buffer* nil nil
+                        (neq var (or (tn-leaf tn) var)))
+            (setf (gethash var var-locs) i)
+            (incf i)))
+        (dolist (x sorted)
+          (let ((var (dumped-var-var x))
+                (name (dumped-var-name x))
+                (tn (dumped-var-tn x)))
+            (dump-1-var fun var tn minimal *byte-buffer*
+                        name
+                        (and prev-name (eq prev-name name))
+                        (neq var (or (tn-leaf tn) var)))
+            (unless minimal
+              (setf prev-name name))
+            (setf (gethash var var-locs) i)
+            (incf i)))
+        (copy-seq *byte-buffer*)))))
 
 ;;; Return a vector suitable for use as the DEBUG-FUN-VARS of
 ;;; FUN, representing the arguments to FUN in minimal variable format.

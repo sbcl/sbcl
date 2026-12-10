@@ -1869,22 +1869,28 @@
        ;; The routines in the "SB-C" package are macros that advance the
        ;; index.
        (let* ((flags (prog1 (aref packed-vars i) (incf i)))
-              (minimal (logtest sb-c::compiled-debug-var-minimal-p flags))
-              (deleted (and minimal
+              (deleted (and args-minimal
                             (logtest sb-c::compiled-debug-var-deleted-p flags)))
+              (same-name-p (logtest sb-c::compiled-debug-var-same-name-p flags))
+              (common-name-p (logtest sb-c::compiled-debug-common-name-p flags))
+              (minimal (and same-name-p
+                            (not prev-name)))
               (context-sym (and (not minimal)
                                 (logtest sb-c::compiled-debug-var-deleted-p flags)
                                 (compact-vector-ref
                                  contexts
                                  (sb-c::read-var-integerf packed-vars i))))
               (packaged (logtest sb-c::compiled-debug-var-packaged flags))
-              (same-name-p (logtest sb-c::compiled-debug-var-same-name-p flags))
+
               (uninterned (logtest sb-c::compiled-debug-var-uninterned flags))
               (name (cond (minimal "")
                           (context-sym (symbol-name context-sym))
                           ;; If packaged is 1 then same-name-p means same-package-p
                           ((and (not packaged) same-name-p)
                            prev-name)
+                          (common-name-p
+                           (aref sb-c::*common-var-names*
+                                 (prog1 (aref packed-vars i) (incf i))))
                           (t (sb-c::read-var-string packed-vars i))))
               (package (cond
                          (minimal default-package)
@@ -1918,7 +1924,8 @@
                     (sb-c::read-var-integerf packed-vars i)
                     nil)))
          (aver (not (and args-minimal (not minimal))))
-         (cond ((and prev-name (string= prev-name name))
+         (cond ((or minimal
+                    (and prev-name (string= prev-name name)))
                 (incf id))
                (t
                 (setf id 0
