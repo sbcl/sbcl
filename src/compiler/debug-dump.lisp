@@ -364,18 +364,23 @@
 ;;; Dump out the number of locations and the locations for Block.
 (defun dump-block-locations (block locations tlf-num var-locs)
   (declare (type cblock block) (list locations))
-  (if (and locations
-           (eq (location-info-kind (first locations))
-               :non-local-entry))
-      (write-var-integer (length locations) *byte-buffer*)
-      (let ((2block (block-info block)))
-        (write-var-integer (+ (length locations) 1) *byte-buffer*)
-        (dump-1-location (block-start-node block)
-                         2block :block-start tlf-num
-                         (ir2-block-%label 2block)
-                         (ir2-block-live-out 2block)
-                         var-locs
-                         nil)))
+  (let ((2block (block-info block)))
+    (cond ((and locations
+                (let ((first (first locations)))
+                  (case (location-info-kind first)
+                    (:non-local-entry t)
+                    (:internal-error
+                     (eq (location-info-vop first)
+                         (ir2-block-start-vop 2block))))))
+           (write-var-integer (length locations) *byte-buffer*))
+          (t
+           (write-var-integer (+ (length locations) 1) *byte-buffer*)
+           (dump-1-location (block-start-node block)
+                            2block :block-start tlf-num
+                            (ir2-block-%label 2block)
+                            (ir2-block-live-out 2block)
+                            var-locs
+                            nil))))
   (dolist (loc locations)
     (dump-location-from-info loc tlf-num var-locs))
   (values))
