@@ -1837,8 +1837,10 @@
   (let* ((cdebug-fun (compiled-debug-fun-compiler-debug-fun
                       debug-fun))
          (packed-vars (sb-c::compiled-debug-fun-vars cdebug-fun))
-         (default-package (sb-c::compiled-debug-info-package
-                           (compiled-debug-fun-debug-info debug-fun)))
+         (debug-info (compiled-debug-fun-debug-info debug-fun))
+         (default-package (sb-c::compiled-debug-info-package debug-info))
+         (contexts (sb-c::compiled-debug-info-contexts debug-info))
+
          (args-minimal (eq (sb-c::compiled-debug-fun-arguments cdebug-fun)
                            :minimal)))
     (unless packed-vars
@@ -1858,18 +1860,25 @@
        ;; index.
        (let* ((flags (prog1 (aref packed-vars i) (incf i)))
               (minimal (logtest sb-c::compiled-debug-var-minimal-p flags))
-              (deleted (logtest sb-c::compiled-debug-var-deleted-p flags))
+              (deleted (and minimal
+                            (logtest sb-c::compiled-debug-var-deleted-p flags)))
+              (context-sym (and (not minimal)
+                                (logtest sb-c::compiled-debug-var-deleted-p flags)
+                                (compact-vector-ref
+                                 contexts
+                                 (sb-c::read-var-integerf packed-vars i))))
               (packaged (logtest sb-c::compiled-debug-var-packaged flags))
               (same-name-p (logtest sb-c::compiled-debug-var-same-name-p flags))
               (uninterned (logtest sb-c::compiled-debug-var-uninterned flags))
               (name (cond (minimal "")
+                          (context-sym (symbol-name context-sym))
                           ;; If packaged is 1 then same-name-p means same-package-p
-                          ((and (not packaged)
-                                same-name-p)
+                          ((and (not packaged) same-name-p)
                            prev-name)
                           (t (sb-c::read-var-string packed-vars i))))
               (package (cond
                          (minimal default-package)
+                         (context-sym (symbol-package context-sym))
                          (packaged
                           (cond (same-name-p ; now same-package-p
                                  previously-read-package)

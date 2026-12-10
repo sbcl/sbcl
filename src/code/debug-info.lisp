@@ -37,7 +37,7 @@
 (defconstant compiled-debug-var-save-loc-p             #b00001000)
 (defconstant compiled-debug-var-same-name-p            #b00010000) ;; if -packaged => -same-package-p
 (defconstant compiled-debug-var-minimal-p              #b00100000)
-(defconstant compiled-debug-var-deleted-p              #b01000000)
+(defconstant compiled-debug-var-deleted-p              #b01000000) ;; if !-minimal => -context-symbol
 (defconstant compiled-debug-var-indirect-p             #b10000000)
 
 ;;;; compiled debug blocks
