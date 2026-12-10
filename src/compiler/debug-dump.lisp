@@ -25,7 +25,7 @@
 (deftype location-kind ()
   '(member :unknown-return :known-return :internal-error :non-local-exit
            :block-start :call-site :single-value-return :non-local-entry
-           :tail-call-site :local-call-site :assembly-call-site))
+           :tail-call-site :local-call-site :assembly-call-site :elsewhere))
 
 ;;; The LOCATION-INFO structure holds the information what we need
 ;;; about locations which code generation decided were "interesting".
@@ -320,13 +320,13 @@
 
 ;;; Extract context info from a Location-Info structure and use it to
 ;;; dump a compiled code-location.
-(defun dump-location-from-info (loc tlf-num var-locs)
+(defun dump-location-from-info (loc tlf-num var-locs &optional (kind (location-info-kind loc)))
   (declare (type location-info loc) (type (or index null) tlf-num)
            (type hash-table var-locs))
   (let ((vop (location-info-vop loc)))
     (dump-1-location (vop-node vop)
                      (vop-block vop)
-                     (location-info-kind loc)
+                     kind
                      tlf-num
                      (location-info-label loc)
                      (vop-save-set vop)
@@ -359,8 +359,9 @@
     res))
 
 ;;; Dump out the number of locations and the locations for Block.
-(defun dump-block-locations (block locations tlf-num var-locs)
-  (declare (type cblock block) (list locations))
+(defun dump-block-locations (block locations tlf-num var-locs &optional (elsewhere-length 0))
+  (declare (type cblock block) (list locations)
+           (fixnum elsewhere-length))
   (let ((2block (block-info block)))
     (cond ((and locations
                 (let ((first (first locations)))
@@ -369,9 +370,9 @@
                     (:internal-error
                      (eq (location-info-vop first)
                          (ir2-block-start-vop 2block))))))
-           (write-var-integer (length locations) *byte-buffer*))
+           (write-var-integer (+ (length locations) elsewhere-length) *byte-buffer*))
           (t
-           (write-var-integer (+ (length locations) 1) *byte-buffer*)
+           (write-var-integer (+ (length locations) 1 elsewhere-length) *byte-buffer*)
            (dump-1-location (block-start-node block)
                             2block :block-start tlf-num
                             (ir2-block-%label 2block)
@@ -386,27 +387,23 @@
 ;;; on weird successors.
 (defun dump-block-successors (block env)
   (declare (type cblock block) (type environment env))
-  (if (policy (block-home-lambda block)
-          (= insert-step-conditions 3))
-      (let* ((tail (component-tail (block-component block)))
-             (succ (block-succ block))
-             (valid-succ
-               (if (and succ
-                        (or (eq (car succ) tail)
-                            (not (eq (block-environment (car succ)) env))))
-                   ()
-                   succ))
-             (byte-buffer *byte-buffer*))
-        (write-var-integer (ash (length valid-succ) compiled-debug-block-nsucc-shift)
-                           byte-buffer)
-        (let ((base (block-number
-                     (node-block
-                      (lambda-bind (environment-lambda env))))))
-          (dolist (b valid-succ)
-            (write-var-integer
-             (the index (- (block-number b) base))
-             byte-buffer))))
-      (vector-push-extend 0 *byte-buffer*))
+  (let* ((tail (component-tail (block-component block)))
+         (succ (block-succ block))
+         (valid-succ
+           (if (and succ
+                    (or (eq (car succ) tail)
+                        (not (eq (block-environment (car succ)) env))))
+               ()
+               succ))
+         (byte-buffer *byte-buffer*))
+    (write-var-integer (length valid-succ) byte-buffer)
+    (let ((base (block-number
+                 (node-block
+                  (lambda-bind (environment-lambda env))))))
+      (dolist (b valid-succ)
+        (write-var-integer
+         (the index (- (block-number b) base))
+         byte-buffer))))
   (values))
 
 ;;; Return a vector and an integer (or null) suitable for use as the
@@ -416,7 +413,7 @@
 ;;;    by all the non-elsewhere locations.
 ;;; -- Dump the elsewhere block header and all the elsewhere
 ;;;    locations (if any.)
-(defun compute-debug-blocks (fun var-locs elsewhere-label)
+(defun compute-debug-blocks (fun var-locs elsewhere-label stepping)
   (declare (type clambda fun) (type hash-table var-locs))
   (let ((*previous-location* 0)
         *previous-live*
@@ -434,24 +431,30 @@
             (when prev-block
               (dump-block-locations prev-block prev-locs tlf-num var-locs))
             (setf prev-block block  prev-locs ())
-            (dump-block-successors block env)))
+            (when stepping
+              (dump-block-successors block env))))
 
         (collect ((here prev-locs))
           (dolist (loc (ir2-block-locations 2block))
-            (if (label-elsewhere-p (location-info-label loc)
-                                   (location-info-kind loc)
-                                   elsewhere-label)
-                (elsewhere loc)
-                (here loc)))
+            (cond ((label-elsewhere-p (location-info-label loc)
+                                      (location-info-kind loc)
+                                      elsewhere-label)
+
+                   (aver (eq (location-info-kind loc) :internal-error))
+                   (elsewhere loc))
+                  (t
+                   (here loc))))
           (setq prev-locs (here))))
+      (let ((elsewhere (elsewhere)))
+        (dump-block-locations prev-block prev-locs tlf-num var-locs
+                              (length elsewhere))
 
-      (dump-block-locations prev-block prev-locs tlf-num var-locs)
-
-      (when (elsewhere)
-        (vector-push-extend compiled-debug-block-elsewhere-p byte-buffer)
-        (write-var-integer (length (elsewhere)) byte-buffer)
-        (dolist (loc (elsewhere))
-          (dump-location-from-info loc tlf-num var-locs))))
+        (when elsewhere
+          ;; First :elsewhere marks the remaining locations as an elsewhere block
+          (dump-location-from-info (car elsewhere) tlf-num var-locs
+                                   :elsewhere)
+          (dolist (loc (cdr elsewhere))
+            (dump-location-from-info loc tlf-num var-locs)))))
 
     (values (coerce byte-buffer '(simple-array (unsigned-byte 8) (*))) tlf-num)))
 
@@ -951,7 +954,11 @@
          (level (cond #+sb-dyncount
                       (*collect-dynamic-statistics*
                        (max actual-level 2))
-                      (actual-level))))
+                      (actual-level)))
+         (stepping
+           (when (policy (lambda-bind fun)
+                     (= insert-step-conditions 3))
+             (setf (compiled-debug-fun-stepping dfun) t))))
     (cond ((or (and (zerop level)
                     (let ((od (lambda-optional-dispatch fun)))
                       (or (not od)
@@ -968,7 +975,7 @@
 
     (if (>= level 1)
         (multiple-value-bind (blocks tlf-num)
-            (compute-debug-blocks fun var-locs elsewhere-label)
+            (compute-debug-blocks fun var-locs elsewhere-label stepping)
           (setf (compiled-debug-fun-blocks dfun) blocks
                 (compiled-debug-fun-tlf-number dfun) tlf-num))
         (setf (compiled-debug-fun-tlf-number dfun) (find-tlf-number fun)))
@@ -1027,6 +1034,8 @@
         (setq flags (logior flags packed-debug-fun-bsp-save-loc-bit)))
       (when same-name-p
         (setq flags (logior flags packed-debug-fun-previous-name)))
+      (when (compiled-debug-fun-stepping dfun)
+        (setq flags (logior flags packed-debug-fun-stepping)))
       (vector-push-extend flags *byte-buffer*))
     (unless same-name-p
       (setf *debug-component-name* name)

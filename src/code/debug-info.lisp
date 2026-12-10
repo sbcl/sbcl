@@ -63,7 +63,8 @@
 (defconstant-eqx +compiled-code-location-kinds+
     #(:unknown-return :tail-call-site :internal-error :non-local-exit
       :block-start :call-site :single-value-return :non-local-entry
-      :known-return :local-call-site :assembly-call-site)
+      :known-return :local-call-site :assembly-call-site
+      :elsewhere) ;; first elsewhere location, which is also :internal-error
   #'equalp)
 
 (defconstant compiled-code-location-stepping-mark 15)
@@ -197,7 +198,8 @@
   ;; etc.)
   (start-pc (missing-arg) :type index :read-only t)
   ;; The start of elsewhere code for this function (if any.)
-  (elsewhere-pc (missing-arg) :type index :read-only t))
+  (elsewhere-pc (missing-arg) :type index :read-only t)
+  (stepping nil :type boolean))
 
 
 ;;;; packed debug function
@@ -281,6 +283,7 @@
 
 
 (defconstant packed-debug-fun-previous-name (ash 1 6))
+(defconstant packed-debug-fun-stepping (ash 1 7))
 
 ;;; The following are codes for the marker symbols used to indicate
 ;;; call syntax.

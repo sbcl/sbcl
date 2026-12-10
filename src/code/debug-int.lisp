@@ -1742,21 +1742,26 @@
             prev-live)
         (loop
          (when (>= i len) (return))
-         (let ((succ-and-flags (sb-c::read-var-integerf blocks i))
-               (successors nil)
-               locations)
-           (declare (list successors))
-           (dotimes (k (ash succ-and-flags
-                            (- sb-c::compiled-debug-block-nsucc-shift)))
-             (push (sb-c::read-var-integerf blocks i) successors))
+         (let ((successors nil)
+               locations
+               elsewhere-p
+               elsewhere)
+           (when (sb-c::compiled-debug-fun-stepping compiler-debug-fun)
+             (dotimes (k (sb-c::read-var-integerf blocks i))
+               (push (sb-c::read-var-integerf blocks i) successors)))
            (dotimes (k (sb-c:read-var-integerf blocks i))
              (let* ((flags (aref+ blocks i))
                     (stepping-p (and (= flags sb-c::compiled-code-location-stepping-mark)
                                      (setf flags (aref+ blocks i))
                                      t))
                     (kind (svref sb-c::+compiled-code-location-kinds+
-                                 (ldb sb-c::compiled-code-location-kind-byte
-                                      flags)))
+                                 (ldb sb-c::compiled-code-location-kind-byte flags)))
+                    (kind (case kind
+                            (:elsewhere
+                             (setf elsewhere-p k)
+                             :internal-error)
+                            (t
+                             kind)))
                     (pc (+ last-pc
                            (sb-c:read-var-integerf blocks i)))
                     (tlf-offset (or tlf-number
@@ -1791,23 +1796,28 @@
                       (and (logtest sb-c::compiled-code-location-context flags)
                            (compact-vector-ref (sb-c::compiled-debug-info-contexts
                                                 (%code-debug-info (compiled-debug-fun-component debug-fun)))
-                                               (sb-c:read-var-integerf blocks i)))))
-               (push (make-known-code-location
-                      pc debug-fun tlf-offset
-                      form-number live-set kind
-                      step-info context)
-                     locations)
+                                               (sb-c:read-var-integerf blocks i))))
+                    (loc (make-known-code-location
+                          pc debug-fun tlf-offset
+                          form-number live-set kind
+                          step-info context)))
+               (if elsewhere-p
+                   (push loc elsewhere)
+                   (push loc locations))
                (setf last-pc pc)))
            (let* ((locations (coerce (nreverse locations) 'simple-vector))
-                  (block (make-compiled-debug-block
-                          locations successors
-                          (not (zerop (logand
-                                       sb-c::compiled-debug-block-elsewhere-p
-                                       succ-and-flags))))))
+                  (block (make-compiled-debug-block locations successors nil)))
              (push block result-blocks)
              (dotimes (k (length locations))
                (setf (code-location-%debug-block (svref locations k))
-                     block))))))
+                     block))
+             (when elsewhere-p
+               (let* ((locations (coerce (nreverse elsewhere) 'simple-vector))
+                      (block (make-compiled-debug-block locations nil t)))
+                 (push block result-blocks)
+                 (dotimes (k (length locations))
+                   (setf (code-location-%debug-block (svref locations k))
+                         block))))))))
       (let ((res (coerce (nreverse result-blocks) 'simple-vector)))
         (dotimes (i (length res))
           (let* ((block (svref res i))
@@ -2061,7 +2071,9 @@
       (setq code-start-pc (+ code-start-pc (sb-c::read-var-integerf map i)))
       (+ code-start-pc (sb-c::read-var-integerf map i)))
     :elsewhere-pc
-    (setq elsewhere-pc (+ elsewhere-pc (sb-c::read-var-integerf map i)))))
+    (setq elsewhere-pc (+ elsewhere-pc (sb-c::read-var-integerf map i)))
+    :stepping
+    (logtest flags sb-c::packed-debug-fun-stepping)))
 
 ;;; Return a normal function map derived from a packed debug info
 ;;; function map. This involves looping parsing PACKED-DEBUG-FUNs and
