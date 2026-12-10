@@ -74,7 +74,11 @@ __attribute__((unused)) static void* try_find_hole(os_vm_size_t len)
 os_vm_address_t
 os_alloc_gc_space(int space_id, int attributes, os_vm_address_t addr, os_vm_size_t len)
 {
-    int protection = attributes & IS_GUARD_PAGE ? OS_VM_PROT_NONE : OS_VM_PROT_ALL;
+    int is_thread_memory = space_id == THREAD_STRUCT_CORE_SPACE_ID;
+    /* Do not map threads as executable! */
+    int protection = is_thread_memory ? (PROT_READ|PROT_WRITE) :
+                     (attributes & IS_GUARD_PAGE) ? PROT_NONE :
+                     OS_VM_PROT_ALL;
     attributes &= ~IS_GUARD_PAGE;
     int flags =  MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE;
     os_vm_address_t actual;
@@ -86,7 +90,6 @@ os_alloc_gc_space(int space_id, int attributes, os_vm_address_t addr, os_vm_size
      * See https://github.com/torvalds/linux/commit/c4608d1bf7c6536d1a3d233eb21e50678681564e
      * which did not help SBCL because we manage our own stacks.
      * So MAP_STACK now implies NOHUGEPAGE, but only at kernel version 6.8 or later. */
-    int is_thread_memory = space_id == THREAD_STRUCT_CORE_SPACE_ID;
 
 #ifdef MAP_STACK
     if (is_thread_memory)
