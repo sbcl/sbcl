@@ -854,10 +854,9 @@
                        (go :next))
                       (cast
                        (when (and (not no-effect)
+                                  (not (contains-hairy-type-p (cast-type-to-check node)))
                                   (or (and (memq (cast-type-check node) '(:external nil))
                                            (eq dest (node-dest node)))
-                                      (and flushable
-                                           (not (contains-hairy-type-p (cast-type-to-check node))))
                                       ;; If the types do not match then this
                                       ;; cast is not related to the LVAR and
                                       ;; wouldn't be affected if it's
@@ -872,7 +871,8 @@
                        (when (or (and flushable
                                       (flushable-combination-p node))
                                  (and combination-same-dest
-                                      (eq (principal-lvar-end node-lvar) combination-same-dest)))
+                                      node-lvar
+                                      (eq (lvar-dest node-lvar) combination-same-dest)))
                          (go :next))
                        (unless no-effect
                          (let (fun)
@@ -1527,7 +1527,7 @@
                                    (fun-type-n-arg-types arg-count type)
                                    :test-not #'eql))))))))))))
 
-(defun flushable-combination-args-p (combination info)
+(defun flushable-combination-args-p (combination info &optional (check-callable-type t))
   (block nil
     (map-combination-args-and-types
      (lambda (arg type lvars &optional annotation)
@@ -1535,7 +1535,7 @@
        (case (car annotation)
          ((function-designator function)
           (flet ((flushable-fun-p (fun)
-                   (unless (flushable-callable-arg-p fun (length (cadr annotation)))
+                   (unless (flushable-callable-arg-p fun (length (cadr annotation)) check-callable-type)
                      (return))))
             (let ((uses (lvar-uses arg)))
               (if (consp uses)
@@ -1570,6 +1570,25 @@
                          (ir1-attributep attr flushable)
                          (ir1-attributep attr unsafely-flushable))
                      (flushable-combination-args-p call info)))))
+        ;; Is it declared flushable locally?
+        (let ((name (lvar-fun-name (combination-fun call) t)))
+          (memq name (lexenv-flushable (node-lexenv call)))))))
+
+(defun movable-combination-p (call)
+  (declare (type combination call))
+  (let ((kind (combination-kind call))
+        (info (combination-fun-info call)))
+    ;; TODO: Don't trust (ir1-attributep attr movable) just yet, it
+    ;; hasn't been used before
+    (or (when (and (eq kind :known) (fun-info-p info))
+          (let ((attr (fun-info-attributes info))
+                (flushable-test (fun-info-flushable info)))
+            (if flushable-test
+                (funcall flushable-test call)
+                (and (if (policy call (= safety 3))
+                         (ir1-attributep attr flushable)
+                         (ir1-attributep attr unsafely-flushable))
+                     (flushable-combination-args-p call info nil)))))
         ;; Is it declared flushable locally?
         (let ((name (lvar-fun-name (combination-fun call) t)))
           (memq name (lexenv-flushable (node-lexenv call)))))))

@@ -735,6 +735,10 @@
                                         ,(car pair)))))
             (assert-error (funcall fn '(a) (cdr pair)) type-error)))))))
 
+(defun length-transform-mutating-pred (x)
+  (when (consp x) (setf (cdr x) nil))
+  t)
+
 (with-test (:name :length-transforms-immediately-used)
   (checked-compile-and-assert
       (:optimize :default)
@@ -745,4 +749,40 @@
            (setf (cdr x) nil)
            (= l1 l2)))
     (((list 1 2) (list 1 2)) t)
-    (((list 1 2) (list 1)) nil)))
+    (((list 1 2) (list 1)) nil))
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x f)
+         (declare (list x) (function f))
+         (= (length x) (the (eql 2) (funcall f x))))
+    (((list 1 2) (lambda (l) (setf (cdr l) nil) 2)) t))
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (v f)
+         (declare (type (or list vector) v) (function f))
+         (= (length v) (the (eql 0) (funcall f v))))
+    (((make-array 4 :fill-pointer 0) (lambda (a) (vector-push 1 a) 0)) t))
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x)
+         (declare (list x))
+         (let ((n (length x)))
+           (the (satisfies length-transform-mutating-pred) x)
+           (= n 2)))
+    (((list 1 2)) t))
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x)
+         (let* ((called nil)
+                (r (remove-duplicates x :key (lambda (e) (setq called t) e)))
+                (snap called))
+           (values snap (length r))))
+    (((list 1 2 1)) (values t 2)))
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x)
+         (let* ((log nil)
+                (r (remove-duplicates x :key (lambda (e) (push e log) e)))
+                (snap (copy-list log)))
+           (values (not (null snap)) (length r))))
+    (((list 1 2 1)) (values t 2))))

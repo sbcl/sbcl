@@ -43,7 +43,8 @@
 (defstruct cm-operator
   (names nil :type list)
   (name-var nil :type symbol)
-  (commutative nil :type boolean))
+  (commutative nil :type boolean)
+  (call nil))
 
 (defstruct cm-operand
   (kind :var :type (member :wildcard :var :type :constant :plus :literal :combination :or))
@@ -117,6 +118,12 @@
                     (let ((info (info :function :info n)))
                       (and info
                            (ir1-attributep (fun-info-attributes info) commutative)))))
+             (call-name-p (n)
+               (and (symbolp n)
+                    (not (keywordp n))
+                    (let ((info (info :function :info n)))
+                      (and info
+                           (ir1-attributep (fun-info-attributes info) call)))))
              (invertible-p (s)
                (and (consp s)
                     (invert-name-spec (car s))
@@ -242,9 +249,13 @@
                                          collect (if (typep name '(cons (eql :commutative)))
                                                      (second name)
                                                      name)))
+                            (call (loop for name in names
+                                              when (call-name-p name)
+                                              collect name))
                             (op (make-cm-operator :names names
                                                   :name-var name-var
-                                                  :commutative commutative))
+                                                  :commutative commutative
+                                                  :call call))
                             (positional-args (subseq args 0 arg-count))
                             (operands (loop for arg in positional-args
                                             for expected-type = (pop arg-type-specifiers)
@@ -326,6 +337,7 @@
                                    (op-names (cm-operator-names op))
                                    (name-var (cm-operator-name-var op))
                                    (commutative (cm-operator-commutative op))
+                                   (call (cm-operator-call op))
                                    (inverted (cm-combination-inverted comb))
                                    (arg-operands (cm-combination-operands comb))
                                    (arg-count (cm-combination-arg-count comb))
@@ -378,6 +390,12 @@
                                                                                      '.name.)))
                                                                  ,(funcall inner-body)))
                                                             inner-body)))
+                                     (movable-check
+                                       (when call
+                                         (if (= (length call) (length op-names))
+                                             `(movable-combination-p combination)
+                                             `(or (not (memq .name. ',call))
+                                                  (movable-combination-p combination)))))
                                      (immediately-checks
                                        (unless commutative
                                          (loop for op in arg-operands
@@ -399,13 +417,17 @@
                                                            (t
                                                             `(check-args .args. ,arg-count))))
                                               (declare (ignorable ,@bind-vars))
-                                              (when ,(cond ((not vars)
-                                                            (aver rest-var)
-                                                            t)
-                                                           (immediately-checks
-                                                            `(and ,(car vars) ,@immediately-checks))
-                                                           (t
-                                                            (car vars)))
+                                              (when ,(let ((checks `(,@(when movable-check (list movable-check))
+                                                                     ,@immediately-checks)))
+                                                       (cond ((not vars)
+                                                              (aver rest-var)
+                                                              (cond ((cdr checks) `(and ,@checks))
+                                                                    (checks (car checks))
+                                                                    (t t)))
+                                                             (checks
+                                                              `(and ,(car vars) ,@checks))
+                                                             (t
+                                                              (car vars))))
                                                 ,match-args))
                                             ,@(unless sub
                                                 (loop while (and combs
