@@ -734,3 +734,15 @@
                                                  (ignorable a))
                                         ,(car pair)))))
             (assert-error (funcall fn '(a) (cdr pair)) type-error)))))))
+
+(with-test (:name :length-transforms-immediately-used)
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x y)
+         (declare (list x y))
+         (let ((l1 (length x))
+               (l2 (length y)))
+           (setf (cdr x) nil)
+           (= l1 l2)))
+    (((list 1 2) (list 1 2)) t)
+    (((list 1 2) (list 1)) nil)))

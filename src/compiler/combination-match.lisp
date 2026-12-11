@@ -52,7 +52,8 @@
   (value nil :type t)
   (lvar-var nil)
   (sub-combinations nil :type list)
-  (sub-operands nil :type list))
+  (sub-operands nil :type list)
+  (immediately nil :type boolean))
 
 (defstruct cm-combination
   (operator nil :type (or null cm-operator))
@@ -178,6 +179,11 @@
                       (destructuring-bind (lvar-name s) (cdr s)
                         (let ((op (parse-operand s expected-type level)))
                           (setf (cm-operand-lvar-var op) lvar-name)
+                          op)))
+                     ((typep s '(cons (eql :immediately)))
+                      (destructuring-bind (s) (cdr s)
+                        (let ((op (parse-operand s expected-type level)))
+                          (setf (cm-operand-immediately op) t)
                           op)))
                      ((eq s '*)
                       (make-cm-operand :kind :wildcard))
@@ -341,11 +347,21 @@
                                          (let ((old-bound-vars bound-vars))
                                            (cond (commutative
                                                   (assert (= (length vars) 2))
-                                                  `(or ,(expand-operands vars arg-operands body)
-                                                       ,(progn
-                                                          (setf bound-vars old-bound-vars)
-                                                          (expand-operands (list (second vars) (first vars))
-                                                                           arg-operands body))))
+                                                  (flet ((wrap-imm (v-list form)
+                                                           (let ((checks (loop for op in arg-operands
+                                                                               for v in v-list
+                                                                               when (cm-operand-immediately op)
+                                                                               collect `(arg-almost-immediately-used-p combination ,v))))
+                                                             (if checks
+                                                                 `(when (and ,@checks) ,form)
+                                                                 form))))
+                                                    `(or ,(wrap-imm vars
+                                                                    (expand-operands vars arg-operands body))
+                                                         ,(progn
+                                                            (setf bound-vars old-bound-vars)
+                                                            (wrap-imm (list (second vars) (first vars))
+                                                                      (expand-operands (list (second vars) (first vars))
+                                                                                       arg-operands body))))))
                                                  (t
                                                   (expand-operands vars arg-operands body))))))
                                      (match-args
@@ -362,6 +378,12 @@
                                                                                      '.name.)))
                                                                  ,(funcall inner-body)))
                                                             inner-body)))
+                                     (immediately-checks
+                                       (unless commutative
+                                         (loop for op in arg-operands
+                                               for var in vars
+                                               when (cm-operand-immediately op)
+                                               collect `(arg-almost-immediately-used-p combination ,var))))
                                      (branch-form
                                        `(or (multiple-value-bind ,bind-vars
                                                 ,(if casts
@@ -377,9 +399,13 @@
                                                            (t
                                                             `(check-args .args. ,arg-count))))
                                               (declare (ignorable ,@bind-vars))
-                                              (when ,(if vars
-                                                         (car vars)
-                                                         (progn (aver rest-var) t))
+                                              (when ,(cond ((not vars)
+                                                            (aver rest-var)
+                                                            t)
+                                                           (immediately-checks
+                                                            `(and ,(car vars) ,@immediately-checks))
+                                                           (t
+                                                            (car vars)))
                                                 ,match-args))
                                             ,@(unless sub
                                                 (loop while (and combs
@@ -463,7 +489,11 @@
                                 `(or ,@(loop for sub-op in (cm-operand-sub-operands op)
                                              collect (progn
                                                        (setf bound-vars old-bound-vars)
-                                                       (expand-operands lvars (cons sub-op (cdr operands)) body))))))))))
+                                                       (let ((expanded (expand-operands lvars (cons sub-op (cdr operands)) body)))
+                                                         (if (cm-operand-immediately sub-op)
+                                                             `(when (arg-almost-immediately-used-p combination ,lvar)
+                                                                ,expanded)
+                                                             expanded)))))))))))
                    (funcall body)))
 
              (gen-1 (clauses node)
@@ -830,3 +860,12 @@
       (let ((cast (lvar-uses casted-lvar)))
         (when (cast-p cast)
           (lvar-from-lvar-p lvar (cast-value cast))))))
+
+(defun arg-almost-immediately-used-p (dest lvar)
+  (do-uses (use lvar t)
+    (unless (and (almost-immediately-used-p lvar use
+                                            :flushable t
+                                            :combination-same-dest dest)
+                 (or (not (cast-p use))
+                     (arg-almost-immediately-used-p dest (cast-value use))))
+      (return))))

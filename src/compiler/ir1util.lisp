@@ -821,7 +821,8 @@
 ;;; REFs, ENCLOSEs, or external CASTs to the same destination.
 (defun almost-immediately-used-p (lvar node &key flushable
                                                  no-multiple-value-lvars
-                                                 no-effect)
+                                                 no-effect
+                                                 combination-same-dest)
   (declare (type lvar lvar)
            (type (or null node) node))
   (unless node
@@ -868,8 +869,10 @@
                                              true))))
                          (go :next)))
                       (combination
-                       (when (and flushable
-                                  (flushable-combination-p node))
+                       (when (or (and flushable
+                                      (flushable-combination-p node))
+                                 (and combination-same-dest
+                                      (eq (principal-lvar-end node-lvar) combination-same-dest)))
                          (go :next))
                        (unless no-effect
                          (let (fun)
@@ -880,9 +883,9 @@
                              (go :next)))))
                       (entry
                        (unless no-effect
-                        ;; :tagbody may be left from an otherwise deleted loop
-                        (when (eq (cleanup-kind (entry-cleanup node)) :block)
-                          (go :next))))
+                         ;; :tagbody may be left from an otherwise deleted loop
+                         (when (eq (cleanup-kind (entry-cleanup node)) :block)
+                           (go :next))))
                       (enclose
                        (unless no-effect
                          (go :next)))))))
