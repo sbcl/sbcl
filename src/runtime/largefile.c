@@ -16,10 +16,6 @@
  * files for more information.
  */
 
-#include "genesis/sbcl.h"
-
-#ifdef LISP_FEATURE_LARGEFILE
-
 #include <sys/mman.h>
 #include <sys/types.h>
 #include <dirent.h>
@@ -65,5 +61,3 @@ struct dirent64 *
 readdir_largefile(DIR *dir) {
     return readdir64(dir);
 }
-
-#endif

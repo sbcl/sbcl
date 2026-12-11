@@ -72,7 +72,7 @@ endif
 
 COMMON_SRC = alloc.c arena.c backtrace.c breakpoint.c coalesce.c	\
 	coreparse.c dynbind.c funcall.c gc-common.c globals.c		\
-	hopscotch.c interr.c interrupt.c largefile.c main.c		\
+	hopscotch.c interr.c interrupt.c main.c				\
 	math.c monitor.c murmur_hash.c os-common.c parse.c              \
 	print.c time.c                                                  \
 	regnames.c runtime.c safepoint.c save.c                         \
@@ -81,6 +81,9 @@ COMMON_SRC = alloc.c arena.c backtrace.c breakpoint.c coalesce.c	\
 
 ifndef LISP_FEATURE_WIN32
 COMMON_SRC += run-program.c sprof.c
+endif
+ifdef LISP_FEATURE_LARGEFILE
+COMMON_SRC += largefile.c
 endif
 
 C_SRC = $(COMMON_SRC) ${ARCH_SRC} ${OS_SRC} ${GC_SRC}
