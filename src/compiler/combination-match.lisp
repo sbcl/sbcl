@@ -393,9 +393,9 @@
                                      (movable-check
                                        (when call
                                          (if (= (length call) (length op-names))
-                                             `(move-combination-p combination .top-node.)
+                                             `(move-call-combination-p combination .top-node.)
                                              `(or (not (memq .name. ',call))
-                                                  (move-combination-p combination .top-node.)))))
+                                                  (move-call-combination-p combination .top-node.)))))
                                      (immediately-checks
                                        (unless commutative
                                          (loop for op in arg-operands
@@ -891,9 +891,12 @@
                      (arg-almost-immediately-used-p (cast-value use))))
       (return))))
 
-(defun move-combination-p (combination dest)
+;;; If a combination calls something can the calls observe movement
+(defun move-call-combination-p (combination dest)
   (let ((lvar (node-lvar combination)))
     (or (and (eq (principal-lvar-end lvar t) dest)
              (lvar-almost-immediately-used-p lvar :no-closures t
                                                   :no-effect t))
-        (movable-combination-p combination))))
+        (and (eq (combination-kind combination) :known)
+             (let ((info (combination-fun-info combination)))
+               (flushable-combination-args-p combination info nil))))))
