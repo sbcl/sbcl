@@ -393,9 +393,9 @@
                                      (movable-check
                                        (when call
                                          (if (= (length call) (length op-names))
-                                             `(movable-combination-p combination)
+                                             `(move-combination-p combination .top-node.)
                                              `(or (not (memq .name. ',call))
-                                                  (movable-combination-p combination)))))
+                                                  (move-combination-p combination .top-node.)))))
                                      (immediately-checks
                                        (unless commutative
                                          (loop for op in arg-operands
@@ -883,11 +883,19 @@
         (when (cast-p cast)
           (lvar-from-lvar-p lvar (cast-value cast))))))
 
-(defun arg-almost-immediately-used-p (dest lvar)
+(defun arg-almost-immediately-used-p (dest lvar &optional no-closures)
   (do-uses (use lvar t)
     (unless (and (almost-immediately-used-p lvar use
                                             :flushable t
-                                            :combination-same-dest dest)
+                                            :combination-same-dest dest
+                                            :no-closures no-closures)
                  (or (not (cast-p use))
                      (arg-almost-immediately-used-p dest (cast-value use))))
       (return))))
+
+(defun move-combination-p (combination dest)
+  (let ((lvar (node-lvar combination)))
+    (or (and (eq (lvar-dest lvar) dest)
+             (arg-almost-immediately-used-p dest (node-lvar combination)
+                                            t))
+        (movable-combination-p combination))))

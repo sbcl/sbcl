@@ -822,7 +822,8 @@
 (defun almost-immediately-used-p (lvar node &key flushable
                                                  no-multiple-value-lvars
                                                  no-effect
-                                                 combination-same-dest)
+                                                 combination-same-dest
+                                                 no-closures)
   (declare (type lvar lvar)
            (type (or null node) node))
   (unless node
@@ -851,12 +852,20 @@
                       (return-from almost-immediately-used-p))
                     (typecase node
                       (ref
-                       (go :next))
+                       (unless (and no-closures
+                                    (let ((leaf (ref-leaf node)))
+                                      (typecase leaf
+                                        (global-var
+                                         (not (eq (global-var-kind leaf) :global-function)))
+                                        (lambda-var
+                                         (closure-var-p leaf)))))
+                         (go :next)))
                       (cast
                        (when (and (not no-effect)
                                   (not (contains-hairy-type-p (cast-type-to-check node)))
                                   (or (and (memq (cast-type-check node) '(:external nil))
                                            (eq dest (node-dest node)))
+                                      flushable
                                       ;; If the types do not match then this
                                       ;; cast is not related to the LVAR and
                                       ;; wouldn't be affected if it's

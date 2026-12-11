@@ -785,4 +785,7 @@
                 (r (remove-duplicates x :key (lambda (e) (push e log) e)))
                 (snap (copy-list log)))
            (values (not (null snap)) (length r))))
-    (((list 1 2 1)) (values t 2))))
+    (((list 1 2 1)) (values t 2)))
+  (assert (equal (ctu:ir1-named-calls '(lambda (x k)
+                                        (length (remove-duplicates x :key k))))
+                 '(sb-impl::length-remove-duplicates))))
