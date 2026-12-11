@@ -536,7 +536,7 @@
                      (+ ,start +backend-page-bytes+)  ; Skip the core header
                      0                                ; place it anywhere
                      (* ,npages +backend-page-bytes+) ; len
-                     0))
+                     0))                              ; space ID
               ,@body)
          #+win32 (sb-win32::crt-close ,fd)
          (when ,sap-var

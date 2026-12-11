@@ -698,7 +698,7 @@ void os_commit_memory(os_vm_address_t addr, os_vm_size_t len)
  */
 
 void* load_core_bytes(int fd, os_vm_offset_t offset, os_vm_address_t addr, os_vm_size_t len,
-                      int is_readonly_space)
+                      int space_id)
 {
     if (addr) {
         os_commit_memory(addr, len);
@@ -727,6 +727,7 @@ void* load_core_bytes(int fd, os_vm_offset_t offset, os_vm_address_t addr, os_vm
         gc_assert(count == (int) to_read);
     }
     DWORD old;
+    int is_readonly_space = space_id == READ_ONLY_CORE_SPACE_ID;
     if (is_readonly_space) VirtualProtect(original_addr, original_len, PAGE_READONLY, &old);
 
     return original_addr;

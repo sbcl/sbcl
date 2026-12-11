@@ -292,7 +292,7 @@ bool gc_managed_heap_space_p(lispobj addr)
 /* Remap a part of an already existing memory mapping from a file,
  * and/or create a new mapping as need be */
 void* load_core_bytes(int fd, os_vm_offset_t offset, os_vm_address_t addr, os_vm_size_t len,
-                      int is_readonly_space)
+                      int space_id)
 {
     static int buggy_map_private;
 #if defined LISP_FEATURE_MIPS
@@ -322,18 +322,23 @@ void* load_core_bytes(int fd, os_vm_offset_t offset, os_vm_address_t addr, os_vm
     }
     int fail = 0;
     os_vm_address_t actual;
-    int protection = 0, sharing = MAP_PRIVATE;
+    int sharing = MAP_PRIVATE;
+    int is_readonly_space = space_id == READ_ONLY_CORE_SPACE_ID;
 
 #ifdef LISP_FEATURE_DARWIN_JIT
-    protection = OS_VM_PROT_READ | (is_readonly_space ?  OS_VM_PROT_EXECUTE : OS_VM_PROT_WRITE);
+    int protection = OS_VM_PROT_READ | (is_readonly_space ?  OS_VM_PROT_EXECUTE : OS_VM_PROT_WRITE);
 #else
     /* If mapping to an OS-chosen address, then the assumption is that we're not going to
      * execute nor write at the mapped address. (Because why would we ? The spaces from
      * the core have a chosen address at this point) However, the addr=0 case is for
      * 'editcore' which unfortunately _does_ write the memory. I'd prefer that it not,
      * but that's not the concern here. */
-    protection = (addr ? (is_readonly_space ? OS_VM_PROT_READ : OS_VM_PROT_ALL)
-                  : OS_VM_PROT_READ | OS_VM_PROT_WRITE);
+    const int PROT_RW = (OS_VM_PROT_READ | OS_VM_PROT_WRITE);
+    int is_fixedobj = space_id == IMMOBILE_FIXEDOBJ_CORE_SPACE_ID;
+    int protection =
+        (is_fixedobj || !addr) ? PROT_RW  // if arb address -> RW, as comment above explains
+         : is_readonly_space ? OS_VM_PROT_READ // RO space is exactly what its name says
+          : OS_VM_PROT_ALL; // other spaces have to assume RWX
     if (is_readonly_space) sharing = MAP_SHARED;
 #endif
 

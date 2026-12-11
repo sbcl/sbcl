@@ -128,7 +128,7 @@ extern void* load_core_bytes(int fd,
                              os_vm_offset_t offset,
                              os_vm_address_t addr,
                              os_vm_size_t len,
-                             int execute);
+                             int space_id);
 extern void* load_core_bytes_jit(int fd,
                              os_vm_offset_t offset,
                              os_vm_address_t addr,

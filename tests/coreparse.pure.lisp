@@ -24,7 +24,7 @@
                   (assert (< range-end space-start))))
              (:in-fixedobj-space
               (cond ((= range-end space-end)
-                     (assert (string= perms "rwxp")) ; untouched pages must exist
+                     (assert (string= perms "rw-p")) ; untouched pages must exist
                      (return))
                     (t
                      (assert (< range-end space-end))))))))))))

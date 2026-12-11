@@ -889,7 +889,7 @@ process_directory(int count, struct ndir_entry *entry,
             } else
 #endif
             {
-                load_core_bytes(fd, offset + file_offset, (os_vm_address_t)addr, len, id == READ_ONLY_CORE_SPACE_ID);
+                load_core_bytes(fd, offset + file_offset, (os_vm_address_t)addr, len, id);
             }
 
 #ifdef LISP_FEATURE_DARWIN_JIT

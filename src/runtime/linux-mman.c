@@ -75,8 +75,9 @@ os_vm_address_t
 os_alloc_gc_space(int space_id, int attributes, os_vm_address_t addr, os_vm_size_t len)
 {
     int is_thread_memory = space_id == THREAD_STRUCT_CORE_SPACE_ID;
-    /* Do not map threads as executable! */
-    int protection = is_thread_memory ? (PROT_READ|PROT_WRITE) :
+    int is_fixedobj = space_id == IMMOBILE_FIXEDOBJ_CORE_SPACE_ID;
+    /* Do not map threads or immobile objects (SYMBOLs + LAYOUTs) as executable! */
+    int protection = (is_thread_memory || is_fixedobj) ? (PROT_READ|PROT_WRITE) :
                      (attributes & IS_GUARD_PAGE) ? PROT_NONE :
                      OS_VM_PROT_ALL;
     attributes &= ~IS_GUARD_PAGE;

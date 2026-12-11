@@ -1074,15 +1074,6 @@ collect_garbage(generation_index_t last_gen)
     ensure_region_closed(code_region, PAGE_TYPE_CODE);
     if (gencgc_verbose > 2) fprintf(stderr, "[%d] BEGIN gc(%d)\n", n_lisp_gcs, last_gen);
 
-#ifdef LISP_FEATURE_IMMOBILE_SPACE
-  if (ENABLE_PAGE_PROTECTION) {
-      // Unprotect the in-use ranges. Any page could be written during scavenge
-      os_protect((os_vm_address_t)FIXEDOBJ_SPACE_START,
-                 (lispobj)fixedobj_free_pointer - FIXEDOBJ_SPACE_START,
-                 OS_VM_PROT_ALL);
-  }
-#endif
-
     lispobj* cur_thread_approx_stackptr =
         (lispobj*)ALIGN_DOWN((uword_t)&last_gen, N_WORD_BYTES);
     /* Verify the new objects created by Lisp code. */
