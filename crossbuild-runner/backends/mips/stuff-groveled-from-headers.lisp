@@ -26,13 +26,6 @@
 (define-alien-type size-t (unsigned 32))
 (define-alien-type ssize-t (signed 32))
 (define-alien-type time-t (signed 32))
-;; Types in src/runtime/wrap.h. See that file for explantion.
-;; Don't use these types for anything other than the stat wrapper.
-(define-alien-type wst-ino-t (unsigned 64))
-(define-alien-type wst-off-t (signed 64))
-(define-alien-type wst-nlink-t (unsigned 32))
-(define-alien-type wst-uid-t (unsigned 32))
-(define-alien-type wst-gid-t (unsigned 32))
 
 ;;; fcntl.h (or unistd.h on OpenBSD and NetBSD)
 (defconstant r_ok 4) ; #x4

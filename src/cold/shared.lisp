@@ -573,8 +573,8 @@
   ;; Tell FIND-BOOTSTRAP-FILE that the stem is BUILD-DEPENDENT for generated files,
   ;; because "output/stuff-groveled-from-headers" can be sensitive to the
   ;; architecture even for a single OS - e.g.
-  ;;  (define-alien-type wst-nlink-t (unsigned 32)) ; arm64 Linux
-  ;;  (define-alien-type wst-nlink-t (unsigned 64)) ; x86-64 Linux
+  ;;  (defconstant o_largefile 131072) ; arm Linux
+  ;;  (defconstant o_largefile 32768)  ; x86 Linux
   ;; If running multiarchitecture builds at the same time out of one tree,
   ;; it is essential that we look in *BUILD-DEPENDENT-GENERATED-SOURCES-ROOT*.
   (concatenate 'string (find-bootstrap-file (stem-remap-target stem) t) ".lisp"))

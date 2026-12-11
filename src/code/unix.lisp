@@ -766,28 +766,16 @@ avoiding `atexit(3)` hooks, etc. Otherwise `exit(2)` is called."
 ;;; stat macros, and trying to keep Lisp code in correspondence with
 ;;; it is more pain than it's worth, so we just let our C runtime
 ;;; synthesize a nice consistent structure for us.
-;;;
-;;; Note that st-dev is a long, not a dev-t. This is because dev-t on
-;;; linux 32 bit archs is a 64 bit quantity, but alien doesn't support
-;;; those. We don't actually access that field anywhere, though, so
-;;; until we can get 64 bit alien support it'll do. Also note that
-;;; st_size is a long, not an off-t, because off-t is a 64-bit
-;;; quantity on Alpha. And FIXME: "No one would want a file length
-;;; longer than 32 bits anyway, right?":-|
-;;;
-;;; The comment about alien and 64-bit quantities has not been kept in
-;;; sync with the comment now in wrap.h (formerly wrap.c), but it's
-;;; not clear whether either comment is correct.  -- RMK 2007-11-14.
 (define-alien-type nil
   (struct wrapped_stat
     (st-dev word)
-    (st-ino wst-ino-t)
+    (st-ino (unsigned 64))
     (st-mode mode-t)
-    (st-nlink wst-nlink-t)
-    (st-uid wst-uid-t)
-    (st-gid wst-gid-t)
+    (st-nlink word)
+    (st-uid word)
+    (st-gid word)
     (st-rdev word)
-    (st-size wst-off-t)
+    (st-size (signed 64))
     (st-blksize word)
     (st-blocks word)
     (st-atime time-t)

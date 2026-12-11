@@ -178,11 +178,6 @@
 (define-alien-type size-t (unsigned 32))
 (define-alien-type ssize-t (unsigned 32))
 (define-alien-type mode-t (unsigned 16))
-(define-alien-type wst-ino-t (unsigned 16))
-(define-alien-type wst-off-t (unsigned 32))
-(define-alien-type wst-nlink-t (signed 16))
-(define-alien-type wst-uid-t (signed 16))
-(define-alien-type wst-gid-t (signed 16))
 (defconstant fd-setsize 1024) ; #x400
 
 (defconstant sizeof-sigset_t 4) ; #x4

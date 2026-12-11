@@ -1,59 +1,12 @@
 /*
- * Data structures used in wrap.c in this directory, moved here from
- * wrap.c in November 2007 so that
- * src/tools-for-build/grovel-headers.c can grovel the sizes of
- * things.
+ * Data structures used in wrap.c.
  */
 #ifndef _SBCL_WRAP_H_
 #define _SBCL_WRAP_H_
 
-/* As of 0.6.12, the FFI can't handle 64-bit values. For now, we use
- * these munged-to-32-bits values for might-be-64-bit slots of
- * stat_wrapper as a workaround, so that at least we can still work
- * when values are small.
- *
- * FIXME: But of course we should fix the FFI so that we can use the
- * actual 64-bit values instead.  In fact, we probably have by now
- * (2003-10-03) on all working platforms except MIPS; if some
- * motivated spark would simply fix those, this hack could go away.
- * -- CSR, 2003-10-03
- *
- * Some motivated spark fixed MIPS. -- ths, 2005-10-06 */
-
-/* It would seem as though the FFI would have to be able to handle
- * 64-bit values in order for the LARGEFILE && !MIPS case below to
- * work, so can the comment above still be right? If FFI can only
- * handle 64-bit aliens on some platforms, maybe there should be a
- * distinct Lisp feature for 64-bit aliens support? -- RMK,
- * 2007-11-14
- *
- * In any case, since the types defined here exist to give sizes to
- * potentially munged or faked data in our stat wrapper, these
- * shouldn't be used for any purpose for which the real type can be
- * employed. */
-
 #include <stdint.h>
 #include <sys/types.h>
 #include <time.h>
-#include "genesis/platform.inc"
-
-#ifdef LISP_FEATURE_ANDROID
-typedef unsigned long long wst_ino_t;
-typedef long long wst_off_t;
-#else
-typedef ino_t wst_ino_t;
-typedef off_t wst_off_t;
-#endif
-
-#ifdef LISP_FEATURE_WIN32 /* Win32 lacks nlink_t, st_uid, st_gid.*/
-typedef short wst_nlink_t;
-typedef short wst_uid_t;
-typedef short wst_gid_t;
-#else
-typedef nlink_t wst_nlink_t;
-typedef uid_t wst_uid_t;
-typedef gid_t wst_gid_t;
-#endif
 
 /* a representation of stat(2) results which doesn't depend on CPU or OS */
 struct stat_wrapper {
@@ -68,15 +21,13 @@ struct stat_wrapper {
      * another entry for Dan Barlow's ongoing episodic rant about C
      * header files, I guess.. -- WHN 2001-05-10 */
     uintptr_t     wrapped_st_dev;         /* device */
-    wst_ino_t     wrapped_st_ino;         /* inode */
+    uint64_t      wrapped_st_ino;         /* inode */
     mode_t        wrapped_st_mode;        /* protection */
-    wst_nlink_t   wrapped_st_nlink;       /* number of hard links */
-    wst_uid_t     wrapped_st_uid;         /* user ID of owner */
-    wst_gid_t     wrapped_st_gid;         /* group ID of owner */
+    uintptr_t     wrapped_st_nlink;       /* number of hard links */
+    uintptr_t     wrapped_st_uid;         /* user ID of owner */
+    uintptr_t     wrapped_st_gid;         /* group ID of owner */
     uintptr_t     wrapped_st_rdev;        /* device type (if inode device) */
-    wst_off_t     wrapped_st_size;        /* total size, in bytes */
-    /* The OS's blksize_t and blkcnt_t, if it even has them, are irrelevant.
-     * These two slots are what we say they are. */
+    int64_t       wrapped_st_size;        /* total size, in bytes */
     uintptr_t     wrapped_st_blksize;     /* blocksize for filesystem I/O */
     uintptr_t     wrapped_st_blocks;      /* number of blocks allocated */
     time_t        wrapped_st_atime;       /* time_t of last access */

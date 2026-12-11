@@ -55,7 +55,6 @@
 #  include <pthread.h> // instead of in here
 #endif
 
-#include "wrap.h"
 #include "os.h"
 
 #ifdef HAVE_LIBUNWIND
@@ -171,13 +170,6 @@ main(int argc, char __attribute__((unused)) *argv[])
     DEFTYPE("size-t",  size_t);
     DEFTYPE("ssize-t", ssize_t);
     DEFTYPE("time-t",  time_t);
-    printf(";; Types in src/runtime/wrap.h. See that file for explantion.\n");
-    printf(";; Don't use these types for anything other than the stat wrapper.\n");
-    DEFTYPE("wst-ino-t", wst_ino_t);
-    DEFTYPE("wst-off-t", wst_off_t);
-    DEFTYPE("wst-nlink-t", wst_nlink_t);
-    DEFTYPE("wst-uid-t", wst_uid_t);
-    DEFTYPE("wst-gid-t", wst_gid_t);
     printf("\n");
 
     printf(";;; fcntl.h (or unistd.h on OpenBSD and NetBSD)\n");
