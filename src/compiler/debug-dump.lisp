@@ -641,6 +641,7 @@
          (common-name (unless (or minimal same-name-p name-id)
                         (position (symbol-name name) *common-var-names* :test #'equal))))
     (declare (type (and sb-xc:fixnum unsigned-byte) flags))
+    ;; same-name-p with no previous names is the same as minimal
     (cond (minimal
            (setq flags (logior flags compiled-debug-var-same-name-p))
            (unless (and tn (tn-offset tn))
@@ -802,9 +803,11 @@
                                  (sb-xc:package-name package))))))
              (prev-name nil)
              (i 0)
+             ;; XEPs don't have any useful variables
              (minimal (functional-kind-eq fun external))
              *previous-package*)
         (declare (type index i))
+        ;; Put more-vars at the start, that way they won't get a name
         (dolist (x more-vars)
           (let ((var (dumped-var-var x))
                 (tn (dumped-var-tn x)))

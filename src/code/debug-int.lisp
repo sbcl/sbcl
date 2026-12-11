@@ -1873,6 +1873,7 @@
                             (logtest sb-c::compiled-debug-var-deleted-p flags)))
               (same-name-p (logtest sb-c::compiled-debug-var-same-name-p flags))
               (common-name-p (logtest sb-c::compiled-debug-common-name-p flags))
+              ;; same-name-p at the start means it's a minimal var without a name
               (minimal (and same-name-p
                             (not prev-name)))
               (context-sym (and (not minimal)
