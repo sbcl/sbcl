@@ -791,7 +791,7 @@
                  '(sb-impl::length-remove-duplicates)))
   (assert (equal (ctu:ir1-named-calls '(lambda (x) (length (delete-duplicates x))))
                  '(sb-impl::length-delete-duplicates)))
-  (assert (equal (ctu:ir1-named-calls '(lambda (x) (copy-list (remove-if (lambda (e) (oddp e)) x))))
+  (assert (equal (ctu:ir1-named-calls '(lambda (x) (copy-list (remove-if (lambda (e) (eql e 10)) x))))
                  '(sb-kernel:copy-remove-if)))
   (checked-compile-and-assert
    (:optimize :default)
