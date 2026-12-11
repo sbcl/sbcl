@@ -210,7 +210,7 @@
   (when (member 'unsafe attributes)
     (style-warn "Ignoring legacy attribute UNSAFE. Replaced by its inverse: DX-SAFE.")
     (setf attributes (remove 'unsafe attributes)))
-  (when (and (intersection attributes '(any call unwind))
+  (when (and (intersection attributes '(any unwind))
              (intersection attributes '(movable)))
     (error "function cannot have both good and bad attributes: ~S" attributes))
 

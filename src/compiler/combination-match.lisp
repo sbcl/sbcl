@@ -363,7 +363,7 @@
                                                            (let ((checks (loop for op in arg-operands
                                                                                for v in v-list
                                                                                when (cm-operand-immediately op)
-                                                                               collect `(arg-almost-immediately-used-p combination ,v))))
+                                                                               collect `(arg-almost-immediately-used-p ,v))))
                                                              (if checks
                                                                  `(when (and ,@checks) ,form)
                                                                  form))))
@@ -401,7 +401,7 @@
                                          (loop for op in arg-operands
                                                for var in vars
                                                when (cm-operand-immediately op)
-                                               collect `(arg-almost-immediately-used-p combination ,var))))
+                                               collect `(arg-almost-immediately-used-p ,var))))
                                      (branch-form
                                        `(or (multiple-value-bind ,bind-vars
                                                 ,(if casts
@@ -513,7 +513,7 @@
                                                        (setf bound-vars old-bound-vars)
                                                        (let ((expanded (expand-operands lvars (cons sub-op (cdr operands)) body)))
                                                          (if (cm-operand-immediately sub-op)
-                                                             `(when (arg-almost-immediately-used-p combination ,lvar)
+                                                             `(when (arg-almost-immediately-used-p ,lvar)
                                                                 ,expanded)
                                                              expanded)))))))))))
                    (funcall body)))
@@ -883,19 +883,17 @@
         (when (cast-p cast)
           (lvar-from-lvar-p lvar (cast-value cast))))))
 
-(defun arg-almost-immediately-used-p (dest lvar &optional no-closures)
+(defun arg-almost-immediately-used-p (lvar &optional no-closures)
   (do-uses (use lvar t)
     (unless (and (almost-immediately-used-p lvar use
                                             :flushable t
-                                            :combination-same-dest dest
                                             :no-closures no-closures)
                  (or (not (cast-p use))
-                     (arg-almost-immediately-used-p dest (cast-value use))))
+                     (arg-almost-immediately-used-p (cast-value use))))
       (return))))
 
 (defun move-combination-p (combination dest)
   (let ((lvar (node-lvar combination)))
-    (or (and (eq (lvar-dest lvar) dest)
-             (arg-almost-immediately-used-p dest (node-lvar combination)
-                                            t))
+    (or (and (eq (principal-lvar-end lvar t) dest)
+             (arg-almost-immediately-used-p lvar t))
         (movable-combination-p combination))))

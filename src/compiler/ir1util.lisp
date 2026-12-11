@@ -822,7 +822,6 @@
 (defun almost-immediately-used-p (lvar node &key flushable
                                                  no-multiple-value-lvars
                                                  no-effect
-                                                 combination-same-dest
                                                  no-closures)
   (declare (type lvar lvar)
            (type (or null node) node))
@@ -877,11 +876,8 @@
                                              true))))
                          (go :next)))
                       (combination
-                       (when (or (and flushable
-                                      (flushable-combination-p node))
-                                 (and combination-same-dest
-                                      node-lvar
-                                      (eq (lvar-dest node-lvar) combination-same-dest)))
+                       (when (and flushable
+                                  (flushable-combination-p node))
                          (go :next))
                        (unless no-effect
                          (let (fun)
@@ -1587,16 +1583,16 @@
   (declare (type combination call))
   (let ((kind (combination-kind call))
         (info (combination-fun-info call)))
-    ;; TODO: Don't trust (ir1-attributep attr movable) just yet, it
-    ;; hasn't been used before
     (or (when (and (eq kind :known) (fun-info-p info))
           (let ((attr (fun-info-attributes info))
                 (flushable-test (fun-info-flushable info)))
             (if flushable-test
                 (funcall flushable-test call)
-                (and (if (policy call (= safety 3))
-                         (ir1-attributep attr flushable)
-                         (ir1-attributep attr unsafely-flushable))
+                (and (or
+                      (ir1-attributep attr movable)
+                      (if (policy call (= safety 3))
+                          (ir1-attributep attr flushable)
+                          (ir1-attributep attr unsafely-flushable)))
                      (flushable-combination-args-p call info nil)))))
         ;; Is it declared flushable locally?
         (let ((name (lvar-fun-name (combination-fun call) t)))
@@ -1773,10 +1769,13 @@
                    (t t))))
       (t t))))
 
-(defun principal-lvar-end (lvar)
+(defun principal-lvar-end (lvar &optional stop-hairy-casts)
   (loop for prev = lvar then (node-lvar dest)
         for dest = (and prev (lvar-dest prev))
-        while (cast-p dest)
+        while (and (cast-p dest)
+                   (if stop-hairy-casts
+                       (not (contains-hairy-type-p (cast-type-to-check dest)))
+                       t))
         finally (return (values dest prev))))
 
 (defun principal-lvar-single-valuify (lvar)

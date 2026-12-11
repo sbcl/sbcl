@@ -982,7 +982,7 @@
    (:from-end t) (:end sequence-end)
    (:key (function-designator ((nth-arg 0 :sequence t)))))
   sequence
-  (call important-result mv-deriver)
+  (call movable important-result mv-deriver)
   :derive-type (sequence-result-nth-arg 0))
 
 (defknown sb-impl::length-delete-duplicates
