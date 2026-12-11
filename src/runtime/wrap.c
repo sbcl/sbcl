@@ -18,7 +18,7 @@
  * files for more information.
  */
 
-#include "genesis/sbcl.h"
+#include "genesis/platform.inc"
 
 #include <sys/types.h>
 #include <dirent.h>
@@ -49,7 +49,6 @@
 #include <math.h>
 #endif
 
-#include "runtime.h"
 #include "wrap.h"
 
 /* Although it might seem as though this should be in some standard
@@ -581,13 +580,11 @@ int sb_clock_gettime(clockid_t id, struct timespec* tp)
 {
     return clock_gettime(id, tp);
 }
-#ifndef LISP_FEATURE_SB_THREAD
 #include <signal.h>
 int sb_sigprocmask(int how, const sigset_t *set, sigset_t *oldset)
 {
     return sigprocmask(how, set, oldset);
 }
-#endif
 #endif
 #endif /* LISP_FEATURE_UNIX */
 

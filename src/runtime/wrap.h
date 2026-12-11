@@ -32,8 +32,10 @@
  * shouldn't be used for any purpose for which the real type can be
  * employed. */
 
-#include "genesis/sbcl.h"
-#include "lispobj.h" // for uword_t
+#include <stdint.h>
+#include <sys/types.h>
+#include <time.h>
+#include "genesis/platform.inc"
 
 #ifdef LISP_FEATURE_ANDROID
 typedef unsigned long long wst_ino_t;
@@ -65,18 +67,18 @@ struct stat_wrapper {
      * happen, and I nodded sagely. But now I know better.:-| This is
      * another entry for Dan Barlow's ongoing episodic rant about C
      * header files, I guess.. -- WHN 2001-05-10 */
-    uword_t       wrapped_st_dev;         /* device */
+    uintptr_t     wrapped_st_dev;         /* device */
     wst_ino_t     wrapped_st_ino;         /* inode */
     mode_t        wrapped_st_mode;        /* protection */
     wst_nlink_t   wrapped_st_nlink;       /* number of hard links */
     wst_uid_t     wrapped_st_uid;         /* user ID of owner */
     wst_gid_t     wrapped_st_gid;         /* group ID of owner */
-    uword_t       wrapped_st_rdev;        /* device type (if inode device) */
+    uintptr_t     wrapped_st_rdev;        /* device type (if inode device) */
     wst_off_t     wrapped_st_size;        /* total size, in bytes */
     /* The OS's blksize_t and blkcnt_t, if it even has them, are irrelevant.
      * These two slots are what we say they are. */
-    uword_t       wrapped_st_blksize;     /* blocksize for filesystem I/O */
-    uword_t       wrapped_st_blocks;      /* number of blocks allocated */
+    uintptr_t     wrapped_st_blksize;     /* blocksize for filesystem I/O */
+    uintptr_t     wrapped_st_blocks;      /* number of blocks allocated */
     time_t        wrapped_st_atime;       /* time_t of last access */
     time_t        wrapped_st_mtime;       /* time_t of last modification */
     time_t        wrapped_st_ctime;       /* time_t of last change */
