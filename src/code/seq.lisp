@@ -626,35 +626,34 @@
         (if pointer
             (pop pointer)
             (oops)))
-      (if end
-          (let ((n (- end start)))
-            (when (minusp n)
-              (oops))
-            (when (plusp n)
-              (let* ((head (list nil))
-                     (tail head))
-                (declare (dynamic-extent head))
-                (macrolet ((pop-one ()
-                             `(let ((tmp (list (pop pointer))))
-                                (setf (cdr tail) tmp
-                                      tail tmp))))
-                  ;; Bignum case
-                  (loop until (fixnump n)
-                        do (pop-one)
-                           (decf n))
-                  ;; Fixnum case, but leave last element, so we should
-                  ;; still have something left in the sequence.
-                  (let ((m (1- n)))
-                    (declare (fixnum m))
-                    (loop repeat m
-                          do (pop-one)))
-                  (unless pointer
-                    (oops))
-                  ;; OK, pop the last one.
-                  (pop-one)
-                  (cdr head)))))
-            (loop while pointer
-                  collect (pop pointer))))))
+      (unless end
+        (return-from list-subseq (list-copy-seq pointer)))
+      (let ((n (- end start)))
+        (when (minusp n)
+          (oops))
+        (when (plusp n)
+          (let* ((head (list nil))
+                 (tail head))
+            (declare (dynamic-extent head))
+            (macrolet ((pop-one ()
+                         `(let ((tmp (list (pop pointer))))
+                            (setf (cdr tail) tmp
+                                  tail tmp))))
+              ;; Bignum case
+              (loop until (fixnump n)
+                    do (pop-one)
+                       (decf n))
+              ;; Fixnum case, but leave last element, so we should
+              ;; still have something left in the sequence.
+              (let ((m (1- n)))
+                (declare (fixnum m))
+                (loop repeat m
+                      do (pop-one)))
+              (unless pointer
+                (oops))
+              ;; OK, pop the last one.
+              (pop-one)
+              (cdr head))))))))
 
 (defun subseq (sequence start &optional end)
   "Return a copy of a subsequence of SEQUENCE starting with element number
