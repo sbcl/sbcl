@@ -845,9 +845,8 @@
                   (let ((node-lvar (and (valued-node-p node)
                                         (node-lvar node))))
                     (when (and node-lvar
-                               (or (and no-multiple-value-lvars
-                                        (not (lvar-single-value-p node-lvar)))
-                                   no-effect))
+                               (and no-multiple-value-lvars
+                                    (not (lvar-single-value-p node-lvar))))
                       (return-from almost-immediately-used-p))
                     (typecase node
                       (ref
@@ -920,13 +919,18 @@
 
 ;;; Check that all the uses are almost immediately used and look through CASTs,
 ;;; as they can be freely deleted removing the immediateness
-(defun lvar-almost-immediately-used-p (lvar &key flushable no-effect)
+(defun lvar-almost-immediately-used-p (lvar &key flushable no-effect
+                                                 no-closures)
   (do-uses (use lvar t)
     (unless (and (almost-immediately-used-p lvar use
-                                            :flushable flushable :no-effect no-effect)
+                                            :flushable flushable
+                                            :no-effect no-effect
+                                            :no-closures no-closures)
                  (or (not (cast-p use))
                      (lvar-almost-immediately-used-p (cast-value use)
-                                                     :flushable flushable :no-effect no-effect)))
+                                                     :flushable flushable
+                                                     :no-effect no-effect
+                                                     :no-closures no-closures)))
       (return))))
 
 (defun let-var-immediately-used-p (ref var lvar &key flushable no-effect)

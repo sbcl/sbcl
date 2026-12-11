@@ -883,11 +883,10 @@
         (when (cast-p cast)
           (lvar-from-lvar-p lvar (cast-value cast))))))
 
-(defun arg-almost-immediately-used-p (lvar &optional no-closures)
+(defun arg-almost-immediately-used-p (lvar)
   (do-uses (use lvar t)
     (unless (and (almost-immediately-used-p lvar use
-                                            :flushable t
-                                            :no-closures no-closures)
+                                            :flushable t)
                  (or (not (cast-p use))
                      (arg-almost-immediately-used-p (cast-value use))))
       (return))))
@@ -895,5 +894,6 @@
 (defun move-combination-p (combination dest)
   (let ((lvar (node-lvar combination)))
     (or (and (eq (principal-lvar-end lvar t) dest)
-             (arg-almost-immediately-used-p lvar t))
+             (lvar-almost-immediately-used-p lvar :no-closures t
+                                                  :no-effect t))
         (movable-combination-p combination))))

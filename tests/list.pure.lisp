@@ -808,4 +808,40 @@
          (flet ((g (a) (vector-push 1 a) 0))
            (values (= (length v) (g v))
                    (g (make-array 4 :fill-pointer 0)))))
-    (((make-array 4 :fill-pointer 0)) (values t 0))))
+    (((make-array 4 :fill-pointer 0)) (values t 0)))
+  (let ((box (list nil)))
+    (checked-compile-and-assert
+        (:optimize :default)
+        '(lambda (x box key)
+          (let* ((r (remove-duplicates x :key key))
+                 (snap (car box)))
+            (values snap (length r))))
+      (((list 1 2 1) box (lambda (e) (setf (car box) t) e))
+       (values t 2))))
+  (let ((f (checked-compile
+            '(lambda (x z key)
+              (let* ((r (remove-duplicates x :key key))
+                     (y (the fixnum z)))
+                (values y (length r)))))))
+    (assert (eq (catch 'out
+                  (funcall f (list 1 2 1) :not-a-fixnum
+                           (lambda (e) (declare (ignore e)) (throw 'out :ok))))
+                :ok)))
+  (let ((f (checked-compile
+            '(lambda (x z key)
+              (let* ((r (remove-duplicates x :key key))
+                     (y (car z)))
+                (values y (length r)))))))
+    (assert (eq (catch 'out
+                  (funcall f (list 1 2 1) 42
+                           (lambda (e) (declare (ignore e)) (throw 'out :ok))))
+                :ok)))
+  (let ((f (checked-compile
+            '(lambda (x z key)
+               (let* ((r (remove-duplicates x :key key))
+                      (y (the fixnum z)))
+                 (values y (length r))))))
+        (called nil))
+    (ignore-errors
+      (funcall f (list 1 2 1) :not-a-fixnum (lambda (e) (setf called t) e)))
+    (assert called)))
