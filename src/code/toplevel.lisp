@@ -444,6 +444,10 @@ SECONDS may be any non-negative real number."
 ;;; the default system top level function
 (defun toplevel-init ()
   (/show0 "entering TOPLEVEL-INIT")
+  ;; If we couldn't decode argv, there will be a warning to process,
+  ;; and we'll drop into a vanilla REPL.
+  (when (null *posix-argv*)
+    (finish-initialization-warnings))
   (let ( ;; value of --sysinit option
         (sysinit nil)
         ;; t if --no-sysinit option given
@@ -556,6 +560,17 @@ SECONDS may be any non-negative real number."
                                        (first options))
                         (return)))))))
     (/show0 "done with LOOP WHILE OPTIONS DO in TOPLEVEL-INIT")
+
+    ;; Let the author of a script decide if their program will tell
+    ;; its user about non-fatal Lisp initialization issues. (We could
+    ;; do this for other toplevel flag combinations; I just don't know
+    ;; what connotations people read into differences among
+    ;;   sbcl --script file
+    ;;   sbcl ... --non-interactive --load file
+    ;;   sbcl ... --noprint < file
+    ;; etc.)
+    (unless script
+      (finish-initialization-warnings))
 
     ;; Delete all the options that we processed, so that only
     ;; user-level options are left visible to user code.

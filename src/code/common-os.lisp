@@ -11,6 +11,18 @@
 
 (in-package "SB-SYS")
 
+(define-load-time-global %*init-conditions* ())
+
+;; If a future SBCL is able to initialize these variables without ever
+;; having problems, this could become a no-op that returns NIL.
+(defun finish-initialization-warnings ()
+  "Call WARN on any deferred warnings encountered during Lisp initialization,
+then clear those warnings. Returns true if any warnings are reported."
+  (when %*init-conditions*
+    (mapc #'warn %*init-conditions*)
+    (setq %*init-conditions* ())
+    t))
+
 (defmacro init-var-ignoring-errors (variable
                                     form
                                     &key default
@@ -20,13 +32,19 @@
          (handler-case ,form
            (,condition (c)
              (let ((default ,default))
-               (warn "Error initializing ~a~@[ ~a~]:~@
-             ~a
-             ~% Using ~s instead."
-                     ',variable
-                     ,explanation
-                     c
-                     default)
+               (push
+                (make-condition
+                 'simple-warning
+                 :format-control
+                 "Error initializing ~a~@[ ~a~]:~@
+                  ~a
+                  ~% Using ~s instead."
+                 :format-arguments
+                 (list ',variable
+                  ,explanation
+                  c
+                  default))
+                %*init-conditions*)
                default)))))
 
 ;;; If something ever needs to be done differently for one OS, then
@@ -54,7 +72,8 @@ make sure that the value names the currently-running runtime file.")
         *runtime-pathname* nil
         *core-pathname* nil
         *posix-argv* nil
-        *sbcl-homedir-pathname* nil)
+        *sbcl-homedir-pathname* nil
+        %*init-conditions* ())
   (sb-impl:%makunbound '*machine-version*))
 
 (defun os-cold-init-or-reinit ()
