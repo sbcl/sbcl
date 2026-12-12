@@ -254,7 +254,7 @@ such as @code{:ansi-cl} and @code{:sbcl} with no corresponding build option.
 @node build options
 @subsection Build Options
 
-The following is a list is build option with the default value and
+The following is a list of build option with the default value and
 whether they are retained in @code{cl:*features*} in the built SBCL in
 parentheses.
 

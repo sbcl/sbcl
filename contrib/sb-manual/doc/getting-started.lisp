@@ -297,52 +297,54 @@
 ;;;; Getting the build options from base-target-features.lisp-expr
 
 (eval-when (:compile-toplevel)
-  (defvar *truename* *compile-file-truename*))
+  (defun base-target-features ()
+    (with-open-file (s (merge-pathnames
+                        "../../../src/cold/base-target-features.lisp-expr"
+                        *compile-file-truename*))
+      (read s)))
 
-(defun base-target-features ()
-  (with-open-file (s (merge-pathnames
-                      "../../../src/cold/base-target-features.lisp-expr"
-                      #.*truename*))
-    (read s)))
+  ;; Add PREFIX to every line in STRING.
+  (defun prefix-lines (prefix string)
+    (with-output-to-string (out)
+      (with-input-from-string (in string)
+        (loop
+          (multiple-value-bind (line missing-newline-p) (read-line in nil nil)
+            (unless line
+              (return))
+            (format out "~a~a" prefix line)
+            (unless missing-newline-p
+              (terpri out)))))))
 
-;;; Add PREFIX to every line in STRING.
-(defun prefix-lines (prefix string)
-  (with-output-to-string (out)
-    (with-input-from-string (in string)
-      (loop
-        (multiple-value-bind (line missing-newline-p) (read-line in nil nil)
-          (unless line
-            (return))
-          (format out "~a~a" prefix line)
-          (unless missing-newline-p
-            (terpri out)))))))
+  (defun feature-docstring ()
+    (with-output-to-string (out)
+      (dolist (feature-def (sort (base-target-features) #'string<
+                                 :key (lambda (def)
+                                        (symbol-name (first def)))))
+        (destructuring-bind (feature default &key retain public documentation)
+            feature-def
+          (when public
+            (assert documentation ()
+                    "No documentation for public build feature ~S."
+                    feature-def)
+            (format out "- ~S (~A~A)~%~%~A~&~%" feature
+                    (ecase default
+                      ((nil) "off")
+                      ((:auto) "dynamic")
+                      ((t) "on"))
+                    (if (eq retain t) ", in *FEATURES*" "")
+                    (prefix-lines "    "
+                                  #+sb-doc
+                                  (reindent-docstring documentation)
+                                  #-sb-doc
+                                  documentation))))))))
 
-(defun feature-docstring ()
-  (with-output-to-string (out)
-    (dolist (feature-def (sort (base-target-features) #'string<
-                               :key (lambda (def)
-                                      (symbol-name (first def)))))
-      (destructuring-bind (feature default &key retain public documentation)
-          feature-def
-        (when public
-          (assert documentation ()
-                  "No documentation for public build feature ~S."
-                  feature-def)
-          (format out "- ~S (~A~A)~%~%~A~&~%" feature
-                  (ecase default
-                    ((nil) "off")
-                    ((:auto) "dynamic")
-                    ((t) "on"))
-                  (if (eq retain t) ", in *FEATURES*" "")
-                  (prefix-lines "    "
-                                #+sb-doc
-                                (reindent-docstring documentation)
-                                #-sb-doc
-                                documentation)))))))
+;;; Keep the keywords interned so that they are codified
+;;; automatically.
+(defvar *documented-features*
+  '#.(mapcar #'first (base-target-features)))
 
-(eval
- `(defsection @build-options (:title "Build Options")
-    "The following is a list is build option with the default value and
-    whether they are retained in CL:*FEATURES* in the built SBCL in
-    parentheses."
-    ,(feature-docstring)))
+(defsection @build-options (:title "Build Options")
+  "The following is a list of build option with the default value and
+  whether they are retained in CL:*FEATURES* in the built SBCL in
+  parentheses."
+  #.(feature-docstring))
