@@ -867,6 +867,7 @@
                               (let ((diff (type-difference whole numeric-type)))
                                 (when (or (member-type-p diff)
                                           (and (numeric-union-type-p diff)
+                                               (not (numeric-type-without-bounds-p diff))
                                                (or (not lowered)
                                                    (numeric-type-p diff)
                                                    (csubtypep diff lowered))))
@@ -1014,8 +1015,8 @@
                                             (typep ,object '(or ,@(mapcar #'type-specifier more-union-types)))))
                               (widetags
                                `(boolean-or
-                                 (%other-pointer-subtype-p ,object ',widetags)
-                                 (typep ,object '(or ,@(mapcar #'type-specifier more-types)))))
+                                 (typep ,object '(or ,@(mapcar #'type-specifier more-types)))
+                                 (%other-pointer-subtype-p ,object ',widetags)))
                               ((and (cdr more-types)
                                     (every #'intersection-type-p more-types)
                                     (let ((common (intersection-type-types (car more-types))))
