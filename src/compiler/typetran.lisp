@@ -1016,7 +1016,11 @@
                               (widetags
                                `(boolean-or
                                  (typep ,object '(or ,@(mapcar #'type-specifier more-types)))
-                                 (%other-pointer-subtype-p ,object ',widetags)))
+                                 ,(or (and (singleton-p widetags)
+                                           (loop for (predicate widetag) on sb-vm::*other-pointer-type-vops* by #'cddr
+                                                 when (equal widetags widetag)
+                                                 return `(,predicate ,object)))
+                                      `(%other-pointer-subtype-p ,object ',widetags))))
                               ((and (cdr more-types)
                                     (every #'intersection-type-p more-types)
                                     (let ((common (intersection-type-types (car more-types))))

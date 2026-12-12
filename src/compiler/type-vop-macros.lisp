@@ -57,34 +57,62 @@
   (check +array-widetags+)
   #+sb-unicode (check +string-widetags+)) ; they're discontiguous if #-sb-unicode
 
+(defun tn-ref-excluded-widetags (value-tn-ref)
+  (when value-tn-ref
+    (let ((negated (type-negation (tn-ref-type value-tn-ref))))
+      (when (or (union-type-p negated)
+                (numeric-union-type-p negated))
+        (sb-kernel::widetags-from-union-type (if (union-type-p negated)
+                                                 (union-type-types negated)
+                                                 (list negated)))))))
+
 ;; Given a list of widetags in HEADERS, compress into a minimal list of ranges
 ;; and/or singletons that should be tested.
 ;; FIXME: At present the "is it effectively a one-sided test" is re-implemented
 ;;        in an ad-hoc way by each backend. The range convention should be
 ;;        changed to indicate explicitly when either limit needn't be checked.
 ;;        (Use NIL or * as a bound perhaps)
-(defun canonicalize-widetags (headers)
-  (collect ((results))
-    (let ((start nil)
-          (prev nil)
-          (delta widetag-spacing))
-      (flet ((emit-test ()
-               (results (if (= start prev)
-                            start
-                            (cons start prev)))))
-        ;; COPY-LIST because the argument may come from immutable source code
-        (dolist (header (sort (copy-list headers) #'<))
-          (cond ((null start)
-                 (setf start header)
-                 (setf prev header))
-                ((= header (+ prev delta))
-                 (setf prev header))
-                (t
-                 (emit-test)
-                 (setf start header)
-                 (setf prev header))))
-        (emit-test)))
-    (results)))
+(defun canonicalize-widetags (headers &optional value-tn-ref)
+  (let ((not-widetags (tn-ref-excluded-widetags value-tn-ref)))
+    (collect ((results))
+      (let ((start nil)
+            (prev nil))
+        (flet ((emit-test ()
+                 (results (if (= start prev)
+                              start
+                              (cons start prev)))))
+          ;; COPY-LIST because the argument may come from immutable source code
+          (dolist (header (sort (copy-list headers) #'<))
+            (declare (fixnum header))
+            (cond ((null start)
+
+                   (cond ((and (/= header bignum-widetag)
+                               ;; Fill the gap down to the first widetag
+                               ;; for a single unsigned comparison
+                               (loop for w from bignum-widetag below header by widetag-spacing
+                                     always (or #+64-bit (eq w single-float-widetag)
+                                                (find w not-widetags))))
+                          (setf start bignum-widetag))
+                         (t
+                          (setf start header)))
+                   (setf prev header))
+                  ((loop
+                    ;; Fill gaps if it's known that the object doesn't have these widetags
+                    (let ((next (+ prev widetag-spacing)))
+                      (cond ((= header next)
+                             (return t))
+                            ((or #+64-bit (eq next single-float-widetag)
+                                 (find next not-widetags))
+                             (setf prev next))
+                            (t
+                             (return)))))
+                   (setf prev header))
+                  (t
+                   (emit-test)
+                   (setf start header)
+                   (setf prev header))))
+          (emit-test)))
+      (results))))
 
 ;; If WIDETAGS is comprised of two ranges that are nearly adjacent,
 ;; return a single range spanning both original ranges,
@@ -92,8 +120,8 @@
 ;; or return the unmodified ranges and NIL.
 ;; This could be generalized: three ranges that collapse to one with at most
 ;; two exceptions, or three collapsing to two with one exception, etc.
-(defun canonicalize-widetags+exceptions (widetags)
-  (let ((ranges (canonicalize-widetags widetags)))
+(defun canonicalize-widetags+exceptions (widetags &optional value-tn-ref)
+  (let ((ranges (canonicalize-widetags widetags value-tn-ref)))
     (flet ((begin (x) (if (listp x) (car x) x))
            (end (x) (if (listp x) (cdr x) x)))
       (when (and (cdr ranges) (endp (cddr ranges))) ; 2 ranges
@@ -229,7 +257,7 @@
   (:info target not-p widetags)
   (:arg-types * (:constant t)) ; voodoo - 'target' and 'not-p' are absent
   (:generator 15 ; arbitrary
-    (multiple-value-bind (headers except) (canonicalize-widetags+exceptions widetags)
+    (multiple-value-bind (headers except) (canonicalize-widetags+exceptions widetags args)
       (%test-headers value temp target not-p nil headers :except except
                                                          :value-tn-ref args)))))
 
@@ -248,5 +276,5 @@
   (:arg-types * (:constant t)) ; voodoo - 'target' and 'not-p' are absent
   (:arg-refs args)
   (:generator 15 ; arbitrary
-    (%test-headers value temp target not-p nil (canonicalize-widetags widetags)
+    (%test-headers value temp target not-p nil (canonicalize-widetags widetags args)
                    :value-tn-ref args))))

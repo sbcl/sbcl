@@ -345,3 +345,10 @@
   (values (ceiling (1+ (integer-length x)) sb-vm:n-word-bits)))
 
 (defun ensure-layout-id (layout) (declare (ignore layout)) (error "Should not get here"))
+
+(defun %other-pointer-subtype-p (x choices)
+  (declare (ignore choices))
+  (cond ((or (fixnump x)
+             (null x)) nil)
+        (t
+         (error "Cross-unimplemented: (%other-pointer-subtype-p ~a '~a)" x choices))))

@@ -282,7 +282,11 @@
                ((eq type (specifier-type '(complex double-float)))
                 sb-vm:complex-double-float-widetag)
                ((eq type (specifier-type '(complex rational)))
-                sb-vm:complex-rational-widetag)))
+                sb-vm:complex-rational-widetag)
+               ((eq type (specifier-type 'ratio))
+                sb-vm:ratio-widetag)
+               ((eq type (specifier-type 'bignum))
+                sb-vm:bignum-widetag)))
         #+sb-simd-pack
         ((simd-pack-type-p type)
          (cond ((type= type (specifier-type 'simd-pack))
