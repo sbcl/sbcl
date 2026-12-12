@@ -495,20 +495,23 @@
          (values)))))
 
 (defun smallest-element-type (integer negative)
-  (let ((bits (max (+ (integer-length integer)
-                      (if negative 1 0))
-                   8)))
-    (list (if negative
-              'signed-byte
-              'unsigned-byte)
-          (if (= (logcount bits) 1) ;; power of two?
-              bits
-              ;; Next power of two
-              (ash 1 (integer-length bits))))))
+  (let* ((bits (max (+ (integer-length integer)
+                       (if negative 1 0))
+                    8))
+         (width (if (= (logcount bits) 1) ;; power of two?
+                    bits
+                    ;; Next power of two
+                    (ash 1 (integer-length bits)))))
+    (if (< width sb-vm:n-word-bits)
+        (list (if negative
+                  'signed-byte
+                  'unsigned-byte)
+              width)
+        t)))
 
-;;; Given an arbitrary sequence, coerce it to an unsigned vector if
-;;; possible. Ordinarily we coerce it to the smallest specialized
-;;; vector we can.
+;;; Coerce SEQ to the narrowest specialized simple vector (signed/unsigned
+;;; integer of at least 8 bits, or character) whose element width is strictly
+;;; less than N-WORD-BITS, or to SIMPLE-VECTOR otherwise.
 ;;; During cross-compilation the in-memory representation is opaque -
 ;;; we don't care how it looks, but can recover the intended specialization.
 (defun coerce-to-smallest-eltype (seq)
@@ -547,6 +550,7 @@
                     (t-vector))
                   (when (eq character t)
                     (setf character 'base-char)))
+                 #+(or (not sb-unicode) 64-bit)
                  (character
                   (unless character
                     (t-vector))
@@ -561,14 +565,14 @@
             (frob i)))
       (if (zerop length)
           #()
-          (logically-readonlyize
-           (coerce seq
-                   `(simple-array
-                     ,(or character
-                          (smallest-element-type (max max-positive
-                                                      (1- max-negative))
-                                                 (plusp max-negative)))
-                     1)))))))
+          (let ((et (or character
+                        (smallest-element-type (max max-positive
+                                                    (1- max-negative))
+                                               (plusp max-negative)))))
+            (if (eq et t)
+                (t-vector)
+                (logically-readonlyize
+                 (coerce seq `(simple-array ,et 1)))))))))
 
 (defun compact-vector (sequence)
   (cond ((and (= (length sequence) 1)

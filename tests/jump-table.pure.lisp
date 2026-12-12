@@ -220,3 +220,35 @@
                                        (2 (cons y 'zook))
                                        (3 "hi")))))))
              5)))
+
+(with-test (:name :case-aref-no-word-sized-unboxed-table)
+  ;; Word-sized (unsigned-byte N) / (signed-byte N) tables save no space over
+  ;; simple-vector and would cons bignums (or add tagging shifts) on every lookup.
+  (let ((half-word (floor sb-vm:n-word-bits 2)))
+    (dolist (val (list sb-ext:most-positive-word
+                       (1+ most-positive-fixnum)
+                       (- (ash 1 (1- sb-vm:n-word-bits)))
+                       (ash 1 half-word)
+                       (- (1+ (ash 1 (1- half-word))))))
+      (let ((f (checked-compile `(lambda (x)
+                                   (case x
+                                     (0 0) (1 1) (2 2) (3 3) (4 ,val))))))
+        (assert (equal (mapcar f '(0 1 2 3 4 5)) (list 0 1 2 3 val nil)))
+        ;; Must return the constant directly without consing a fresh bignum.
+        (assert (eq (funcall f 4) (funcall f 4)))
+        (assert (ctu:find-code-constants f :type '(simple-vector 5)))))
+    ;; Sub-word integers still specialize.
+    (let* ((max-sub-u (1- (ash 1 half-word)))
+           (f (checked-compile `(lambda (x)
+                                  (case x
+                                    (0 0) (1 1) (2 2) (3 3) (4 ,max-sub-u))))))
+      (assert (equal (mapcar f '(0 1 2 3 4 5)) (list 0 1 2 3 max-sub-u nil)))
+      (assert (ctu:find-code-constants
+               f :type `(simple-array (unsigned-byte ,half-word) (5)))))
+    (let* ((min-sub-s (- (ash 1 (1- half-word))))
+           (f (checked-compile `(lambda (x)
+                                  (case x
+                                    (0 0) (1 1) (2 2) (3 3) (4 ,min-sub-s))))))
+      (assert (equal (mapcar f '(0 1 2 3 4 5)) (list 0 1 2 3 min-sub-s nil)))
+      (assert (ctu:find-code-constants
+               f :type `(simple-array (signed-byte ,half-word) (5)))))))
