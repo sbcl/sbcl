@@ -79,3 +79,11 @@
     ((#C(1 2)) t)
     ((#C(1 3d0)) nil)
     ((#C(1 2d0)) t)))
+
+(with-test (:name :source-transform-union-typep)
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x)
+        (typep x '(or (and real (not fixnum)) (satisfies oddp))))
+    ((3) t)
+    ((2) nil)))

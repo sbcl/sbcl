@@ -819,10 +819,10 @@
 (defun source-transform-union-typep (object object-lvar type)
   (let* ((otype (lvar-type object-lvar))
          (intersect (type-intersection type otype))
-         (diff (type-difference otype type)))
-    (cond ((backend-type-predicate diff)
-           ;; (typep number '(and number (not float))) => (not float))
-           `(not (typep ,object ',(type-specifier diff))))
+         (not-predicate (backend-type-predicate (type-difference otype type))))
+    (cond (not-predicate
+           ;; (typep number '(and number (not float))) => (not float)
+           `(not (,not-predicate ,object)))
           ((let* ((real-intersect (type-intersection intersect (specifier-type 'real)))
                   (real-type (type-intersection type (specifier-type 'real)))
                   (predicate
@@ -875,12 +875,12 @@
                                                (or (not lowered)
                                                    (numeric-type-p diff)
                                                    (csubtypep diff lowered))))
-                                  `(and (not (typep ,object ',(type-specifier diff)))
-                                        (or (,test ,object)
-                                            ,@(when (union-type-p type)
-                                                (let ((left (remove-if #'numeric-p (union-type-types type))))
-                                                  (and left
-                                                       `((typep ,object '(or ,@(mapcar #'type-specifier left))))))))))))))
+                                  `(or (and (not (typep ,object ',(type-specifier diff)))
+                                            (,test ,object))
+                                       ,@(when (union-type-p type)
+                                           (let ((left (remove-if #'numeric-p (union-type-types type))))
+                                             (and left
+                                                  `((typep ,object '(or ,@(mapcar #'type-specifier left)))))))))))))
                      (or (add-missing (specifier-type 'real) 'realp)
                          (add-missing (specifier-type 'number) 'numberp)
                          (add-missing (specifier-type 'rational) 'rationalp
