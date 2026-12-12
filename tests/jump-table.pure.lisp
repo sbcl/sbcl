@@ -252,3 +252,68 @@
       (assert (equal (mapcar f '(0 1 2 3 4 5)) (list 0 1 2 3 min-sub-s nil)))
       (assert (ctu:find-code-constants
                f :type `(simple-array (signed-byte ,half-word) (5)))))))
+
+(with-test (:name :hash-case-smallest-eltype)
+  ;; Non-exhaustive symbol CASE with small unsigned integer results
+  (let ((f (checked-compile '(lambda (x)
+                              (case x
+                                (:a 0) (:b 1) (:c 2) (:d 3) (:e 4))))))
+    (assert (equal (mapcar f '(:a :b :c :d :e :other 123)) '(0 1 2 3 4 nil nil)))
+    (let ((vecs (ctu:find-code-constants f :type '(simple-array (unsigned-byte 8) (5)))))
+      (assert (some (lambda (v) (equal (sort (coerce v 'list) #'<) '(0 1 2 3 4))) vecs))))
+  ;; Exhaustive symbol CASE (no default branch)
+  (let ((f (checked-compile '(lambda (x)
+                              (declare (optimize (safety 0))
+                                       ((member :a :b :c :d :e) x))
+                              (case x
+                                (:a 0) (:b 1) (:c 2) (:d 3) (t 4))))))
+    (assert (equal (mapcar f '(:a :b :c :d :e)) '(0 1 2 3 4)))
+    (let ((vecs (ctu:find-code-constants f :type '(simple-array (unsigned-byte 8) (5)))))
+      (assert (some (lambda (v) (equal (sort (coerce v 'list) #'<) '(0 1 2 3 4))) vecs)))
+    (assert (null (ctu:find-code-constants f :type 'simple-vector))))
+  ;; Signed integer results
+  (let ((f (checked-compile '(lambda (x)
+                              (case x
+                                (:a -10) (:b -1) (:c 0) (:d 1) (:e 10))))))
+    (assert (equal (mapcar f '(:a :b :c :d :e :z)) '(-10 -1 0 1 10 nil)))
+    (let ((vecs (ctu:find-code-constants f :type '(simple-array (signed-byte 8) (5)))))
+      (assert (some (lambda (v) (equal (sort (coerce v 'list) #'<) '(-10 -1 0 1 10))) vecs))))
+  ;; Base-char results
+  (let ((f (checked-compile '(lambda (x)
+                              (case x
+                                (:a #\a) (:b #\b) (:c #\c) (:d #\d) (:e #\e))))))
+    (assert (equal (mapcar f '(:a :b :c :d :e :z)) '(#\a #\b #\c #\d #\e nil)))
+    (let ((vecs (ctu:find-code-constants f :type '(simple-array base-char (5)))))
+      (assert (some (lambda (v) (equal (sort (coerce v 'list) #'char<) '(#\a #\b #\c #\d #\e))) vecs))))
+  ;; Sparse fixnum keys + unsigned integer results: both key-vector and result-vector specialize
+  (let ((f (checked-compile '(lambda (x)
+                              (case x
+                                (1 10) (50 20) (100 30) (200 40) (250 50))))))
+    (assert (equal (mapcar f (list 1 50 100 200 250 0 251 :foo (expt 2 80)))
+                   '(10 20 30 40 50 nil nil nil nil)))
+    (let ((vecs (ctu:find-code-constants f :type '(simple-array (unsigned-byte 8) (5)))))
+      (assert (some (lambda (v) (equal (sort (coerce v 'list) #'<) '(1 50 100 200 250))) vecs))
+      (assert (some (lambda (v) (equal (sort (coerce v 'list) #'<) '(10 20 30 40 50))) vecs)))
+    (assert (null (ctu:find-code-constants f :type 'simple-vector))))
+  ;; Sparse base-char keys + unsigned integer results
+  (let ((f (checked-compile '(lambda (x)
+                              (case x
+                                (#\Space 1) (#\0 2) (#\9 3) (#\a 4) (#\z 5))))))
+    (assert (equal (mapcar f '(#\Space #\0 #\9 #\a #\z #\b 0)) '(1 2 3 4 5 nil nil)))
+    (let ((kvecs (ctu:find-code-constants f :type '(simple-array base-char (5))))
+          (rvecs (ctu:find-code-constants f :type '(simple-array (unsigned-byte 8) (5)))))
+      (assert (some (lambda (v) (equal (sort (coerce v 'list) #'char<)
+                                       '(#\Space #\0 #\9 #\a #\z)))
+                    kvecs))
+      (assert (some (lambda (v) (equal (sort (coerce v 'list) #'<) '(1 2 3 4 5)))
+                    rvecs)))
+    (assert (null (ctu:find-code-constants f :type 'simple-vector))))
+  ;; Bignum results (both word-sized and wider) stay in simple-vector without consing
+  (dolist (big (list sb-ext:most-positive-word (expt 2 100)))
+    (let ((f (checked-compile `(lambda (x)
+                                 (case x
+                                   (:a 0) (:b 1) (:c 2) (:d 3) (:e ,big))))))
+      (assert (equal (mapcar f '(:a :b :c :d :e :z)) (list 0 1 2 3 big nil)))
+      (assert (eq (funcall f :e) (funcall f :e)))
+      (let ((vecs (ctu:find-code-constants f :type '(simple-vector 5))))
+        (assert (some (lambda (v) (find big v)) vecs))))))

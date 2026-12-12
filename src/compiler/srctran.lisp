@@ -10876,15 +10876,8 @@
            (compile-perfect-hash
             `(lambda (,temp) (,phash-lexpr ,object-hash))
             (coerce keys 'vector)))
-         (result-vector
-           (make-array (length (if constants
-                                   keys key-lists))
-                       :initial-element nil))
-         (key-vector (make-array (length keys)
-                                 :element-type
-                                 (cond #+sb-unicode ((every #'base-char-p keys) 'base-char)
-                                       ((every #'characterp keys) 'character)
-                                       (t 't))))
+         (result-vector (when constants (make-array (length keys))))
+         (key-vector (make-array (length keys)))
          (new-targets))
     (loop for key-list in key-lists
           for target = (pop targets)
@@ -10895,13 +10888,11 @@
                  (cond (constants
                         (setf (aref result-vector phash) (aref constants index)))
                        (t
-                        (push (cons phash target) new-targets)
-                        (push phash (aref result-vector index)))))))
-    (when (simple-vector-p keys)
-      (setq keys (coerce-to-smallest-eltype keys)))
-    (let* ((typed-h `(truly-the (mod ,(length (if constants
-                                                  result-vector
-                                                  key-vector))) h))
+                        (push (cons phash target) new-targets))))))
+    (setq key-vector (coerce-to-smallest-eltype key-vector))
+    (when constants
+      (setq result-vector (coerce-to-smallest-eltype result-vector)))
+    (let* ((typed-h `(truly-the (mod ,(length key-vector)) h))
            (first-target (and new-targets
                               (cdar new-targets)))
            (same-targets (and new-targets
@@ -10919,7 +10910,7 @@
                                                 `',(aref result-vector 0)
                                                 `(aref ,result-vector ,typed-h)))
                                          ,default)
-                          `(aref ,result-vector (truly-the (mod ,(length result-vector)) h)))
+                          `(aref ,result-vector ,typed-h))
                       (let ((otherwise (cdr (assoc 'otherwise targets))))
                         (if otherwise
                             `(if-to-blocks
