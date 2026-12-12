@@ -46,7 +46,7 @@
       "ITEM" "ARRAY" "N-SUPPLIED-0" ".PV." "CLASS" "CLASSOID-CELL" "SOURCE" "SIZE" "VECTOR" "SYMBOL" ".REST-ARG." "MODE" "TEST" "CHAR" ".ARG1." "ELEMENT" "THING"
       "CODE" "PARENT" "SEQ" "FORMAT-ARG3" "STR" "RES" "NEW"))
 
-(declaim ((simple-vector 63) *common-var-names*))
+(declaim (type (simple-vector 63) *common-var-names*))
 
 ;;;; compiled debug blocks
 ;;;;
