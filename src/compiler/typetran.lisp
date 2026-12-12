@@ -818,8 +818,12 @@
 ;;; single LISTP call.
 (defun source-transform-union-typep (object object-lvar type)
   (let* ((otype (lvar-type object-lvar))
-         (intersect (type-intersection type otype)))
-    (cond ((let* ((real-intersect (type-intersection intersect (specifier-type 'real)))
+         (intersect (type-intersection type otype))
+         (diff (type-difference otype type)))
+    (cond ((backend-type-predicate diff)
+           ;; (typep number '(and number (not float))) => (not float))
+           `(not (typep ,object ',(type-specifier diff))))
+          ((let* ((real-intersect (type-intersection intersect (specifier-type 'real)))
                   (real-type (type-intersection type (specifier-type 'real)))
                   (predicate
                     ;; Remove bounds from numeric types

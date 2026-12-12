@@ -637,7 +637,14 @@
              (ir2-vops '(lambda (x)
                          (declare ((or array (signed-byte 8)) x))
                          (typep x 'integer))))
-      0)))
+      0))
+  (assert
+   (= (count 'floatp
+             (ir2-vops '(lambda (x)
+                         (declare (optimize speed (safety 0))
+                          (number x))
+                         (typep x '(and number (not float))))))
+      1)))
 
 (with-test (:name :let-no-typecheck)
   (assert (zerop (count-type-checks
