@@ -87,3 +87,17 @@
         (typep x '(or (and real (not fixnum)) (satisfies oddp))))
     ((3) t)
     ((2) nil)))
+
+(defstruct sealed-struct a)
+(declaim (freeze-type sealed-struct))
+
+(with-test (:name :source-transform-intersection-typep)
+  (let ((a (make-sealed-struct :a 1))
+         (b (make-sealed-struct :a 2)))
+    (checked-compile-and-assert
+        (:optimize :default)
+        `(lambda (x)
+           (typep x '(and sealed-struct (not (eql ,a)))))
+      ((a) nil)
+      ((b) t)
+      ((3) nil))))

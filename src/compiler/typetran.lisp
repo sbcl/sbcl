@@ -1084,20 +1084,32 @@
                     ;; If it is "exactly" an ancestral type, it is always more efficient
                     ;; to test LAYOUT= of the type rather than using STRUCTURE-IS-A
                     ;; and then ruling out descendant types individually.
-                    (let ((whole (classoid-all-subclassoids type)))
-                      (dolist (neg negated)
-                        (when (typep neg 'structure-classoid)
-                          (dolist (remove (classoid-all-subclassoids neg))
-                            (if (member remove whole)
-                                (setq whole (remove remove whole))
-                                (return-from maybe-exactly-struct-type nil))))) ; just give up
+                    (let ((whole (classoid-all-subclassoids type))
+                          leftover)
+                      (labels ((subtract-neg (neg)
+                                 (cond ((typep neg 'structure-classoid)
+                                        (dolist (remove (classoid-all-subclassoids neg))
+                                          (if (member remove whole)
+                                              (setq whole (remove remove whole))
+                                              (return-from maybe-exactly-struct-type nil)))) ; just give up
+                                       ((union-type-p neg)
+                                        (mapc #'subtract-neg (union-type-types neg)))
+                                       (t
+                                        (push neg leftover)))))
+                        (mapc #'subtract-neg negated))
                       (when (singleton-p whole) ; a winner
-                        (let ((layout (info :type :compiler-layout (classoid-name (car whole)))))
-                          ;; funcallable structures should never get here.
-                          `(and (%instancep ,object)
-                                ,(if (vop-existsp :translate layout-eq)
-                                     `(layout-eq ,object ,layout ,sb-vm:instance-pointer-lowtag)
-                                     `(eq (%instance-layout ,object) ,layout))))))))
+                        (let* ((layout (info :type :compiler-layout (classoid-name (car whole))))
+                               ;; funcallable structures should never get here.
+                               (layout-test
+                                 `(and (%instancep ,object)
+                                       ,(if (vop-existsp :translate layout-eq)
+                                            `(layout-eq ,object ,layout ,sb-vm:instance-pointer-lowtag)
+                                            `(eq (%instance-layout ,object) ,layout)))))
+                          (if leftover
+                              `(and ,layout-test
+                                    (not (typep ,object
+                                                '(or ,@(mapcar #'type-specifier (nreverse leftover))))))
+                              layout-test))))))
 
              (cond
                ;; (and array (not vector))
