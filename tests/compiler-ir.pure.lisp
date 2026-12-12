@@ -644,7 +644,12 @@
                          (declare (optimize speed (safety 0))
                           (number x))
                          (typep x '(and number (not float))))))
-      1)))
+      1))
+  (assert
+   (= (count 'integerp
+             (ir2-vops '(lambda (x)
+                         (typep x '(or (integer * -5) (integer 5 *))))))
+      0)))
 
 (with-test (:name :let-no-typecheck)
   (assert (zerop (count-type-checks
