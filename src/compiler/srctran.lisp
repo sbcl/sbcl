@@ -4859,18 +4859,18 @@
 
 ;; (* (- x) (- y)) => (* x y)
 (defun remove-paired-negate (x y node &optional minus-zero-ignored float-result)
-  (when (or minus-zero-ignored
-            (minus-zero-ignored-p node)
-            (eq (float-contagion-for-negate x y float-result) t))
-    (let ((nx (negate-lvar x node :test t)))
-      (when nx
-        (let ((ny (negate-lvar y node :test t)))
-          (when (and nx ny
-                     (or (eq nx '%negate)
-                         (eq ny '%negate)))
-            (aver (and (negate-lvar x node)
-                       (negate-lvar y node)))
-            t))))))
+  (let ((nx (negate-lvar x node :test t)))
+    (when nx
+      (let ((ny (negate-lvar y node :test t)))
+        (when (and nx ny
+                   (or (eq nx '%negate)
+                       (eq ny '%negate))
+                   (or minus-zero-ignored
+                       (eq (float-contagion-for-negate x y float-result) t)
+                       (minus-zero-ignored-p node)))
+          (aver (and (negate-lvar x node)
+                     (negate-lvar y node)))
+          t)))))
 
 ;;; Remove negate and abs
 (make-defs (($fun / * truncate ftruncate fround round
