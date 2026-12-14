@@ -331,8 +331,7 @@
         ;; Exposed via SB-ALIEN:ALIEN-TYPE
         (sb-alien-internals:alien-type structure))
        :missing
-       (#+ (or arm64 x86-64)
-        (sb-alien:ensure-kcfi-callable function)))
+       ((sb-alien:ensure-kcfi-callable function)))
       (sb-sequence)
       (sb-profile)
       #+(and x86-64 sb-thread)
