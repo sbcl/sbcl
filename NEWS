@@ -22,6 +22,10 @@ changes in sbcl-2.6.12:
     determine a pathname for itself.
   * minor incompatible change: *DEFAULT-PATHNAME-DEFAULTS* is now initialized
     to #P"" when the cwd can be obtained but is not searchable on Unix.
+  * minor incompatible change: --script scripts and cores with custom
+    toplevels no longer automatically report warnings during Lisp
+    initialization. Users may call SB-SYS:FINISH-INITIALIZATION-WARNINGS in
+    order to signal & report any warnings deferred at initialization-time.
 
 changes in sbcl-2.6.11 relative to sbcl-2.6.10:
   * enhancement: make.sh fails early if <feature> in --with-<feature> and
