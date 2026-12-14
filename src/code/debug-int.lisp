@@ -1738,7 +1738,7 @@
       (let ((i 0)
             (len (length blocks))
             (last-pc 0)
-            prev-form-number
+            (prev-form-number 0)
             prev-live)
         (loop
          (when (>= i len) (return))

@@ -417,7 +417,7 @@
   (declare (type clambda fun) (type hash-table var-locs))
   (let ((*previous-location* 0)
         *previous-live*
-        *previous-form-number*
+        (*previous-form-number* 0)
         (tlf-num (find-tlf-number fun))
         (env (lambda-environment fun))
         (prev-locs nil)
