@@ -681,6 +681,71 @@
              other
              `((typep ,object '(or ,@(mapcar #'type-specifier other))))))))))
 
+(defun group-array-element-type-tests (object types)
+  (let (groups other any-grouped)
+    (dolist (type types)
+      (if (and (array-type-p type)
+               (not (unknown-type-p (array-type-element-type type)))
+               (neq (array-type-specialized-element-type type) *wild-type*)
+               (not (and (not (array-type-complexp type))
+                         (equal (array-type-dimensions type) '(*)))))
+          (let* ((key (cons (array-type-dimensions type)
+                            (array-type-complexp type)))
+                 (entry (assoc key groups :test #'equal)))
+            (if entry
+                (push type (cdr entry))
+                (push (list key type) groups)))
+          (push type other)))
+    (dolist (entry groups)
+      (if (cdr (cdr entry))
+          (setf any-grouped t)
+          (push (cadr entry) other)))
+    (when any-grouped
+      `(or
+        ,@(loop for ((dims . complexp) . sub-types) in groups
+                when (cdr sub-types)
+                collect
+                (let* ((typecodes
+                         (mapcar (lambda (type)
+                                   (sb-vm:saetp-typecode
+                                    (find-saetp-by-ctype
+                                     (array-type-specialized-element-type type))))
+                                 sub-types))
+                       (base-spec
+                         (unless (eq dims '*)
+                           (type-specifier (make-array-type dims :complexp complexp))))
+                       (test
+                         (cond ((not complexp)
+                                `(and ,@(unless base-spec `((%other-pointer-p ,object)))
+                                      (let ((widetag (%other-pointer-widetag ,object)))
+                                        (when (eq widetag sb-vm:simple-array-widetag)
+                                          (setq widetag
+                                                (%other-pointer-widetag
+                                                 (%array-data (truly-the simple-array ,object)))))
+                                        (or ,@(loop for tc in typecodes
+                                                    collect `(eq widetag ,tc))))))
+                               (t
+                                `(and ,@(unless base-spec `((%other-pointer-p ,object)))
+                                      (let ((data ,object))
+                                        ,@(when (and (eq complexp t) (not base-spec))
+                                            `((/= (%other-pointer-widetag data)
+                                                  ,@typecodes
+                                                  sb-vm:simple-array-widetag)))
+                                        (loop
+                                         (let ((widetag (%other-pointer-widetag data)))
+                                           (if (or ,@(loop for tc in typecodes
+                                                           collect `(eq widetag ,tc)))
+                                               (return t)
+                                               (if (or (eq widetag sb-vm:simple-array-widetag)
+                                                       (>= widetag sb-vm:complex-base-string-widetag))
+                                                   (setf data (%array-data (truly-the array data)))
+                                                   (return nil)))))))))))
+                  (if base-spec
+                      `(and (typep ,object ',base-spec) ,test)
+                      test)))
+        ,@(and other
+               `((typep ,object '(or ,@(mapcar #'type-specifier other)))))))))
+
 (defun source-transform-union-numeric-typep (object types)
   (cond ((not (every #'numeric-type-p types))
          nil)
@@ -974,6 +1039,7 @@
                    ((transform-frozen-struct-union-typep object types))
                    ((group-vector-type-length-tests object types))
                    ((group-vector-length-type-tests object types))
+                   ((group-array-element-type-tests object types))
                    ((source-transform-union-numeric-typep object types))
                    ;; Check for CONSP/SINGLE/DOUBLE-FLOAT-P once.
                    ((let* (single-floats
