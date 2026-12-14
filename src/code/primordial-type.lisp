@@ -65,7 +65,7 @@
 ;;; a vector that maps widetags to layouts, used for quickly finding
 ;;; the layouts of built-in classes
 (define-load-time-global **primitive-object-layouts** nil)
-(declaim (type simple-vector **primitive-object-layouts**)))
+(declaim (type (simple-vector 256) **primitive-object-layouts**)))
 
 ;;; Nothing can see element 1 of **PRIMITIVE-OBJECT-LAYOUTS** except the special case
 ;;; in x86-64 LAYOUT-OF. How do we know that? Because any object header word which has

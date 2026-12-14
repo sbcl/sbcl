@@ -974,7 +974,7 @@
                          (add-missing (specifier-type 'number) 'numberp)
                          (add-missing (specifier-type 'rational) 'rationalp
                                       (specifier-type 'integer)))))))))
-          ;; Turn disjoint singlegton numeric types into a single
+          ;; Turn disjoint singleton numeric types into a single
           ;; call to MEMBER
           ((flet ((transform-numeric (type)
                     ;; Check for rationals and integer separately if they do not have the same bounds
@@ -2422,3 +2422,136 @@
 (deftransform class-of ((object) (structure-object) * :node node :important nil)
   (delay-ir1-transform node :ir1-phases)
   `(classoid-pcl-class (layout-classoid (%instance-layout object))))
+
+(defun widetag-ctype (widetag)
+  (declare (type (unsigned-byte 8) widetag))
+  (svref
+   (load-time-value
+    (let ((table (make-array 64 :initial-element nil)))
+      (flet ((def (widetag specifier)
+               (setf (svref table (ash widetag -2))
+                     (specifier-type specifier))))
+        (def sb-vm:bignum-widetag 'bignum)
+        (def sb-vm:ratio-widetag 'ratio)
+        (def sb-vm:single-float-widetag 'single-float)
+        (def sb-vm:double-float-widetag 'double-float)
+        (def sb-vm:complex-rational-widetag '(complex rational))
+        (def sb-vm:complex-single-float-widetag '(complex single-float))
+        (def sb-vm:complex-double-float-widetag '(complex double-float))
+
+        (def sb-vm:symbol-widetag 'symbol)
+        (def sb-vm:sap-widetag 'system-area-pointer)
+        (def sb-vm:code-header-widetag 'code-component)
+        (def sb-vm:instance-widetag 'instance)
+        (def sb-vm:funcallable-instance-widetag 'funcallable-instance)
+        (def sb-vm:character-widetag 'character)
+        (def sb-vm:weak-pointer-widetag 'weak-pointer)
+        (def sb-vm:fdefn-widetag 'fdefn)
+        #+sb-simd-pack
+        (def sb-vm:simd-pack-widetag 'simd-pack)
+        #+sb-simd-pack-256
+        (def sb-vm:simd-pack-256-widetag 'simd-pack-256)
+        #+sb-simd-pack-512
+        (def sb-vm:simd-pack-512-widetag 'simd-pack-512)
+        #+sb-simd-pack-512
+        (def sb-vm:simd-pack-512-mask-widetag 'simd-pack-512-mask)
+
+        (def sb-vm:simple-array-widetag '(and simple-array (not vector)))
+
+        (def sb-vm:simple-array-nil-widetag '(simple-array nil (*)))
+        (def sb-vm:simple-vector-widetag '(simple-array t (*)))
+        (def sb-vm:simple-bit-vector-widetag '(simple-array bit (*)))
+        (def sb-vm:simple-array-unsigned-byte-2-widetag
+             '(simple-array (unsigned-byte 2) (*)))
+        (def sb-vm:simple-array-unsigned-byte-4-widetag
+             '(simple-array (unsigned-byte 4) (*)))
+        (def sb-vm:simple-array-unsigned-byte-7-widetag
+             '(simple-array (unsigned-byte 7) (*)))
+        (def sb-vm:simple-array-unsigned-byte-8-widetag
+             '(simple-array (unsigned-byte 8) (*)))
+        (def sb-vm:simple-array-unsigned-byte-15-widetag
+             '(simple-array (unsigned-byte 15) (*)))
+        (def sb-vm:simple-array-unsigned-byte-16-widetag
+             '(simple-array (unsigned-byte 16) (*)))
+        (def sb-vm:simple-array-unsigned-byte-31-widetag
+             '(simple-array (unsigned-byte 31) (*)))
+        (def sb-vm:simple-array-unsigned-byte-32-widetag
+             '(simple-array (unsigned-byte 32) (*)))
+        (def sb-vm:simple-array-unsigned-fixnum-widetag
+             `(simple-array (unsigned-byte ,sb-vm:n-positive-fixnum-bits) (*)))
+        #+64-bit
+        (def sb-vm:simple-array-unsigned-byte-63-widetag
+             '(simple-array (unsigned-byte 63) (*)))
+        #+64-bit
+        (def sb-vm:simple-array-unsigned-byte-64-widetag
+             '(simple-array (unsigned-byte 64) (*)))
+        (def sb-vm:simple-array-signed-byte-8-widetag
+             '(simple-array (signed-byte 8) (*)))
+        (def sb-vm:simple-array-signed-byte-16-widetag
+             '(simple-array (signed-byte 16) (*)))
+        (def sb-vm:simple-array-signed-byte-32-widetag
+             '(simple-array (signed-byte 32) (*)))
+        (def sb-vm:simple-array-fixnum-widetag
+             '(simple-array fixnum (*)))
+        #+64-bit
+        (def sb-vm:simple-array-signed-byte-64-widetag
+             '(simple-array (signed-byte 64) (*)))
+        (def sb-vm:simple-array-single-float-widetag
+             '(simple-array single-float (*)))
+        (def sb-vm:simple-array-double-float-widetag
+             '(simple-array double-float (*)))
+        (def sb-vm:simple-array-complex-single-float-widetag
+             '(simple-array (complex single-float) (*)))
+        (def sb-vm:simple-array-complex-double-float-widetag
+             '(simple-array (complex double-float) (*)))
+
+        (def sb-vm:simple-base-string-widetag '(simple-array base-char (*)))
+        #+sb-unicode
+        (def sb-vm:simple-character-string-widetag
+             '(simple-array character (*)))
+
+        (def sb-vm:complex-base-string-widetag
+             '(and (vector base-char) (not simple-array)))
+        #+sb-unicode
+        (def sb-vm:complex-character-string-widetag
+             '(and (vector character) (not simple-array)))
+        (def sb-vm:complex-bit-vector-widetag
+             '(and bit-vector (not simple-array)))
+        (def sb-vm:complex-vector-widetag
+             '(and vector
+                   (not simple-array)
+                   (not (vector base-char))
+                   #+sb-unicode (not (vector character))
+                   (not bit-vector)))
+        (def sb-vm:complex-array-widetag
+             '(and array (not vector) (not simple-array))))
+      table)
+    t)
+   (ash widetag -2)))
+
+(defun type-from-widetags (widetags)
+  (let (result)
+    (loop for w in widetags
+          for type = (or (widetag-ctype w)
+                         (return-from type-from-widetags))
+          do (setf result
+                   (if result
+                       (type-union result type)
+                       type)))
+    result))
+
+(deftransform %other-pointer-subtype-p ((object widetags) (t (constant-arg cons)) * :important nil :node node)
+  (ir1-transform-type-predicate object
+                                (or (type-from-widetags (lvar-value widetags))
+                                    (give-up-ir1-transform))
+                                node))
+
+(deftransform array-header-p ((object) (t) * :important nil :node node)
+  (ir1-transform-type-predicate object
+                                (specifier-type '(and array (not (simple-array * (*)))))
+                                node))
+
+(deftransform simple-array-header-p ((object) (t) * :important nil :node node)
+  (ir1-transform-type-predicate object
+                                (specifier-type '(and simple-array (not vector)))
+                                node))

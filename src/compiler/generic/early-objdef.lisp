@@ -191,6 +191,9 @@
   ;; NOTE: If changing the widetags bracketed by the comment about EQL-hash,
   ;; check that the definition of stable_eql_hash_p() in gc-common is correct.
   ;; FIXME: EQL-HASH should treat SAP like a number
+  ;;
+  ;; NOTE: SB-C::WIDETAG-CTYPE needs to be synchronized with this
+
   ;; -- start of numeric widetags --
   bignum-widetag                                  ;  0A   11       \
   ratio-widetag                                   ;  0E   15       |
