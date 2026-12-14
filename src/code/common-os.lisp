@@ -36,6 +36,9 @@
 (define-load-time-global *core-pathname* nil
     "The absolute pathname of the running SBCL core.")
 (define-load-time-global *software-version* nil)
+;; This is intended solely as an internal helper for saving an
+;; executable when we can only get a relative sbcl_runtime.
+(define-load-time-global *runtime-string* nil)
 (define-load-time-global *runtime-pathname* nil
     "An absolute pathname of the running SBCL runtime, or NIL if
 this cannot be determined. Used by the fasl dumper and to save
@@ -46,6 +49,7 @@ make sure that the value names the currently-running runtime file.")
 (defun os-deinit ()
   (setf *default-pathname-defaults* (make-trivial-default-pathname)
         *core-string* ""
+        *runtime-string* nil
         *software-version* nil
         *runtime-pathname* nil
         *core-pathname* nil
@@ -77,16 +81,38 @@ make sure that the value names the currently-running runtime file.")
   (setf *default-pathname-defaults* (make-trivial-default-pathname))
   (init-var-ignoring-errors
    *default-pathname-defaults*
-   (parse-native-namestring (sb-unix:posix-getcwd/))
+   (let* ((cwd (sb-unix:posix-getcwd/)))
+     #-win32
+     (if (sb-unix:unix-access cwd sb-unix:x_ok)
+         (parse-native-namestring cwd)
+         (simple-perror "access"))
+     ;; IDK if the cwd be inaccessible on Windows, but we've not
+     ;; guarded against it so far.
+     #+win32
+     (parse-native-namestring cwd))
    :default *default-pathname-defaults*
    :explanation "with the current directory")
   (/show0 "setting *CORE-PATHNAME*")
+  ;; TODO: this can be relative when *D-P-D* is #P"", but we've always
+  ;; documented the value as absolute. (Unlike *RUNTIME-PATHNAME*,
+  ;; where we have a known, internal use that actually wants an
+  ;; absolute pathname, nothing in SBCL uses *CORE-PATHNAME*. So it's
+  ;; unclear whether we should conform to or relax the docstring.)
   (setf *core-pathname* (merge-pathnames (native-pathname *core-string*)))
+  (/show0 "setting *RUNTIME-STRING*")
+  (init-var-ignoring-errors
+   *runtime-string*
+   (let ((string (sb-alien:extern-alien "sbcl_runtime" sb-alien:c-string)))
+     ;; sbcl_runtime can sometimes be NULL.
+     (when string (possibly-base-stringize string))))
   (/show0 "setting *RUNTIME-PATHNAME*")
   (init-var-ignoring-errors
    *runtime-pathname*
-   (let ((string (sb-alien:extern-alien "sbcl_runtime" sb-alien:c-string)))
-     (when string (native-pathname string))))
+   (let ((pathname (when *runtime-string* (native-pathname *runtime-string*))))
+     ;; We've documented *RUNTIME-PATHNAME* as absolute, and don't
+     ;; want to output relative pathnames in FASL shebang lines.
+     (when (and pathname (eql :absolute (car (pathname-directory pathname))))
+       pathname)))
   (init-var-ignoring-errors
    *sbcl-homedir-pathname* (sb-impl::%sbcl-homedir-pathname))
   (/show0 "leaving OS-COLD-INIT-OR-REINIT"))

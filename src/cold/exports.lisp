@@ -507,6 +507,7 @@ possibly temporarily, because it might be used internally.")
    ;; communication between the runtime and Lisp
 
    "*CORE-STRING*"
+   "*RUNTIME-STRING*"
 
    ;; INFO stuff doesn't belong in a user-visible package, we
    ;; should be able to change it without apology.

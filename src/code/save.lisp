@@ -263,9 +263,17 @@ sufficiently motivated to do lengthy fixes."
       (let ((name (native-namestring (physicalize-pathname core-file-name)
                                      :as-file t))
             (rtname (when executable
-                      (assert *runtime-pathname* (*runtime-pathname*)
+                      ;; If we could only get a relative runtime
+                      ;; pathname at startup, *RUNTIME-STRING* will be
+                      ;; non-NIL and should work if the user hasn't
+                      ;; chdir()'d. But if we couldn't get a runtime
+                      ;; pathname at all, the user needs to enter one.
+                      (assert (or *runtime-pathname* *runtime-string*)
+                              (*runtime-pathname*)
                               "The runtime pathname is unknown.")
-                      (native-namestring *runtime-pathname*)))
+                      (if *runtime-pathname*
+                          (native-namestring *runtime-pathname*)
+                          *runtime-string*)))
             (startfun (start-lisp toplevel callable-exports)))
         (deinit)
         #+generational

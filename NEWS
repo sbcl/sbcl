@@ -10,6 +10,18 @@ changes in sbcl-2.6.12:
     to work more uniformly across platforms and with lower overhead.
   * enhancement: the TTY debugger interface has gained STEP-IN and STEP-OUT
     commands.
+  * minor incompatible change: the approach for determining the
+    runtime's pathname on Unix makes no effort produce a canonicalized
+    pathname; when either *CORE-PATHNAME* or SB-SYS:*SBCL-HOMEDIR-PATHNAME* is
+    derived from a runtime pathname (rather than from $SBCL_HOME), directory
+    components may non-canonicalized, too. Users can call TRUENAME to
+    canonicalize these pathnames where desired.
+  * enhancement: core and homedir searches are more likely to find the desired
+    files when an SBCL installation tree is realized as a set of symlinks.
+  * bug fix: Lisp initialization now survives in case the runtime cannot
+    determine a pathname for itself.
+  * minor incompatible change: *DEFAULT-PATHNAME-DEFAULTS* is now initialized
+    to #P"" when the cwd can be obtained but is not searchable on Unix.
 
 changes in sbcl-2.6.11 relative to sbcl-2.6.10:
   * enhancement: make.sh fails early if <feature> in --with-<feature> and

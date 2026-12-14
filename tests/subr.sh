@@ -90,6 +90,18 @@ run_sbcl_with_core () (
     fi
 )
 
+# For the top of a file you might want to skip.
+skip_file() {
+        echo "$0: skipping: $1"
+        # TODO: add an $EXIT_TEST_SKIP so run-tests.sh can report this
+        # accurately.
+        exit $EXIT_TEST_WIN
+}
+skip_file_on() {
+    run_sbcl --eval "(exit :code (or #-$1 0 2))" || \
+        skip_file "feature $1"
+}
+
 # Most tests that run an SBCL have to check whether the child's exit
 # status.  Our convention is that SBCL exits with status
 # $EXIT_LISP_WIN to indicate a successful run; but some tests can't do
