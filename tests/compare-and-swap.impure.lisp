@@ -1,3 +1,5 @@
+(load "compiler-test-util.lisp")
+
 ;;; Basics
 
 (defstruct xxx yyy)
@@ -299,6 +301,14 @@
       (assert (eq 'a2 (slot-value instance 'a)))
       (assert (eq 'b (slot-value instance 'b)))
       (assert (eq 'b (sb-mop:funcallable-standard-instance-access instance b-loc))))))
+
+(with-test (:name (:cas :standard-instance-access :inline))
+  (dolist (accessor '(sb-mop:standard-instance-access
+                      sb-mop:funcallable-standard-instance-access))
+    (assert (not (ctu:find-named-callees
+                  (compile nil `(lambda (instance location old new)
+                                  (compare-and-swap (,accessor instance location)
+                                                    old new))))))))
 
 ;;; SLOT-VALUE
 

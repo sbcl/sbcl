@@ -57,7 +57,7 @@
 
 (declaim (inline standard-instance-access
                  (setf standard-instance-access)
-                 (cas stadard-instance-access)
+                 (cas standard-instance-access)
                  funcallable-standard-instance-access
                  (setf funcallable-standard-instance-access)
                  (cas funcallable-standard-instance-access)))
