@@ -807,41 +807,6 @@ temp:                                             |---------|
       (inst mov size (object-slot-ea object slot lowtag) word)))))
 
 ;;; ALLOCATE-VECTOR
-(defun store-string-trailing-null (vector type length words)
-  ;; BASE-STRING needs to have a null terminator. The byte is inaccessible
-  ;; to lisp, so clear it now.
-  (cond ((and (sc-is type immediate)
-              (/= (tn-value type) sb-vm:simple-base-string-widetag))) ; do nothing
-        ((and (sc-is type immediate)
-              (= (tn-value type) sb-vm:simple-base-string-widetag)
-              (sc-is length immediate))
-         (inst mov :byte (ea (- (+ (ash vector-data-offset word-shift)
-                                   (tn-value length))
-                                other-pointer-lowtag)
-                             vector)
-               0))
-        ;; Zeroizing the entire final word is easier than using LENGTH now.
-        ((sc-is words immediate)
-         ;; I am not convinced that this case is reachable -
-         ;; we won't DXify a vector of unknown type.
-         (inst mov :qword
-               ;; Given N data words, write to word N-1
-               (ea (- (ash (+ (tn-value words) vector-data-offset -1)
-                           word-shift)
-                      other-pointer-lowtag)
-                   vector)
-               0))
-        (t
-         ;; This final case is ok with 0 data words - it might clobber the LENGTH
-         ;; slot, but subsequently we rewrite that slot.
-         ;; But strings always have at least 1 word, so no worries either way.
-         (inst mov :qword
-               (ea (- (ash (1- vector-data-offset) word-shift)
-                      other-pointer-lowtag)
-                   vector
-                   words (ash 1 (- word-shift n-fixnum-tag-bits)))
-               0))))
-
 (macrolet ((calc-size-in-bytes (n-words size-tn)
              `(cond ((sc-is ,n-words immediate)
                      (pad-data-block (+ (tn-value ,n-words) vector-data-offset)))
@@ -967,6 +932,7 @@ temp:                                             |---------|
            (words :scs (any-reg (immediate
                                  (typep (pad-data-block (+ (tn-value tn) vector-data-offset))
                                         'sc-offset)))))
+    (:arg-refs type-ref)
     (:results (result :scs (descriptor-reg) :from :load))
     (:temporary (:sc unsigned-reg) bytes)
     (:node-var node)
@@ -1002,9 +968,9 @@ temp:                                             |---------|
                           ;; If already aligned RSP, don't need to do it again.
                           #+ubsan (and (want-shadow-bits) :aligned-stack))
         ;; NB: store the trailing null BEFORE storing the header,
-        ;; in case the length in words is 0, which stores into the LENGTH slot
-        ;; as if it were element -1 of data (which probably can't happen).
-        (store-string-trailing-null result type length words)
+        ;; in case runtime WORDS is 0 for a non-base-string of dynamic TYPE,
+        ;; which stores into the LENGTH slot as element -1 of data.
+        (store-string-trailing-null result type-ref length words)
         (put-header result other-pointer-lowtag type length nil nil)
         )
       #+ubsan
@@ -1020,6 +986,7 @@ temp:                                             |---------|
     (:args (type :scs (unsigned-reg immediate))
            (length :scs (any-reg immediate))
            (words :scs (any-reg immediate)))
+    (:arg-refs type-ref)
     (:results (result :scs (descriptor-reg) :from :load))
     (:arg-types #+ubsan (:constant t)
                 positive-fixnum positive-fixnum positive-fixnum)
@@ -1035,7 +1002,7 @@ temp:                                             |---------|
         ;; Compute tagged pointer sooner than later since access off RSP
         ;; requires an extra byte in the encoding anyway.
         (stack-allocation size other-pointer-lowtag result)
-        (store-string-trailing-null result type length words)
+        (store-string-trailing-null result type-ref length words)
         (when (sb-c::make-vector-check-overflow-p node)
           (generate-stack-overflow-check vop size))
         (put-header result other-pointer-lowtag type length nil nil)

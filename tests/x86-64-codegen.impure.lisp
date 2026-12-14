@@ -1572,3 +1572,47 @@
     ;; When this LOGAND was emitted using an AND instruction, it needed a RIP-relative
     ;; unboxed constant of #xFFFFFFFF7FFFFFFE. The BTR instruction avoids that.
     (assert (loop for L in lines thereis (and (search "BTR" L) (search ", 31" L))))))
+
+(with-test (:name :dx-vector-no-trailing-null-for-numeric-eltype)
+  ;; (make-array n :element-type `(unsigned-byte ,bits)) can stack-allocate
+  ;; without knowing the exact widetag, and its derived widetag type excludes
+  ;; SIMPLE-BASE-STRING-WIDETAG so no trailing-null store should be emitted.
+  (flet ((count-stores-of-nul (form)
+           (loop for line in (disassembly-lines (compile nil form))
+                 count (and (search "MOV QWORD PTR [" line)
+                            (search "], 0" line)))))
+    ;; Dynamic n, numeric element-type: 0 trailing-null stores
+    (assert (= 0 (count-stores-of-nul
+                  '(lambda (n bits fn)
+                     (declare (type sb-int:index n) (type function fn))
+                     (let ((v (make-array n :element-type `(unsigned-byte ,bits))))
+                       (declare (dynamic-extent v))
+                       (funcall fn v))))))
+    ;; Constant n=10, numeric element-type: 0 trailing-null stores
+    (assert (= 0 (count-stores-of-nul
+                  '(lambda (bits fn)
+                     (declare (type function fn))
+                     (let ((v (make-array 10 :element-type `(unsigned-byte ,bits))))
+                       (declare (dynamic-extent v))
+                       (funcall fn v))))))
+    ;; Constant n=0, numeric element-type: only 1 store (the LENGTH=0 header slot)
+    (assert (= 1 (count-stores-of-nul
+                  '(lambda (bits fn)
+                     (declare (type function fn))
+                     (let ((v (make-array 0 :element-type `(unsigned-byte ,bits))))
+                       (declare (dynamic-extent v))
+                       (funcall fn v))))))
+    ;; Dynamic element-type that may be BASE-CHAR: still emits trailing-null store
+    (assert (= 1 (count-stores-of-nul
+                  '(lambda (et fn)
+                     (declare (type function fn))
+                     (let ((v (make-array 10 :element-type et)))
+                       (declare (dynamic-extent v))
+                       (funcall fn v))))))
+    ;; Bounded-length BASE-CHAR (immediate words=1, non-immediate length): still emits it
+    (assert (= 1 (count-stores-of-nul
+                  '(lambda (n fn)
+                     (declare (type (integer 0 7) n) (type function fn))
+                     (let ((v (make-array n :element-type 'base-char)))
+                       (declare (dynamic-extent v))
+                       (funcall fn v))))))))

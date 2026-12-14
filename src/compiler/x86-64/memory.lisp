@@ -317,3 +317,52 @@
 
 (setf (sb-c::vop-info-optimizer (template-or-lose 'splat))
       (lambda (vop) (sb-c::elide-zero-fill vop)))
+
+(defun store-string-trailing-null (vector type-ref length words)
+  ;; Only SIMPLE-BASE-STRING needs a null terminator. The byte is inaccessible
+  ;; to Lisp, so clear it now if TYPE might be SIMPLE-BASE-STRING.
+  ;; Cautiously write a byte (or word) if the array _might_ be a simple-base-string
+  ;; when we don't know.
+  (flet ((value-if-immediate (x)
+           (when (sc-is x immediate) (tn-value x))))
+    (let ((type (value-if-immediate (tn-ref-tn type-ref)))
+          (len (value-if-immediate length))
+          (nwords (value-if-immediate words)))
+      (cond ((or (eql nwords 0) ; 0 words implies definitely-not simple-base-string
+                                ; (because of the mandatory trailing null)
+                 (if type
+                     (/= type simple-base-string-widetag)
+                     (and (tn-ref-type type-ref)
+                          (not (types-equal-or-intersect
+                                (tn-ref-type type-ref)
+                                (specifier-type `(eql ,simple-base-string-widetag)))))))
+             ;; do not store a null
+             )
+            ((and type len)
+             ;; If LEN is known but TYPE is not, we have to ensure that we're not
+             ;; writing past the allocation. So we can't take this branch of the cond
+             ;; unless both are known.
+             (inst mov :byte (ea (- (+ (ash vector-data-offset word-shift) len)
+                                    other-pointer-lowtag)
+                                 vector)
+                   0))
+            (nwords
+             ;; If NWORDS is known, that's good enough: just zeroize the word.
+             ;; This is reachable when WORDS folds to an immediate, but LEN did not,
+             ;; like a simple-base-string whose size is (mod 8), or an unknown type.
+             (inst mov :qword
+                   ;; Given N data words, write to word N-1
+                   (ea (- (ash (+ nwords vector-data-offset -1) word-shift)
+                          other-pointer-lowtag)
+                       vector)
+                   0))
+            (t
+             ;; This final case is ok with 0 data words (when TYPE is dynamic and
+             ;; not a base-string) - it clobbers the LENGTH slot, which PUT-HEADER
+             ;; rewrites immediately afterward.
+             (inst mov :qword
+                   (ea (- (ash (1- vector-data-offset) word-shift)
+                          other-pointer-lowtag)
+                       vector
+                       words (ash 1 (- word-shift n-fixnum-tag-bits)))
+                   0))))))
