@@ -41,7 +41,7 @@
   (let* ((home (lambda-var-home var))
          (node (lambda-bind home)))
     (not (policy node (or
-                       (and (neq home (lambda-home home)) (< debug 3))
+                       (and (functional-somewhat-letlike-p home) (< debug 3))
                        (or (zerop debug)
                            (= speed 3)))))))
 
