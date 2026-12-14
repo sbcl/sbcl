@@ -681,14 +681,19 @@
              other
              `((typep ,object '(or ,@(mapcar #'type-specifier other))))))))))
 
-(defun group-array-element-type-tests (object types)
+(defun group-array-element-type-tests (object types &optional (object-type *universal-type*))
   (let (groups other any-grouped)
     (dolist (type types)
       (if (and (array-type-p type)
                (not (unknown-type-p (array-type-element-type type)))
                (neq (array-type-specialized-element-type type) *wild-type*)
-               (not (and (not (array-type-complexp type))
-                         (equal (array-type-dimensions type) '(*)))))
+               ;; Exclude complex vectors with dedicated widetags
+               (not (and (equal (array-type-dimensions type) '(*))
+                         (or (not (array-type-complexp type))
+                             (and (eq (array-type-complexp type) t)
+                                  (sb-vm:saetp-complex-typecode
+                                   (find-saetp-by-ctype
+                                    (array-type-specialized-element-type type))))))))
           (let* ((key (cons (array-type-dimensions type)
                             (array-type-complexp type)))
                  (entry (assoc key groups :test #'equal)))
@@ -697,54 +702,73 @@
                 (push (list key type) groups)))
           (push type other)))
     (dolist (entry groups)
-      (if (cdr (cdr entry))
+      (if (cddr entry)
           (setf any-grouped t)
           (push (cadr entry) other)))
     (when any-grouped
-      `(or
-        ,@(loop for ((dims . complexp) . sub-types) in groups
-                when (cdr sub-types)
-                collect
-                (let* ((typecodes
-                         (mapcar (lambda (type)
-                                   (sb-vm:saetp-typecode
-                                    (find-saetp-by-ctype
-                                     (array-type-specialized-element-type type))))
-                                 sub-types))
-                       (base-spec
-                         (unless (eq dims '*)
-                           (type-specifier (make-array-type dims :complexp complexp))))
-                       (test
-                         (cond ((not complexp)
-                                `(and ,@(unless base-spec `((%other-pointer-p ,object)))
-                                      (let ((widetag (%other-pointer-widetag ,object)))
-                                        (when (eq widetag sb-vm:simple-array-widetag)
-                                          (setq widetag
-                                                (%other-pointer-widetag
-                                                 (%array-data (truly-the simple-array ,object)))))
-                                        (or ,@(loop for tc in typecodes
-                                                    collect `(eq widetag ,tc))))))
-                               (t
-                                `(and ,@(unless base-spec `((%other-pointer-p ,object)))
-                                      (let ((data ,object))
-                                        ,@(when (and (eq complexp t) (not base-spec))
-                                            `((/= (%other-pointer-widetag data)
-                                                  ,@typecodes
-                                                  sb-vm:simple-array-widetag)))
-                                        (loop
-                                         (let ((widetag (%other-pointer-widetag data)))
-                                           (if (or ,@(loop for tc in typecodes
-                                                           collect `(eq widetag ,tc)))
-                                               (return t)
-                                               (if (or (eq widetag sb-vm:simple-array-widetag)
-                                                       (>= widetag sb-vm:complex-base-string-widetag))
-                                                   (setf data (%array-data (truly-the array data)))
-                                                   (return nil)))))))))))
-                  (if base-spec
-                      `(and (typep ,object ',base-spec) ,test)
-                      test)))
-        ,@(and other
-               `((typep ,object '(or ,@(mapcar #'type-specifier other)))))))))
+      (values
+       `(or
+         ,@(loop for ((dims . complexp) . sub-types) in groups
+                 when (cdr sub-types)
+                 collect
+                 (let* ((typecodes
+                          (loop for type in sub-types
+                                collect (sb-vm:saetp-typecode
+                                         (find-saetp-by-ctype
+                                          (array-type-specialized-element-type type)))))
+                        (match `(or ,@(loop for tc in typecodes
+                                            collect `(eq widetag ,tc))))
+                        (base-type (unless (eq dims '*)
+                                     (make-array-type dims :complexp complexp
+                                                           :element-type *wild-type*)))
+                        (not-vector-p (not (types-equal-or-intersect
+                                            (if base-type
+                                                (type-intersection base-type object-type)
+                                                object-type)
+                                            (specifier-type 'vector))))
+                        (test
+                          (if complexp
+                              `(and ,@(unless base-type
+                                        (if (eq complexp t)
+                                            `((%other-pointer-subtype-p
+                                               ,object
+                                               '(,sb-vm:complex-base-string-widetag
+                                                 #+sb-unicode ,sb-vm:complex-character-string-widetag
+                                                 ,sb-vm:complex-bit-vector-widetag
+                                                 ,sb-vm:complex-vector-widetag
+                                                 ,sb-vm:complex-array-widetag)))
+                                            `((%other-pointer-p ,object))))
+                                    (let ((data ,(if (eq complexp t)
+                                                     `(%array-data (truly-the array ,object))
+                                                     object)))
+                                      (loop
+                                       (let ((widetag (%other-pointer-widetag data)))
+                                         (if ,match
+                                             (return t)
+                                             (if (or (eq widetag sb-vm:simple-array-widetag)
+                                                     (>= widetag sb-vm:complex-base-string-widetag))
+                                                 (setf data (%array-data (truly-the array data)))
+                                                 (return nil)))))))
+                              `(and ,@(unless base-type
+                                        (if not-vector-p
+                                            `((%other-pointer-subtype-p ,object '(,sb-vm:simple-array-widetag)))
+                                            `((%other-pointer-p ,object))))
+                                    ,(if not-vector-p
+                                         `(let ((widetag (%other-pointer-widetag
+                                                          (%array-data (truly-the simple-array ,object)))))
+                                            ,match)
+                                         `(let ((widetag (%other-pointer-widetag ,object)))
+                                            (when (eq widetag sb-vm:simple-array-widetag)
+                                              (setq widetag
+                                                    (%other-pointer-widetag
+                                                     (%array-data (truly-the simple-array ,object)))))
+                                            ,match))))))
+                   (if base-type
+                       `(and (typep ,object ',(type-specifier base-type)) ,test)
+                       test)))
+         ,@(and other
+                `((typep ,object '(or ,@(mapcar #'type-specifier other))))))
+       (null other)))))
 
 (defun source-transform-union-numeric-typep (object types)
   (cond ((not (every #'numeric-type-p types))
@@ -1039,7 +1063,7 @@
                    ((transform-frozen-struct-union-typep object types))
                    ((group-vector-type-length-tests object types))
                    ((group-vector-length-type-tests object types))
-                   ((group-array-element-type-tests object types))
+                   ((group-array-element-type-tests object types otype))
                    ((source-transform-union-numeric-typep object types))
                    ;; Check for CONSP/SINGLE/DOUBLE-FLOAT-P once.
                    ((let* (single-floats
@@ -1100,13 +1124,35 @@
                                             always int
                                             do (setf common int)
                                             finally
-                                            (return `(and
-                                                      (typep ,object '(and ,@(mapcar #'type-specifier common)))
-                                                      (or ,@(loop for type in more-types
-                                                                  for types = (intersection-type-types type)
-                                                                  collect
-                                                                  `(typep ,object '(and ,@(mapcar #'type-specifier
-                                                                                           (set-difference types common))))))))))))
+                                            (let* ((not-vector (specifier-type '(not vector)))
+                                                   (rest-ctypes
+                                                     (loop for type in more-types
+                                                           collect (sb-kernel::%type-intersection
+                                                                    (ordered-set-difference (intersection-type-types type) common)))))
+                                              ;; (and (or (simple-array t) (simple-array fixnum)) (not vector))
+                                              (when (and (member not-vector common)
+                                                         (every (lambda (x)
+                                                                  (and (array-type-p x)
+                                                                       (not (array-type-complexp x))))
+                                                                rest-ctypes))
+                                                (multiple-value-bind (grouped all-grouped-p)
+                                                    (group-array-element-type-tests
+                                                     object rest-ctypes (type-intersection otype not-vector))
+                                                  (when (and grouped all-grouped-p)
+                                                    (let ((rem (remove not-vector common)))
+                                                      (return (if rem
+                                                                  `(and (typep ,object '(and ,@(mapcar #'type-specifier rem)))
+                                                                        ,grouped)
+                                                                  grouped))))))
+                                              (let ((common-test `(typep ,object '(and ,@(mapcar #'type-specifier common))))
+                                                    (rest-test `(typep ,object '(or ,@(mapcar #'type-specifier rest-ctypes)))))
+                                                (return
+                                                  (if (every (lambda (x)
+                                                               (and (negation-type-p x)
+                                                                    (not (sb-kernel::hairy-type-p (negation-type-type x)))))
+                                                             common)
+                                                      `(and ,rest-test ,common-test)
+                                                      `(and ,common-test ,rest-test)))))))))
                               (t
                                `(boolean-or
                                  ,@(mapcar (lambda (x)

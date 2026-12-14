@@ -101,3 +101,13 @@
       ((a) nil)
       ((b) t)
       ((3) nil))))
+
+(with-test (:name :grouped-array-types)
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x)
+         (typep x '(and (or (array t) (array fixnum)) (not simple-array))))
+    (((make-array 1)) nil)
+    (((make-array 1 :element-type 'fixnum)) nil)
+    (((make-array 1 :adjustable t)) t)
+    (((make-array 1 :element-type 'fixnum :adjustable t)) t)))
