@@ -404,7 +404,7 @@
       ;; Should we try to detect a stack-consed LIST also?
       ;; I don't think that will work.
       ;; (And is there anything else interesting to try?)
-      (unless (member (vop-name vop) '(splat-word splat-small splat-any splat))
+      (unless (eq (vop-name vop) 'splat)
         (return-from stack-consed-p nil))
       (let* ((splat-input (vop-args vop))
              (splat-input-source

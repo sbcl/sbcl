@@ -424,14 +424,12 @@
 
 (defun elide-zero-fill (vop)
   (let* ((writer (producer-vop (vop-args vop)))
-         ;; Take the last of the info arguments
-         ;; in case WORDS is also an info argument.
-         (last (car (last (vop-codegen-info vop))))
+         (info (first (vop-codegen-info vop)))
          (value
-          (if last
+          (if info
               (the (or sb-vm:word
                        (member :trap :unbound :safe-default :unsafe-default))
-                   last)
+                   info)
               (return-from elide-zero-fill))) ; :INITIAL-ELEMENT NIL
          (elidep
           (ecase (vop-name writer)

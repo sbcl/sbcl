@@ -249,78 +249,71 @@
             #-ubsan 0))))
 
 ;;; This logic was formerly in ALLOCATE-VECTOR-ON-STACK.
-;;; Choosing amongst 3 vops gets potentially better register allocation
-;;; by not wasting registers in the cases that don't use them.
-;;; (Actually now that :UNUSED-IF is an option, these can probably
-;;; all be combined into one vop which can indicate which temps aren't
-;;; used. When these vops were first written, it wasn't an option)
-(define-vop (splat-word)
+(define-vop (splat)
   (:translate splat)
-  (:args (vector :scs (descriptor-reg)))
-  (:info words value)
-  (:arg-types * (:constant (eql 1)) (:constant t))
-  (:results (result :scs (descriptor-reg)))
-  (:generator 1
-   (progn words) ; don't put it in :ignore, which gets inherited
-   (let ((bits (compute-splat-bits value)))
-     (aver (or (tn-p bits) (imm32-p bits)))
-     (inst mov :qword (object-slot-ea vector vector-data-offset other-pointer-lowtag) bits))
-   (move result vector)))
-
-(define-vop (splat-small splat-word)
-  (:arg-types * (:constant (integer 2 10)) (:constant t))
-  (:temporary (:sc complex-double-reg) pattern)
-  (:generator 5
-   (let ((bits (compute-splat-bits value)))
-     (cond ((and (eq bits null-tn) (eql words 2)) ; don't use XMM register
-            (storew null-tn vector vector-data-offset other-pointer-lowtag)
-            (storew null-tn vector (1+ vector-data-offset) other-pointer-lowtag))
-           (t
-            (cond ((eq bits null-tn)
-                   (inst movaps pattern (ea (- list-pointer-lowtag) null-tn)))
-                  ((/= bits 0) (inst movddup pattern (register-inline-constant :qword bits)))
-                  (t (inst xorps pattern pattern)))
-            (let ((data-addr (object-slot-ea vector vector-data-offset other-pointer-lowtag)))
-              (multiple-value-bind (quo rem) (truncate words 2)
-                (dotimes (i quo)
-                  (inst movaps data-addr pattern) ; 1 byte shorter encoding than movapd
-                  (setf data-addr (ea (+ (ea-disp data-addr) (* n-word-bytes 2))
-                                      (ea-base data-addr))))
-                (unless (zerop rem)
-                  (inst movsd data-addr pattern)))))))
-   (move result vector)))
-
-(define-vop (splat-any splat-word)
   ;; vector has to conflict with everything so that a tagged pointer
   ;; corresponding to RDI always exists
-  (:args (vector :scs (descriptor-reg) :to (:result 0))
+  (:args (vector :scs (descriptor-reg) :to (:result 0) :target result)
          (words :scs (unsigned-reg immediate) :target rcx))
   (:info value)
   (:arg-types * positive-fixnum (:constant t))
-  (:temporary (:sc any-reg :offset rdi-offset :from (:argument 0)
-               :to (:result 0)) rdi)
-  (:temporary (:sc any-reg :offset rcx-offset :from (:argument 1)
-               :to (:result 0)) rcx)
-  (:temporary (:sc any-reg :offset rax-offset :from :eval
-               :to (:result 0)) rax)
+  (:temporary (:sc complex-double-reg
+               :unused-if (or (not (constant-tn-p words))
+                              (not (<= 2 (tn-value words) 10))
+                              (and (null value) (eql (tn-value words) 2))))
+              pattern)
+  (:temporary (:sc any-reg :offset rdi-offset :from (:argument 0) :to (:result 0)
+               :unused-if (and (constant-tn-p words) (<= 0 (tn-value words) 10)))
+              rdi)
+  (:temporary (:sc any-reg :offset rcx-offset :from (:argument 1) :to (:result 0)
+               :unused-if (and (constant-tn-p words) (<= 0 (tn-value words) 10)))
+              rcx)
+  (:temporary (:sc any-reg :offset rax-offset :from :eval :to (:result 0)
+               :unused-if (and (constant-tn-p words) (<= 0 (tn-value words) 10)))
+              rax)
   (:results (result :scs (descriptor-reg)))
   (:generator 10
-   (inst lea rdi (object-slot-ea vector vector-data-offset other-pointer-lowtag))
-   (let ((bits (compute-splat-bits value)))
-     (cond ((and (eql bits 0)
-                 (constant-tn-p words)
-                 (typep (tn-value words) '(unsigned-byte 7)))
-            (zeroize rax)
-            (inst lea :dword rcx (ea (tn-value words) rax))) ; smaller encoding
+   (let ((bits (compute-splat-bits value))
+         (nwords (and (constant-tn-p words) (tn-value words))))
+     (cond ((eql nwords 0))
+           ((eql nwords 1)
+            (aver (or (tn-p bits) (imm32-p bits)))
+            (inst mov :qword (object-slot-ea vector vector-data-offset other-pointer-lowtag) bits))
+           ((and nwords (<= 2 nwords 10))
+            (cond ((and (eq bits null-tn) (eql nwords 2)) ; don't use XMM register
+                   (storew null-tn vector vector-data-offset other-pointer-lowtag)
+                   (storew null-tn vector (1+ vector-data-offset) other-pointer-lowtag))
+                  (t
+                   (cond ((eq bits null-tn)
+                          (inst movaps pattern (ea (- list-pointer-lowtag) null-tn)))
+                         ((/= bits 0)
+                          (inst movddup pattern (register-inline-constant :qword bits)))
+                         (t
+                          (inst xorps pattern pattern)))
+                   (let ((data-addr (object-slot-ea vector vector-data-offset other-pointer-lowtag)))
+                     (multiple-value-bind (quo rem) (truncate nwords 2)
+                       (dotimes (i quo)
+                         (inst movaps data-addr pattern) ; 1 byte shorter encoding than movapd
+                         (setf data-addr (ea (+ (ea-disp data-addr) (* n-word-bytes 2))
+                                             (ea-base data-addr))))
+                       (unless (zerop rem)
+                         (inst movsd data-addr pattern)))))))
            (t
-            ;; words could be in RAX, so read it first, then zeroize
-            (inst mov rcx (or (and (constant-tn-p words) (tn-value words)) words))
-            (if (eql bits 0) (zeroize rax) (inst mov rax bits)))))
-   (inst rep)
-   (inst stos :qword)
+            (inst lea rdi (object-slot-ea vector vector-data-offset other-pointer-lowtag))
+            (cond ((and (eql bits 0)
+                        nwords
+                        (typep nwords '(unsigned-byte 7)))
+                   (zeroize rax)
+                   (inst lea :dword rcx (ea nwords rax))) ; smaller encoding
+                  (t
+                   ;; words could be in RAX, so read it first, then zeroize
+                   (if nwords
+                       (inst mov rcx nwords)
+                       (move rcx words))
+                   (if (eql bits 0) (zeroize rax) (inst mov rax bits))))
+            (inst rep)
+            (inst stos :qword))))
    (move result vector)))
 
-(dolist (name '(splat-word splat-small splat-any))
-  ;; It wants a function, not a symbol
-  (setf (sb-c::vop-info-optimizer (template-or-lose name))
-        (lambda (vop) (sb-c::elide-zero-fill vop))))
+(setf (sb-c::vop-info-optimizer (template-or-lose 'splat))
+      (lambda (vop) (sb-c::elide-zero-fill vop)))
