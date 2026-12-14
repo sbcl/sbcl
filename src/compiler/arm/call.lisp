@@ -526,11 +526,9 @@
   (:arg-types positive-fixnum (:constant t) (:constant t))
   (:temporary (:sc unsigned-reg :offset nl2-offset) temp)
   (:info min max)
-  (:vop-var vop)
-  (:save-p :compute-only)
   (:generator 3
     (let ((err-lab
-           (generate-error-code vop 'invalid-arg-count-error nargs)))
+           (generate-error-code nil 'invalid-arg-count-error nargs)))
       (flet ((maybe-load-immediate (x)
                (let ((x (fixnumize x)))
                 (cond ((encodable-immediate x)

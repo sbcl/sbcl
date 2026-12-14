@@ -1764,7 +1764,6 @@
   (:info min max)
   (:vop-var vop)
   (:node-var node)
-  (:save-p :compute-only)
   (:generator 3
     RESTART
     ;; NOTE: copy-more-arg expects this to issue a CMP for min > 1
@@ -1772,7 +1771,9 @@
                                     (policy node (> debug 1))
                                     (cons (make-restart-location RESTART) max)))
            (err-lab
-             (generate-error-code vop 'invalid-arg-count-error nargs)))
+             (generate-error-code (and *location-context*
+                                       vop) ;; that way no debug location would be emitted
+                                  'invalid-arg-count-error)))
       (cond ((not min)
              (if (zerop max)
                  (inst test :dword nargs nargs)

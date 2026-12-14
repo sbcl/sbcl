@@ -1114,8 +1114,6 @@ default-value-8
   (:args (nargs :scs (any-reg)))
   (:arg-types positive-fixnum (:constant t) (:constant t))
   (:info min max)
-  (:vop-var vop)
-  (:save-p :compute-only)
   (:generator 3
     (macrolet ((b (cond)
                  `(progn
@@ -1125,7 +1123,7 @@ default-value-8
                          `(inst b ,cond err-lab))
                     (inst nop))))
      (let ((err-lab
-             (generate-error-code vop 'invalid-arg-count-error nargs)))
+             (generate-error-code nil 'invalid-arg-count-error nargs)))
        (cond ((not min)
               (inst cmp nargs (fixnumize max))
               (b :ne))

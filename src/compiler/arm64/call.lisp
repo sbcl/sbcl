@@ -926,14 +926,15 @@
   (:vop-var vop)
   (:node-var node)
   (:temporary (:sc unsigned-reg :offset nl0-offset) temp)
-  (:save-p :compute-only)
   (:generator 3
     RESTART
     (let* ((*location-context* (and max
                                     (policy node (> debug 1))
                                     (cons (make-restart-location RESTART) max)))
            (err-lab
-             (generate-error-code vop 'invalid-arg-count-error)))
+             (generate-error-code (and *location-context*
+                                       vop) ;; that way no debug location would be emitted
+                                  'invalid-arg-count-error)))
       (labels ((load-immediate (x)
                  (add-sub-immediate (fixnumize x))))
         (cond ((eql max 0)
@@ -1825,4 +1826,3 @@
     (move vals vals-arg)
     (move nvals nvals-arg)
     (invoke-asm-routine 'return-multiple tmp-tn :tail t)))
-

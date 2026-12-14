@@ -1362,11 +1362,9 @@
   (:args (nargs :scs (any-reg)))
   (:arg-types positive-fixnum (:constant t) (:constant t))
   (:info min max)
-  (:vop-var vop)
-  (:save-p :compute-only)
   (:generator 3
     (let ((err-lab
-            (generate-error-code vop 'invalid-arg-count-error nargs)))
+            (generate-error-code nil 'invalid-arg-count-error nargs)))
       (flet ((check-min ()
                (cond ((= min 1)
                       (inst test nargs nargs)

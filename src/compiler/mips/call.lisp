@@ -1196,17 +1196,14 @@ default-value-8
   (:temporary (:scs (unsigned-reg)) temp)
   (:arg-types positive-fixnum (:constant t) (:constant t))
   (:info min max)
-  (:vop-var vop)
-  (:save-p :compute-only)
   (:generator 3
    (cond
      ((not min) ; fixed args
       (unless (zerop max) (inst li temp (fixnumize max)))
-      (note-this-location vop :internal-error)
       (inst tne nargs (if (zerop max) zero-tn temp) invalid-arg-count-trap))
      (t
       (let ((err-lab
-             (generate-error-code vop 'invalid-arg-count-error nargs)))
+             (generate-error-code nil 'invalid-arg-count-error nargs)))
        (cond ((not min)
               (cond ((zerop max)
                      (inst bne nargs err-lab))
