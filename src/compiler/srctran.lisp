@@ -4859,17 +4859,17 @@
 
 ;; (* (- x) (- y)) => (* x y)
 (defun remove-paired-negate (x y node &optional minus-zero-ignored float-result)
-  (let ((nx (negate-lvar x node :test t)))
+  (let ((nx (negate-lvar x node :test t :minus-zero-ignored t)))
     (when nx
-      (let ((ny (negate-lvar y node :test t)))
-        (when (and nx ny
+      (let ((ny (negate-lvar y node :test t :minus-zero-ignored t)))
+        (when (and ny
                    (or (eq nx '%negate)
                        (eq ny '%negate))
                    (or minus-zero-ignored
                        (eq (float-contagion-for-negate x y float-result) t)
                        (minus-zero-ignored-p node)))
-          (aver (and (negate-lvar x node)
-                     (negate-lvar y node)))
+          (aver (and (negate-lvar x node :minus-zero-ignored t)
+                     (negate-lvar y node :minus-zero-ignored t)))
           t)))))
 
 ;;; Remove negate and abs
