@@ -1031,11 +1031,8 @@ the UNIX epoch (January 1st 1970)."
   (defun get-internal-real-time ()
     (with-alien ((base (struct timespec) :extern "lisp_init_time"))
       (multiple-value-bind (c-sec c-nsec)
-          ;; By scaling down we end up with far less resolution than clock-realtime
-          ;; offers, and COARSE is about twice as fast, so use that, but only for linux.
-          ;; BSD has something similar.
           #+os-provides-clock-gettime
-          (!clock-gettime #+linux clock-monotonic-coarse #-linux clock-monotonic)
+          (!clock-gettime clock-monotonic)
           #-os-provides-clock-gettime
           (multiple-value-bind (c-sec c-usec) (get-time-of-day) (values c-sec (* c-usec 1000)))
 

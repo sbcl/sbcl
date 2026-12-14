@@ -828,13 +828,7 @@ initialize_lisp(int argc, char *argv[], char *envp[])
 #endif
 #ifdef LISP_FEATURE_UNIX
 #ifdef LISP_FEATURE_OS_PROVIDES_CLOCK_GETTIME
-    clock_gettime(
-#ifdef LISP_FEATURE_LINUX
-        CLOCK_MONOTONIC_COARSE
-#else
-        CLOCK_MONOTONIC
-#endif
-        , &lisp_init_time);
+    clock_gettime(CLOCK_MONOTONIC, &lisp_init_time);
 #else
     struct timeval tv;
     gettimeofday(&tv, NULL);
