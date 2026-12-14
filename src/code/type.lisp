@@ -1518,19 +1518,24 @@
          ;; the ordinary case: we dispatch to type methods
          (%type-intersection2 type1 type2))))))
 
-;;; a test useful for checking whether a derived type matches a
-;;; declared type
+;;; Historically intended for checking whether a derived type matches a
+;;; declared type (hence NIL is treated as compatible with any type, and
+;;; if T is a subtype of either type we return (VALUES T T)).
 ;;;
-;;; The first value is true unless the types don't intersect and
-;;; aren't equal. The second value is true if the first value is
-;;; definitely correct. NIL is considered to intersect with any type.
-;;; If T is a subtype of either type, then we also return T, T. This
-;;; way we recognize that hairy types might intersect with T.
+;;; Despite the name and two-value return convention:
+;;; - Unknown returns (VALUES T NIL) -- the *opposite* polarity of SUBTYPEP.
+;;; - Primary NIL is the only provable answer (always paired with T:
+;;;   "provably disjoint, and neither argument is *EMPTY-TYPE*").
+;;; - Primary T -- even (VALUES T T) -- does NOT mean "provably intersects":
+;;;   *EMPTY-TYPE* vs anything returns (T, T), and unsimplified INTERSECTION-TYPE
+;;;   results do too. E.g.,
+;;;     (types-equal-or-intersect (specifier-type '(and fixnum (satisfies oddp)))
+;;;                               (specifier-type '(satisfies evenp)))
+;;;   counterintuitively returns (T, T) despite being empty.
 ;;;
-;;; Well now given the statement above that this is "useful for ..."
-;;; a particular thing, I see how treating *empty-type* magically could
-;;; be useful, however given all the _other_ calls to this function within
-;;; this file, it seems suboptimal, because logically it is wrong.
+;;; So think of this as "types **COULD** intersect", ignoring edge cases
+;;; involving empty-type, which mathematically intersects nothing,
+;;; but we say intersects everything.
 (defun types-equal-or-intersect (type1 type2)
   (declare (type ctype type1 type2))
   (if (or (eq type1 *empty-type*) (eq type2 *empty-type*))
