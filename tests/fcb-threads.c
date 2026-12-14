@@ -29,7 +29,7 @@ void* perftest_thread(void* void_arg)
 #endif
 {
     struct thread_arg* arg = void_arg;
-    int (*lispfun)() = arg->funkyfun;
+    int (*lispfun)(void) = arg->funkyfun;
     int ncalls = arg->n_calls;
     int i;
     for (i=0; i<ncalls; ++i) lispfun();
@@ -162,6 +162,11 @@ void prepare_exit_test(int seconds)
 #endif
 
 #if defined __linux__ && (defined __x86_64__ || defined __aarch64__)
+/* Stubs with matching C prototypes so Lisp callbacks can copy their
+ * compiler-generated KCFI type IDs when compiled with -fsanitize=kcfi. */
+int kcfi_perftestcb(void) { return 42; }
+int kcfi_testcb(char *s, double d) { return s ? (int)d + s[0] : (int)d; }
+
 /* Simulate a KCFI-instrumented C function with a known 32-bit type ID
  * at -4 bytes from the entry point. */
 __asm__(".pushsection .text\n"

@@ -270,6 +270,9 @@ typedef long long (*large_struct_callback)(struct large_align_8 s);
 
 /* Callback type taking two small structs (like CXCursor pattern) */
 typedef long long (*two_structs_callback)(struct small_align_8 s1, struct small_align_8 s2);
+long long two_structs_sum(struct small_align_8 s1, struct small_align_8 s2) {
+  return s1.m0 + s1.m1 + s2.m0 + s2.m1;
+}
 
 /* Callback type taking a struct with floats */
 typedef double (*float_struct_callback)(struct two_doubles s);

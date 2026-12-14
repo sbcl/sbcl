@@ -42,6 +42,8 @@
   (assert (= (sb-sys:sap-ref-32 (alien-sap (alien-callable-function 'perftestcb)) -4)
              #x12345678)))
 (defun trivial-call-test (n)
+  ;; Install the real compiler-generated type ID before invoking perftestcb
+  (sb-alien:ensure-kcfi-callable 'perftestcb "kcfi_perftestcb")
   (with-alien ((testfun (function int system-area-pointer int) :extern "minimal_perftest"))
     (alien-funcall testfun (alien-sap (alien-callable-function 'perftestcb)) n)))
 
@@ -112,6 +114,7 @@
 (defglobal *keepon* t)
 (defglobal *n-gcs* 0)
 
+(sb-alien:ensure-kcfi-callable 'testcb "kcfi_testcb")
 (defun f (n-trials n-threads n-calls enable-gcing)
   (dotimes (trialno n-trials)
     (setq *n-gcs* 0)

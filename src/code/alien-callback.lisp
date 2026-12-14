@@ -356,7 +356,7 @@ function value."
                         (make-alien-pointer-type))
           (cast (alien-callable-function lisp-name) (* t)))))
 
-#+(or arm64 x86-64)
+#+(and linux (or arm64 x86-64))
 (progn
 ;;; Support for a cutting-edge design for lisp callbacks that can be invoked from
 ;;; KCFI-hardened (kernel control-flow-integrity) foreign code. Since calculation of
@@ -389,12 +389,20 @@ function value."
     ;; both #+arm64 and #+x86-64 place the ID at -4 from the entry address
     (setf (sap-ref-32 my-sap -4) (sap-ref-32 (int-sap definedp) -4))))
 
+(fmakunbound 'reinstall-kcfi-type-ids)
+(defun reinstall-kcfi-type-ids ()
+  (dolist (pair *kcfi-type-ids-to-copy*)
+    (copy-kcfi-type-id (car pair) (cdr pair)))))
+
 ;;; The way you use this is:
 ;;;   (ENSURE-KCFI-CALLABLE 'my-alien-callable "my_c_dummy")
 ;;; and in C++:
 ;;;   extern "C" { return_type my_c_dummy(arg_type) {return something;} }
 (export 'ensure-kcfi-callable)
 (defun ensure-kcfi-callable (callable-name copy-id-from)
+  (declare (ignorable callable-name copy-id-from))
+  ;; On arm64 mac this would fail because it tries to write into static code space.
+  #+(and linux (or arm64 x86-64))
   (let ((alien-index (sb-impl::ensure-alien-linkage-index copy-id-from nil)))
     (copy-kcfi-type-id callable-name alien-index)
     ;; if the CALLABLE-NAME was valid, then preserve the association
@@ -403,11 +411,6 @@ function value."
               (rplacd it alien-index))
              (t
               (push (cons callable-name alien-index) *kcfi-type-ids-to-copy*))))))
-
-(fmakunbound 'reinstall-kcfi-type-ids)
-(defun reinstall-kcfi-type-ids ()
-  (dolist (pair *kcfi-type-ids-to-copy*)
-    (copy-kcfi-type-id (car pair) (cdr pair)))))
 
 ;;; Changing the entry point of an alien linkage table entry allows testing without
 ;;; the foreign library, or mocking of foreign routines. This is more powerful than

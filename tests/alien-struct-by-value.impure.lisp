@@ -439,6 +439,17 @@
       (assert (= (deref (slot result 'arr) 1) 20.0))
       (assert (= (deref (slot result 'arr) 2) 30.0)))))
 
+(defmacro with-kcfi-callable-like (c-fun-name ((callable-var . definition)) &body body)
+  `(with-alien-callable ((,callable-var . ,definition))
+     (let ((copied-c-fun (the (not null) (sb-sys:find-foreign-symbol-address ,c-fun-name))))
+       (declare (ignorable copied-c-fun))
+       ;; Copy the type ID from a C function with matching signature so callbacks
+       ;; work when the shared library is compiled with -fsanitize=kcfi.
+       #+(and linux (or arm64 x86-64))
+       (setf (sb-sys:sap-ref-32 (alien-sap ,callable-var) -4)
+             (sb-sys:sap-ref-32 (sb-sys:int-sap copied-c-fun) -4)))
+     ,@body))
+
 ;;;; Callback tests for struct-by-value parameters
 ;;;; These test receiving structs by value in Lisp callbacks called from C
 
@@ -456,7 +467,7 @@
 
 ;;; Test callback with small struct parameter (16 bytes, passed in registers)
 (with-test (:name :callback-struct-small)
-  (with-alien-callable
+  (with-kcfi-callable-like "small_align_8_get_m0"
       ((cb (integer 64) ((s (struct small-align-8)))
          (+ (slot s 'm0) (slot s 'm1))))
     (assert (= (call-with-small-struct (alien-sap cb) 10 20) 30))
@@ -465,7 +476,7 @@
 
 ;;; Test callback with large struct parameter (128 bytes, passed on stack)
 (with-test (:name :callback-struct-large)
-  (with-alien-callable
+  (with-kcfi-callable-like "large_align_8_get_m0"
       ((cb (integer 64) ((s (struct large-align-8)))
          (+ (slot s 'm0) (slot s 'm1) (slot s 'm2) (slot s 'm3))))
     (assert (= (call-with-large-struct (alien-sap cb) 1 2 3 4) 10))
@@ -474,7 +485,7 @@
 
 ;;; Test callback with two struct parameters (like clang_visitChildren pattern)
 (with-test (:name :callback-struct-two-structs)
-  (with-alien-callable
+  (with-kcfi-callable-like "two_structs_sum"
       ((cb (integer 64) ((s1 (struct small-align-8))
                          (s2 (struct small-align-8)))
          (+ (slot s1 'm0) (slot s1 'm1)
@@ -484,7 +495,7 @@
 
 ;;; Test callback with float struct parameter (SSE registers)
 (with-test (:name :callback-struct-floats)
-  (with-alien-callable
+  (with-kcfi-callable-like "two_doubles_sum"
       ((cb double ((s (struct two-doubles)))
          (+ (slot s 'd0) (slot s 'd1))))
     (assert (= (call-with-float-struct (alien-sap cb) 1.5d0 2.5d0) 4.0d0))
@@ -500,7 +511,7 @@
 
 ;;; Test callback returning small struct (16 bytes, in registers)
 (with-test (:name :callback-struct-return-small)
-  (with-alien-callable
+  (with-kcfi-callable-like "small_align_8_return"
       ((cb (struct small-align-8) ((v0 (integer 64)) (v1 (integer 64)))
          (with-alien ((s (struct small-align-8)))
            (setf (slot s 'm0) v0)
@@ -515,7 +526,7 @@
 
 ;;; Test callback returning struct with doubles (SSE registers)
 (with-test (:name :callback-struct-return-doubles)
-  (with-alien-callable
+  (with-kcfi-callable-like "two_doubles_return"
       ((cb (struct two-doubles) ((d0 double) (d1 double))
          (with-alien ((s (struct two-doubles)))
            (setf (slot s 'd0) d0)
@@ -530,7 +541,7 @@
 
 ;;; Test callback returning large struct (24 bytes, via hidden pointer)
 (with-test (:name :callback-struct-return-large)
-  (with-alien-callable
+  (with-kcfi-callable-like "medium_align_8_return"
       ((cb (struct medium-align-8) ((v0 (integer 64)) (v1 (integer 64)) (v2 (integer 64)))
          (with-alien ((s (struct medium-align-8)))
            (setf (slot s 'm0) v0)
@@ -672,7 +683,7 @@
 
 ;;; Test callback with union parameter
 (with-test (:name :callback-union-parameter)
-  (with-alien-callable
+  (with-kcfi-callable-like "small_union_get_int"
       ((cb (integer 64) ((u (union small-union)))
          (slot u 'as-int)))
     (assert (= (call-with-small-union (alien-sap cb) 42) 42))
@@ -680,7 +691,7 @@
 
 ;;; Test callback returning union
 (with-test (:name :callback-union-return)
-  (with-alien-callable
+  (with-kcfi-callable-like "small_union_from_int"
       ((cb (union small-union) ((val (integer 64)))
          (with-alien ((u (union small-union)))
            (setf (slot u 'as-int) val)
