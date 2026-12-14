@@ -1124,6 +1124,12 @@
                ((and (eq (car types) (specifier-type 'vector))
                      (not (cdr types))
                      (widetag-test sb-vm::+vector-widetags+)))
+               ((and (eq (car types) (specifier-type 'simple-array))
+                     (not (cdr types))
+                     (eq (car negated) (specifier-type 'vector))
+                     (not (cdr negated)))
+                ;; All non-vector simple-arrays have the same widetag
+                `(%other-pointer-subtype-p ,object '(,sb-vm:simple-array-widetag)))
                ;; Extract (and symbol (not null))
                ((and (memq (specifier-type 'symbol) types)
                      (let* ((mtype (find-if #'member-type-p negated))
@@ -2240,6 +2246,9 @@
 
 (deftransform sequencep ((x) ((not extended-sequence)))
   `(typep x '(or list vector)))
+
+(deftransform simple-array-p ((x) ((not vector)) * :important nil)
+  `(%other-pointer-subtype-p x '(,sb-vm:simple-array-widetag)))
 
 ;;; See if we can strength-reduce (EQ (TYPE-OF A) (TYPE-OF B)) on structure-objects.
 ;;; This transform is not valid if the objects could be STANDARD-OBJECT because
