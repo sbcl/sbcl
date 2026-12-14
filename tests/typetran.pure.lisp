@@ -111,3 +111,13 @@
     (((make-array 1 :element-type 'fixnum)) nil)
     (((make-array 1 :adjustable t)) t)
     (((make-array 1 :element-type 'fixnum :adjustable t)) t)))
+
+(with-test (:name :test-array-dimensions)
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x)
+         (declare ((or fixnum (simple-array t (* *))) x))
+         (typep x '(simple-array t (1 2))))
+    ((0) nil)
+    ((#2A((0 0))) t)
+    ((#2A((0))) nil)))

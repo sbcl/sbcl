@@ -1395,18 +1395,24 @@
             (object-rank (unless (eq object-dims '*)
                            (length object-dims))))
        (cond ((cdr dims)
-              (values `(,@(unless (eql object-rank (length dims))
-                            (if (and simple-array-header-p
-                                     (vop-existsp :translate simple-array-header-of-rank-p)
-                                     (eq (array-type-dimensions stype) '*))
-                                `((simple-array-header-of-rank-p ,original-obj ,(length dims)))
-                                `(,(if simple-array-header-p
-                                       `(simple-array-header-p ,original-obj)
-                                       `(arrayp ,original-obj))
-                                  ,@(when (eq (array-type-dimensions stype) '*)
-                                      (if (vop-existsp :translate array-rank=)
-                                          `((array-rank= ,obj ,(length dims)))
-                                          `((= (array-rank ,obj) ,(length dims))))))))
+              (values `(,@(cond ((not (eql object-rank (length dims)))
+                                 (if (and simple-array-header-p
+                                          (vop-existsp :translate simple-array-header-of-rank-p)
+                                          (eq (array-type-dimensions stype) '*))
+                                     `((simple-array-header-of-rank-p ,original-obj ,(length dims)))
+                                     `(,(if simple-array-header-p
+                                            `(simple-array-header-p ,original-obj)
+                                            `(arrayp ,original-obj))
+                                       ,@(when (eq (array-type-dimensions stype) '*)
+                                           (if (vop-existsp :translate array-rank=)
+                                               `((array-rank= ,obj ,(length dims)))
+                                               `((= (array-rank ,obj) ,(length dims))))))))
+                                ((not (csubtypep object-type
+                                                 (if simple-array-header-p
+                                                     (specifier-type 'simple-array)
+                                                     (specifier-type 'array))))
+                                 `((,(if simple-array-header-p 'simple-array-p 'arrayp)
+                                    ,original-obj))))
                         ,@(loop for d in dims
                                 for i from 0
                                 unless (or (eq '* d)
