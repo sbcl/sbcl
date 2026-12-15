@@ -841,13 +841,28 @@
   (unless (bind-p node)
     (aver (eq (node-lvar node) lvar)))
   (let ((dest (lvar-dest lvar))
-        ctran)
+        ctran
+        mark
+        (steps 0)
+        (limit 1))
+    (declare (fixnum steps limit))
     (tagbody
      :next
        (setf ctran (node-next node))
      :next-ctran
        (cond (ctran
               (setf node (ctran-next ctran))
+              ;; A loop made up only of "uninteresting" nodes doesn't
+              ;; lead to DEST, which may be in dead code that isn't
+              ;; deleted yet. Stop when coming to a node again,
+              ;; found by comparing with the node reached after 1,
+              ;; 3, 7, ... steps (Brent's cycle detection).
+              (cond ((eq node mark)
+                     (return-from almost-immediately-used-p nil))
+                    ((= (incf steps) limit)
+                     (setf mark node
+                           limit (* limit 2)
+                           steps 0)))
               (if (eq node dest)
                   (return-from almost-immediately-used-p t)
                   (let ((node-lvar (and (valued-node-p node)
@@ -908,9 +923,7 @@
                        (unless no-effect
                          (go :next)))))))
              (t
-              ;; Loops shouldn't cause a problem, either it will
-              ;; encounter a not "uninteresting" node, or the destination
-              ;; will be unreachable anyway.
+              ;; Loops are stopped above.
               (let ((start (block-start (first (block-succ (node-block node))))))
                 (when start
                   (setf ctran start)

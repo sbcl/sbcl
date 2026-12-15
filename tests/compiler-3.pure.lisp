@@ -1600,3 +1600,46 @@
      (declare ((member 10 16) r))
      (parse-integer a :end 2 :radix r))
    (values (integer -15 255) (integer 1 2) &optional)))
+
+(with-test (:name :almost-immediately-used-p-unreachable-dest)
+  (checked-compile
+   `(lambda (a)
+      (let ((b 4))
+        (tagbody
+         top
+           (let ((c (+ b 1)))
+             (1+ a)
+             (if a
+                 (go top))
+             (loop
+              (if *
+                  (return))
+              (setq a c)))
+           (setq b a)
+           (go top)))))
+  (checked-compile
+   `(lambda (a)
+      (let ((b 4))
+        (labels ((f ()
+                   (let ((c (+ b 1)))
+                     (1+ a)
+                     (if a
+                         (f)
+                         (progn
+                           (loop
+                            (if *
+                                (return))
+                            (setq a c))
+                           (setq b a)
+                           (f))))))
+          (f)))))
+  ;; The walk doesn't come back to the node it started from.
+  (checked-compile
+   `(lambda (x)
+      (let ((r (car x)))
+        (labels ((f ()
+                   (labels ((g () x))
+                     (g))
+                   (f)))
+          (f))
+        r))))
