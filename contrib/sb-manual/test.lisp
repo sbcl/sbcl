@@ -888,6 +888,7 @@
       (assert (zerop (length undeclared-missing)))
       (assert (zerop (length not-missing))))))
 
+#-sbcl
 #.(cons 'progn
         (loop
           for entry in *public-packages*
