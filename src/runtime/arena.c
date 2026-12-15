@@ -468,7 +468,7 @@ long arena_bytes_used(lispobj arena_taggedptr)
 }
 
 int scavenge_arenas = 1;
-void gc_scavenge_arenas()
+void gc_scavenge_arenas(void (*scan)(lispobj*, lispobj*))
 {
     if (!scavenge_arenas) {
       if (gencgc_verbose) fprintf(stderr, "GC will NOT scavenge arena contents\n");
@@ -491,23 +491,11 @@ void gc_scavenge_arenas()
                     if (gencgc_verbose)
                         fprintf(stderr, "Arena @ %p: scavenging %p..%p\n",
                                 a, block->allocator_base, block->freeptr);
-#ifdef LISP_FEATURE_MARK_REGION_GC
-                    mr_trace_bump_range((lispobj*)block->allocator_base, (lispobj*)block->freeptr);
-#else
-                    heap_scavenge((lispobj*)block->allocator_base, (lispobj*)block->freeptr);
-#endif
+                    scan((lispobj*)block->allocator_base, (lispobj*)block->freeptr);
                 } while ((block = block->next) != NULL);
                 for ( block = (void*)a->uw_huge_objects ; block ; block = block->next ) {
                     lispobj* obj = (lispobj*)block->allocator_base;
-#ifdef LISP_FEATURE_MARK_REGION_GC
-                    // fprintf(stderr, "arena huge object @ %p: %lx %lx\n", obj, obj[0], obj[1]);
-                    // probably could call trace_other_object directly here?
-                    lispobj* end = obj + object_size(obj);
-                    mr_trace_bump_range(obj, end);
-#else
-                    lispobj header = *obj;
-                    scavtab[header_widetag(header)](obj, header);
-#endif
+                    scan(obj, obj + object_size(obj));
                 }
             }
             chain = a->link;

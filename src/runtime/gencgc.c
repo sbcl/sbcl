@@ -3602,6 +3602,9 @@ garbage_collect_generation(generation_index_t generation, int raise,
 #ifdef LISP_FEATURE_PERMGEN
         remember_all_permgen();
 #endif
+#ifdef LISP_FEATURE_SYSTEM_TLABS
+        gc_scavenge_arenas(enqueue_static_like_range);
+#endif
         extern void execute_full_mark_phase();
         extern void execute_full_sweep_phase();
         execute_full_mark_phase();
@@ -3629,8 +3632,7 @@ garbage_collect_generation(generation_index_t generation, int raise,
     if (TEXT_SPACE_START) heap_scavenge((lispobj*)TEXT_SPACE_START, text_space_highwatermark);
 #endif
 #ifdef LISP_FEATURE_SYSTEM_TLABS
-    extern void gc_scavenge_arenas();
-    gc_scavenge_arenas();
+    gc_scavenge_arenas(heap_scavenge);
 #endif
 
     /* All generations but the generation being GCed need to be

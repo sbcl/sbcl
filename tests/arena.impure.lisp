@@ -755,3 +755,16 @@
       (assert (sb-kernel:simple-fun-p fun))
       (let ((name (sb-kernel:%simple-fun-name fun)))
         (assert (sb-ext:heap-allocated-p name))))))
+
+(defun weak-pointer-to-arena-referent (arena)
+  (let ((string (make-string 3 :initial-element #\a)))
+    (values (make-weak-pointer string)
+            ;; returned so that it isn't deleted as unused
+            (with-arena (arena) (list string)))))
+(test-util:with-test (:name :non-moving-gc-keeps-arena-referents)
+  (let* ((a (new-arena 1048576))
+         (wp (weak-pointer-to-arena-referent a)))
+    (sb-sys:scrub-control-stack) ; so that only the arena refers to the string
+    (gc :gen (1+ +pseudo-static-generation+))
+    (assert (weak-pointer-value wp))
+    (destroy-arena a)))

@@ -242,7 +242,7 @@ void prepare_for_full_mark_phase()
     fullcgcmarks = (void*)os_allocate(markbits_size);
 }
 
-static void enqueue_static_like_range(lispobj* where, lispobj* end)
+void enqueue_static_like_range(lispobj* where, lispobj* end)
 {
     while (where < end) {
         lispobj obj = compute_lispobj(where);
