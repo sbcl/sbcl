@@ -308,7 +308,8 @@
     (assert (not (ctu:find-named-callees
                   (compile nil `(lambda (instance location old new)
                                   (compare-and-swap (,accessor instance location)
-                                                    old new))))))))
+                                                    old new)))
+                  :name `(cas ,accessor))))))
 
 ;;; SLOT-VALUE
 
