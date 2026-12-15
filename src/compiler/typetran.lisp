@@ -2440,7 +2440,7 @@
         (def sb-vm:complex-single-float-widetag '(complex single-float))
         (def sb-vm:complex-double-float-widetag '(complex double-float))
 
-        (def sb-vm:symbol-widetag 'symbol)
+        (def sb-vm:symbol-widetag '(and symbol (not null)))
         (def sb-vm:sap-widetag 'system-area-pointer)
         (def sb-vm:code-header-widetag 'code-component)
         (def sb-vm:instance-widetag 'instance)
