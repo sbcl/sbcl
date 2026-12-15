@@ -577,7 +577,7 @@ static int valid_arena_obj_ptr_p(lispobj ptr)
     return is_header(*native_pointer(ptr));
 }
 
-static void __attribute__((unused))
+static void __attribute__((unused)) NO_SANITIZE_ADDRESS NO_SANITIZE_MEMORY
 scan_thread_control_stack(lispobj* start, lispobj* end, lispobj lispthread)
 {
     lispobj* where = start;
@@ -854,10 +854,11 @@ void consider_potential_root(os_context_register_t word, void* void_arg)
     if (taggedptr) r = hopscotch_put(arg->roots, taggedptr, 1);
 }
 
-void determine_stack_roots(struct thread* th,
-                           lispobj* cur_thread_approx_stackptr,
-                           struct arena* arena,
-                           struct hopscotch_table* roots)
+void NO_SANITIZE_ADDRESS NO_SANITIZE_MEMORY
+determine_stack_roots(struct thread* th,
+                      lispobj* cur_thread_approx_stackptr,
+                      struct arena* arena,
+                      struct hopscotch_table* roots)
 {
     struct visitor_arg arg = {arena, roots, 1};
     bool is_cur_thread = (th == get_sb_vm_thread());
