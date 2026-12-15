@@ -7858,6 +7858,7 @@
 ;;; Do a check for fixnum and a fixnum comparison if the range is
 ;;; already restricted to a fixnum on one side.
 (macrolet ((def (name x y type-x type-y check-range &optional non-fixnum)
+               (declare (ignorable non-fixnum))
                `(deftransform ,name ((,x ,y) (,type-x ,type-y) * :node node :important nil)
                   (cond ((double-word-sized-lvar-p i)
                          (give-up-ir1-transform))
