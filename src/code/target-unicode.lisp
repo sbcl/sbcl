@@ -831,7 +831,7 @@ disappears when accents are placed on top of it, and NIL otherwise."
 (defun char-titlecase (char)
   (unless (has-case-p char) (return-from char-titlecase (list char)))
   (or (find-in-perfect-hashmap char "titlecases" t
-                               (lambda (x)  (mapcar #'code-char (ensure-list (cdr x)))))
+                               (lambda (x) (mapcar #'code-char (ensure-list (cdr x)))))
       (char-uppercase char)))
 
 
@@ -855,15 +855,18 @@ disappears when accents are placed on top of it, and NIL otherwise."
                     (lambda (x) (mapcar #'code-char (ensure-list (cdr x)))))
       (char-lowercase char)))
 
-(defun string-somethingcase (fn string special-fn)
-  (let (result (len (length string)))
-    (loop for index from 0 below len
-       for char = (char string index)
-       for cased = (or (funcall special-fn char index len)
-                       (funcall fn char))
-       do (loop for c in (remove :none cased) do (push c result)))
-    (setf result (nreverse result))
-    (coerce result 'string)))
+(defun string-somethingcase (fn string special-fn &key (start 0) end)
+  (let (result
+        (end (or end
+                 (length string))))
+    (loop for index from start below end
+          for char = (char string index)
+          for cased = (or (funcall special-fn char index end)
+                          (funcall fn char))
+          do (loop for c in cased
+                   unless (eq c :none)
+                   do (push c result)))
+    (coerce (nreverse result) 'string)))
 
 (defun get-user-locale ()
   (let ((raw-locale
@@ -906,7 +909,7 @@ Win32 only)."
           (list (code-char #x0130)))
          (t nil)))))
 
-(defun lowercase (string &key locale)
+(defun lowercase (string &key locale (start 0) end)
   "Return the full lowercase of STRING according to the Unicode standard.
 The result is not guaranteed to have the same length as the input.
 :LOCALE has the same semantics as the :LOCALE argument to UPPERCASE."
@@ -915,64 +918,66 @@ The result is not guaranteed to have the same length as the input.
    #'char-lowercase string
    #-sb-unicode (constantly nil)
    #+sb-unicode
-   #'(lambda (char index len)
+   #'(lambda (char index end)
        (cond
          ((and (char= char (code-char #x03A3))
-               (loop for i from (1- index) downto 0
-                  for c = (char string i)
-                  do (cond ((cased-p c) (return t))
-                           ((case-ignorable-p c))
-                           (t (return nil)))
-                  finally (return nil))
-               (loop for i from (1+ index) below len
-                  for c = (char string i)
-                  do (cond ((cased-p c) (return nil))
-                           ((case-ignorable-p c))
-                           (t (return t)))
-                  finally (return t)))
+               (loop for i from (1- index) downto start
+                     for c = (char string i)
+                     do (cond ((cased-p c) (return t))
+                              ((case-ignorable-p c))
+                              (t (return nil)))
+                     finally (return nil))
+               (loop for i from (1+ index) below end
+                     for c = (char string i)
+                     do (cond ((cased-p c) (return nil))
+                              ((case-ignorable-p c))
+                              (t (return t)))
+                     finally (return t)))
           (list (code-char #x03C2)))
-       ((eql locale :lt)
-        (mapcar
-         #'code-char
-         (cdr (or
-               (assoc (char-code char)
-                      '((#x00CC . (#x0069 #x0307 #x0300))
-                        (#x00CD . (#x0069 #x0307 #x0301))
-                        (#x0128 . (#x0069 #x0307 #x0303))))
-               (and (loop for i from (1+ index) below len
-                       for c = (char string i)
-                       do (case (combining-class c)
-                            (230 (return t))
-                            (0 (return nil))
-                            (t t))
-                       finally (return nil))
-                    (assoc (char-code char)
-                           '((#x0049 . (#x0069 #x0307))
-                             (#x004A . (#x006A #x0307))
-                             (#x012E . (#x012F #x0307)))))))))
-       ((or (eql locale :tr) (eql locale :az))
-        (cond
-          ((char= char (code-char #x0130)) (list #\i))
-          ((and (char= char (code-char #x0307))
-                (loop for i from (1- index) downto 0
-                   for c = (char string i)
-                   do (case (combining-class c)
-                        (0 (return (char= c #\I)))
-                        (230 (return nil))
-                        (t t))
-                   finally (return nil)))
-           '(:none))
-          ((and (char= char #\I)
-                (loop for i from (1+ index) below len
-                   for c = (char string i)
-                   do (case (combining-class c)
-                        (0 (return t))
-                        (230 (return (char/= c (code-char #x0307))))
-                        (t t))
-                   finally (return t)))
-           (list (code-char #x0131)))
-          (t nil)))
-       (t nil)))))
+         ((eql locale :lt)
+          (mapcar
+           #'code-char
+           (cdr (or
+                 (assoc (char-code char)
+                        '((#x00CC . (#x0069 #x0307 #x0300))
+                          (#x00CD . (#x0069 #x0307 #x0301))
+                          (#x0128 . (#x0069 #x0307 #x0303))))
+                 (and (loop for i from (1+ index) below end
+                            for c = (char string i)
+                            do (case (combining-class c)
+                                 (230 (return t))
+                                 (0 (return nil))
+                                 (t t))
+                            finally (return nil))
+                      (assoc (char-code char)
+                             '((#x0049 . (#x0069 #x0307))
+                               (#x004A . (#x006A #x0307))
+                               (#x012E . (#x012F #x0307)))))))))
+         ((or (eql locale :tr) (eql locale :az))
+          (cond
+            ((char= char (code-char #x0130)) (list #\i))
+            ((and (char= char (code-char #x0307))
+                  (loop for i from (1- index) downto start
+                        for c = (char string i)
+                        do (case (combining-class c)
+                             (0 (return (char= c #\I)))
+                             (230 (return nil))
+                             (t t))
+                        finally (return nil)))
+             '(:none))
+            ((and (char= char #\I)
+                  (loop for i from (1+ index) below end
+                        for c = (char string i)
+                        do (case (combining-class c)
+                             (0 (return t))
+                             (230 (return (char/= c (code-char #x0307))))
+                             (t t))
+                        finally (return t)))
+             (list (code-char #x0131)))
+            (t nil)))
+         (t nil)))
+   :start start
+   :end end))
 
 (defun titlecase (string &key locale)
   "Return the titlecase of STRING. The resulting string can
@@ -981,27 +986,28 @@ be longer than the input.
   (when (eq locale t) (setf locale (get-user-locale)))
   (let ((words (words string))
         (cased nil))
-   (loop for word in words
-      for first-cased = (or (position-if #'cased-p word) 0)
-      for pre = (subseq word 0 first-cased)
-      for initial = (char word first-cased)
-      for rest = (subseq word (1+ first-cased))
-      do (let ((up (char-titlecase initial)) (down (lowercase rest)))
-           #+sb-unicode
-           (when (and (or (eql locale :tr) (eql locale :az))
-                      (eql initial #\i))
-             (setf up (list (code-char #x0130))))
-           #+sb-unicode
-           (when (and (eql locale :lt)
-                      (soft-dotted-p initial)
-                      (eql (find-if
-                                  #'(lambda (c)
-                                      (or (eql (combining-class c) 0)
-                                          (eql (combining-class c) 230))) down)
-                           (code-char #x0307)))
-             (setf down (delete (code-char #x0307) down :count 1)))
-           (push (concatenate 'string pre up down) cased)))
-   (apply #'concatenate 'string (nreverse cased))))
+    (loop for word in words
+          for first-cased = (or (position-if #'cased-p word) 0)
+          for initial = (char word first-cased)
+          do (let ((up (char-titlecase initial))
+                   (down (lowercase word :start (1+ first-cased))))
+               #+sb-unicode
+               (progn
+                 (cond ((or (eql locale :tr) (eql locale :az))
+                        (when (eql initial #\i)
+                          (setf up `(,(code-char #x0130)))))
+                       ((and (eql locale :lt)
+                             (soft-dotted-p initial)
+                             (eql (find-if
+                                   (lambda (c)
+                                     (find (combining-class c) '(0 230))) down)
+                                  (code-char #x0307)))
+                        (setf down (delete (code-char #x0307) down :count 1)))))
+               (push (concatenate 'string
+                                  (subseq word 0 first-cased)
+                                  up down) cased)))
+    ;; FIXME: don't use apply
+    (apply #'concatenate 'string (nreverse cased))))
 
 (defun casefold (string)
   "Return the full casefolding of STRING according to the Unicode standard.
