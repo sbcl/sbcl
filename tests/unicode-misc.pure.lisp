@@ -106,3 +106,14 @@
     (test :tr '(#\I #\I) '(#\I #\U+0131))
     ;; More_Above
     (test :lt '(#\A #\I #\U+0301) '(#\A #\i #\U+0307 #\U+0301))))
+
+(with-test (:name (:unicode-casing :titlecase-dutch-ij))
+  (flet ((test (locale in out)
+           (assert (string= (sb-unicode:titlecase in :locale locale) out))))
+    (test :nl "ijsland ijmuiden" "IJsland IJmuiden")
+    (test :nl "IJSLAND" "IJsland")
+    (test :nl "iJsland" "IJsland")
+    (test :nl "ij" "IJ")
+    (test :nl "ijs-ijzer" "IJs-IJzer")
+    (test :nl "fiji" "Fiji")
+    (test nil "ijsland" "Ijsland")))

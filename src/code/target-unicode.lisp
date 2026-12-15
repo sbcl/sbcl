@@ -1001,6 +1001,12 @@ be longer than the input.
                  (cond ((or (eql locale :tr) (eql locale :az))
                         (when (eql initial #\i)
                           (setf up `(,(code-char #x0130)))))
+                       ((and (eql locale :nl)
+                             (member initial '(#\i #\I))
+                             (> (length down) 0)
+                             (eql (char down 0) #\j))
+                        (setf up '(#\I #\J)
+                              down (subseq down 1)))
                        ((and (eql locale :lt)
                              (soft-dotted-p initial)
                              (eql (find-if
