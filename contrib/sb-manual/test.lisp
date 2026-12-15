@@ -179,14 +179,23 @@
 ;;; Format: (PACKAGE-NAME &KEY UNDOCUMENTED NOT-NEEDED MISSING)
 ;;;
 ;;; - :UNDOCUMENTED: boolean indicating that the whole package is
-;;;   undocumented or a predicate function of a single XREF argument
+;;;   undocumented or a predicate function of a single reference argument.
 ;;;
-;;; - :NOT-NEEDED: definitions that need not be documented. For
-;;;   example, SB-ALIEN exports CL:*, but (* FUNCTION) and (*
-;;;   VARIABLE) are not to be documented in the manual.
+;;; - :NOT-NEEDED: references to definitions that need not be
+;;;   documented. For example, SB-ALIEN exports CL:*, but (* FUNCTION)
+;;;   and (* VARIABLE) are not to be documented in the manual.
 ;;;
-;;; - :MISSING: definitions that currently aren't but should be in the
-;;;   user manual.
+;;; - :MISSING: references to definitions that currently aren't but
+;;;   should be in the user manual.
+;;;
+;;; - References are of the form (NAME LOCATIVE) (e.g. (PRINT
+;;;   FUNCTION)).
+;;;
+;;;   In :NOT-NEEDED and :MISSING, if the NAME of a reference is a
+;;;   string, the effective name will be READ from it. If READ fails,
+;;;   then the references will be silently dropped from the list. You
+;;;   may use this feature instead of a reader conditional, if the
+;;;   package or the export may not exist on all SBCL configurations.
 ;;;
 ;;; If you're about to add to these lists, consider whether an
 ;;; undocumented new export in a public package is the way to go. It

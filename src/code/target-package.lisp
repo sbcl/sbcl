@@ -62,7 +62,7 @@
 
 ;;; a map of strings, each of which is a local nickname of some package,
 ;;; to small integers. For a constant string name, it is faster to search
-;;; package local nicknames by the integer ID.
+;;; package-local nicknames by the integer ID.
 ;;; Keys are never deleted from this table.
 (define-load-time-global *package-nickname-ids* nil)
 (declaim (type (cons info-hashtable fixnum) *package-nickname-ids*))
@@ -927,9 +927,9 @@ local-nicknames will return the corresponding actual-package instead. This
 also affects all implied calls to FIND-PACKAGE, including those performed by
 the reader.
 
-When printing a package prefix for a symbol with a package local nickname, the
-local nickname is used instead of the real name in order to preserve
-print-read consistency.
+When printing a package prefix for a symbol with a package-local
+nickname, the local nickname is used instead of the real name in order
+to preserve print-read consistency.
 
 Experimental: interface subject to change."
   (package-local-nickname-alist
@@ -973,20 +973,20 @@ ACTUAL-PACKAGE must be a package designator.
 
 Returns the designated package.
 
-Signals a continuable error if LOCAL-NICKNAME is already a package
-local nickname for a different package, or if LOCAL-NICKNAME is one of
-`\"CL\"`, `\"COMMON-LISP\"`, `\"KEYWORD\"`, or if LOCAL-NICKNAME is a
-global name or nickname for the package to which the nickname would be
-added.
+Signals a continuable error if LOCAL-NICKNAME is already a
+package-local nickname for a different package, or if LOCAL-NICKNAME
+is one of `\"CL\"`, `\"COMMON-LISP\"`, `\"KEYWORD\"`, or if
+LOCAL-NICKNAME is a global name or nickname for the package to which
+the nickname would be added.
 
 When in the designated package, calls to FIND-PACKAGE with the LOCAL-NICKNAME
 will return the package the designated ACTUAL-PACKAGE instead. This also
 affects all implied calls to FIND-PACKAGE, including those performed by the
 reader.
 
-When printing a package prefix for a symbol with a package local nickname,
-local nickname is used instead of the real name in order to preserve
-print-read consistency.
+When printing a package prefix for a symbol with a package-local
+nickname, local nickname is used instead of the real name in order to
+preserve print-read consistency.
 
 Experimental: interface subject to change."
   (let ((package (find-undeleted-package-or-lose package-designator)))
@@ -1018,20 +1018,20 @@ Experimental: interface subject to change."
       (signal-package-cerror
        actual
        "Continue, use it as local nickname anyways."
-       "Attempt to use ~A as a package local nickname (for ~A)."
+       "Attempt to use ~A as a package-local nickname (for ~A)."
        nick (package-name actual)))
     (when (string= nick (package-name package))
       (signal-package-cerror
        package
        "Continue, use it as a local nickname anyways."
-       "Attempt to use ~A as a package local nickname (for ~A) in ~
+       "Attempt to use ~A as a package-local nickname (for ~A) in ~
         package named globally ~A."
        nick (package-name actual) nick))
     (when (member nick (package-nicknames package) :test #'string=)
       (signal-package-cerror
        package
        "Continue, use it as a local nickname anyways."
-       "Attempt to use ~A as a package local nickname (for ~A) in ~
+       "Attempt to use ~A as a package-local nickname (for ~A) in ~
         package nicknamed globally ~A."
        nick (package-name actual) nick))
     (let ((old-actual (pkgnick-search-by-name nick package)))
@@ -1863,26 +1863,26 @@ the importation, then a correctable error is signalled."
             (pushnew sym (package-%shadowing-symbols package)))))))
   t)
 
-(defun shadow (symbols &optional (package (sane-package)))
+(defun shadow (symbol-names &optional (package (sane-package)))
   "Make an internal symbol in PACKAGE with the same name as each of the
-specified SYMBOLS. If a symbol with the given name is already present in
-PACKAGE, then the existing symbol is placed in the shadowing symbols list if
-it is not already present."
+specified SYMBOL-NAMES. If a symbol with the given name is already
+present in PACKAGE, then the existing symbol is placed in the
+shadowing symbols list if it is not already present."
   (with-package-graph ()
     (let* ((package (find-undeleted-package-or-lose package))
            (internal (package-internal-symbols package))
-           (symbols (string-listify symbols))
+           (symbol-names (string-listify symbol-names))
            (lock-asserted-p nil))
       (flet ((present-p (w)
                (and w (not (eq w :inherited)))))
         (with-single-package-locked-error ()
-          (dolist (name symbols)
+          (dolist (name symbol-names)
             (multiple-value-bind (s w) (find-symbol name package)
               (unless (or lock-asserted-p
                           (and (present-p w)
                                (member s (package-shadowing-symbols package))))
                 (assert-package-unlocked package "shadowing symbol~P ~{~A~^, ~}"
-                                         (length symbols) symbols)
+                                         (length symbol-names) symbol-names)
                 (setf lock-asserted-p t))
               (unless (present-p w)
                 (setq s (%make-symbol 2 name)) ; 2 = random interned symbol

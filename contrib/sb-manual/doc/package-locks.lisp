@@ -138,9 +138,9 @@
 
   - Deleting a package.
 
-  - Adding a new package local nickname to a package.
+  - Adding a new package-local nickname to a package.
 
-  - Removing an existing package local nickname from a package.")
+  - Removing an existing package-local nickname from a package.")
 
 (defsection @operations-on-symbols (:title "Operations on Symbols")
   "Following actions cause a package lock violation if the home package

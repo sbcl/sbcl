@@ -329,9 +329,9 @@ local-nicknames will return the corresponding actual-package instead. This
 also affects all implied calls to @code{find-package}, including those performed by
 the reader.
 
-When printing a package prefix for a symbol with a package local nickname, the
-local nickname is used instead of the real name in order to preserve
-print-read consistency.
+When printing a package prefix for a symbol with a package-local
+nickname, the local nickname is used instead of the real name in order
+to preserve print-read consistency.
 
 Experimental: interface subject to change.
 @end deffn
@@ -352,20 +352,20 @@ to current package. @code{local-nickname} must be a string designator, and
 
 Returns the designated package.
 
-Signals a continuable error if @code{local-nickname} is already a package
-local nickname for a different package, or if @code{local-nickname} is one of
-@code{"CL"}, @code{"COMMON-LISP"}, @code{"KEYWORD"}, or if @code{local-nickname} is a
-global name or nickname for the package to which the nickname would be
-added.
+Signals a continuable error if @code{local-nickname} is already a
+package-local nickname for a different package, or if @code{local-nickname}
+is one of @code{"CL"}, @code{"COMMON-LISP"}, @code{"KEYWORD"}, or if
+@code{local-nickname} is a global name or nickname for the package to which
+the nickname would be added.
 
 When in the designated package, calls to @code{find-package} with the @code{local-nickname}
 will return the package the designated @code{actual-package} instead. This also
 affects all implied calls to @code{find-package}, including those performed by the
 reader.
 
-When printing a package prefix for a symbol with a package local nickname,
-local nickname is used instead of the real name in order to preserve
-print-read consistency.
+When printing a package prefix for a symbol with a package-local
+nickname, local nickname is used instead of the real name in order to
+preserve print-read consistency.
 
 Experimental: interface subject to change.
 @end deffn
@@ -2425,7 +2425,7 @@ Win32 only).
 @end deffn
 @anchor{Function sb-unicode lowercase}
 @ffindex @sortas{lowercase sb-unicode} lowercase [sb-unicode]
-@deffn{Function} sb-unicode:lowercase string &key locale
+@deffn{Function} sb-unicode:lowercase string &key locale (start 0) end
 Return the full lowercase of @code{string} according to the Unicode standard.
 The result is not guaranteed to have the same length as the input.
 @code{:locale} has the same semantics as the @code{:locale} argument to @code{uppercase}.

@@ -15,12 +15,12 @@
 ;;;; the build.
 ;;;;
 ;;;; The effective configuration is computed from this base by
-;;;; transforming it with the _localizer_ and then with _customizer_
-;;;; if any.
+;;;; transforming it with the _localizer_ and then with the
+;;;; _customizer_ if any.
 ;;;;
 ;;;; - The localizer is a lambda function read from
 ;;;;   `local-target-features.lisp-expr'. It is where `make.sh' (via
-;;;;   `make-config.sh) writes its `--with-<some-feature>' and
+;;;;   `make-config.sh') writes its `--with-<some-feature>' and
 ;;;;   `--without-<other-feature>' options along with whatever
 ;;;;   hardware- and OS-specific default it computes. Note that the
 ;;;;   localizer is computed from scratch for each `make.sh'
@@ -112,7 +112,7 @@
   At least two varieties of debugging information are enabled by this
   option:
 
-  * SBCL is compiled with a higher level of OPTIMIZE DEBUG, so that
+  * SBCL is compiled with a higher level of OPTIMIZE @DEBUG, so that
     the debugger can tell more about the state of the system.
 
   * Various code to print debugging messages, and similar debugging
@@ -153,7 +153,7 @@
   "This isn't really a target Lisp feature at all but controls
   whether the build process produces an `after-xc.core` file. This can
   be useful for shortening the edit/compile/debug cycle when you
-  modify SBCL's own source code, as in `slam.sh`. Otherwise you don't
+  modify SBCL's own source code, as in `slam.sh`. Otherwise, you don't
   need it.")
 
  ;; This feature was called :DEBUG in the original CMUCL code.
@@ -197,7 +197,7 @@
   the main dynamic heap in two ways:
 
   1. It is guaranteed to reside below 4GB so that all pointers into it
-     fit in 32 bits. (Only an issue for >32 bit address space)
+     fit in 32 bits (only an issue for >32 bit address space).
 
   2. All objects therein are immovable, and space is reclaimed by a
      mark-and-sweep collector.
@@ -298,7 +298,7 @@
   :public t
   :documentation
   "Support for a different evaluator (interpreter) with improved
-  performance. You can have only one of :SB-EVAL AND :SB-FASTEVAL. See
+  performance. You can have only one of :SB-EVAL and :SB-FASTEVAL. See
   SB-MANUAL:@INTERPRETER.")
 
  (:sb-source-locations t
@@ -314,7 +314,7 @@
   "Record xref data for SBCL internals. This can be rather useful for
   people who want to develop on SBCL itself because it will make
   `\\\\M-?` (`slime-edit-uses`) work, which lists call/expansion/etc.
-  sites. It will increase the core size by major 5-6MB, though.")
+  sites. It will increase the core size by around 5-6MB, though.")
 
  ;; We support package local nicknames. No :SB- prefix here, as we
  ;; vainly believe our API is worth copying to other implementations
@@ -332,12 +332,12 @@
   :retain nil
   :public t
   :documentation
-  "CLHS says that *LOAD-TRUENAME* has to be bound whenever
-  *LOAD-PATHNAME* is because obviously the spec wanted to mandate that
-   one system call turn into an unlimited number. At least you're
-   correct in saying \"it's not my code, it's the OS that's slow\".
-   Remove this feature if you want to ignore the technical requirement
-   that *LOAD-TRUENAME* be a variable (as opposed to a symbol-macro).")
+  "*LOAD-TRUENAME* is specified to be bound whenever *LOAD-PATHNAME* is
+  because obviously the spec wanted to mandate that one system call
+  turn into an unlimited number. At least you're correct in saying
+  \"it's not my code, it's the OS that's slow\". Remove this feature
+  if you want to ignore the technical requirement that *LOAD-TRUENAME*
+  be a variable (as opposed to a symbol-macro).")
 
  ;; This is set in classic CMUCL, and presumably there it means that
  ;; the floating point arithmetic implementation conforms to IEEE's
@@ -354,8 +354,8 @@
  ;; the long float support, but it hasn't been thoroughly maintained,
  ;; and needs at least some maintenance before it will work. (E.g. the
  ;; LONG-FLOAT-only parts of genesis are still implemented in terms of
- ;; unportable CMUCL functions which are not longer available at
- ;; genesis time in SBCL.) A deeper problem is SBCL's bootstrap
+ ;; unportable CMUCL functions which are no longer available at
+ ;; genesis time in SBCL.) A deeper problem is that SBCL's bootstrap
  ;; process implicitly assumes that the cross-compilation host will be
  ;; able to make the same distinctions between floating point types
  ;; that it does. This assumption is fundamentally sleazy, even though
@@ -374,8 +374,8 @@
   we'll try to use platform-specific compilation options to enable a
   64-bit `off_t`. The intent is for this feature to be automatically
   enabled by `make-config.sh` on platforms where it's needed and known
-  to work, you shouldn't be enabling it manually. You might however
-  want to disable it, if you need to pass file descriptors to foreign
+  to work; you shouldn't be enabling it manually. You might however
+  want to disable it if you need to pass file descriptors to foreign
   code that uses a 32-bit `off_t`.")
 
  (:relocatable-static-space nil
@@ -402,8 +402,8 @@
   :public t
   :documentation
   "In addition to the runtime executable (see SB-MANUAL:@PARTS-OF-SBCL),
-  compile the runtime to an object file, static archive or shared
-  library depending on the platform. The possible output files are
+  compile the runtime to an object file, static archive, or shared
+  library, depending on the platform. The possible output files are
   `lib/sbcl/sbcl.o`, `lib/sbcl/libsbcl.a`, `lib/libsbcl.so` under
   `\\\\INSTALL_ROOT` (see SB-MANUAL:@INSTALLING-SBCL). The
   `lib/sbcl/sbcl.mk` file contains the linker settings.
@@ -426,9 +426,9 @@
   :public t
   :documentation
   "Build the SBCL system itself with code coverage data marks (and
-   sequences in the compiled code to set those marks). Inevitably,
-   this makes the system as a whole slower, but allows coverage of
-   tests to be measured.")
+  sequences in the compiled code to set those marks). Inevitably, this
+  makes the system as a whole slower, but allows coverage of tests to
+  be measured.")
 
  ;; TODO: Which ones should be documented and made public?
  (:bitmapped-conset t)
@@ -493,7 +493,7 @@
  ;; Memory management
  ;;
  ;; I would argue that these should not be exposed, but I would also
- ;; anticipate blowback from removing it. -- DK
+ ;; anticipate blowback from removing them. -- DK
  (:allocation-size-histogram nil :retain t)
  (:arena-allocator nil :retain t)
  ;; :CHENEYGC is curiously missing.
@@ -539,9 +539,9 @@
  ;; prefix on the corresponding #define is unfortunate.
  (:gcc-tls :auto :retain nil)
  (:use-sys-mmap :auto :retain nil)
- ;; Enforce using of posix semaphores on Darwin instead of dispatch.
+ ;; Enforce use of posix semaphores on Darwin instead of dispatch.
  (:use-darwin-posix-semaphores :auto :retain nil)
- ;; Only for src/runtime/run-program.c
+ ;; Only for `src/runtime/run-program.c'
  (:os-provides-close-range-wrapper :auto :retain nil))
 
 

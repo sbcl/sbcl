@@ -167,9 +167,9 @@ operations signal errors of type @code{sb-ext:package-locked-error}.
 
 @item Deleting a package.
 
-@item Adding a new package local nickname to a package.
+@item Adding a new package-local nickname to a package.
 
-@item Removing an existing package local nickname from a package.
+@item Removing an existing package-local nickname from a package.
 @end itemize
 
 @node operations on symbols

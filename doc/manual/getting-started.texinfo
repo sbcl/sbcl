@@ -263,12 +263,12 @@ parentheses.
 @itemize
 @item @code{:ansi-compliant-load-truename} (on)
 
-@code{clhs} says that @code{*load-truename*} has to be bound whenever
-@code{*load-pathname*} is because obviously the spec wanted to mandate that
- one system call turn into an unlimited number. At least you're
- correct in saying "it's not my code, it's the OS that's slow".
- Remove this feature if you want to ignore the technical requirement
- that @code{*load-truename*} be a variable (as opposed to a symbol-macro).
+@code{*load-truename*} is specified to be bound whenever @code{*load-pathname*} is
+because obviously the spec wanted to mandate that one system call
+turn into an unlimited number. At least you're correct in saying
+"it's not my code, it's the OS that's slow". Remove this feature
+if you want to ignore the technical requirement that @code{*load-truename*}
+be a variable (as opposed to a symbol-macro).
 
 @item @code{:aslr} (off)
 
@@ -308,7 +308,7 @@ Build with support for an additional dynamic heap differing from
 the main dynamic heap in two ways:
 
 1. It is guaranteed to reside below 4GB so that all pointers into it
-   fit in 32 bits. (Only an issue for >32 bit address space)
+   fit in 32 bits (only an issue for >32 bit address space).
 
 2. All objects therein are immovable, and space is reclaimed by a
    mark-and-sweep collector.
@@ -330,8 +330,8 @@ handle files larger than 2GB. This feature will control whether
 we'll try to use platform-specific compilation options to enable a
 64-bit @code{off_t}. The intent is for this feature to be automatically
 enabled by @code{make-config.sh} on platforms where it's needed and known
-to work, you shouldn't be enabling it manually. You might however
-want to disable it, if you need to pass file descriptors to foreign
+to work; you shouldn't be enabling it manually. You might however
+want to disable it if you need to pass file descriptors to foreign
 code that uses a 32-bit @code{off_t}.
 
 @item @code{:relocatable-static-space} (off)
@@ -343,7 +343,7 @@ Allow static space to be relocatable on start-up.
 This isn't really a target Lisp feature at all but controls
 whether the build process produces an @code{after-xc.core} file. This can
 be useful for shortening the edit/compile/debug cycle when you
-modify SBCL's own source code, as in @code{slam.sh}. Otherwise you don't
+modify SBCL's own source code, as in @code{slam.sh}. Otherwise, you don't
 need it.
 
 @item @code{:sb-core-compression} (off, in @code{*features*})
@@ -354,9 +354,9 @@ compile it in. Obviously, doing so adds a dependency on zstd.
 @item @code{:sb-cover-for-internals} (off)
 
 Build the SBCL system itself with code coverage data marks (and
-sequences in the compiled code to set those marks). Inevitably,
-this makes the system as a whole slower, but allows coverage of
-tests to be measured.
+sequences in the compiled code to set those marks). Inevitably, this
+makes the system as a whole slower, but allows coverage of tests to
+be measured.
 
 @item @code{:sb-doc} (on)
 
@@ -381,7 +381,7 @@ forms, as opposed to the traditional SBCL evaluator, which called
 @item @code{:sb-fasteval} (off)
 
 Support for a different evaluator (interpreter) with improved
-performance. You can have only one of @code{:sb-eval} @code{and} @code{:sb-fasteval}. See
+performance. You can have only one of @code{:sb-eval} and @code{:sb-fasteval}. See
 @ref{interpreter}.
 
 @item @code{:sb-futex} (dynamic)
@@ -402,8 +402,8 @@ at least provide an informative backtrace.
 @item @code{:sb-linkable-runtime} (off)
 
 In addition to the runtime executable (see @ref{parts of sbcl}),
-compile the runtime to an object file, static archive or shared
-library depending on the platform. The possible output files are
+compile the runtime to an object file, static archive, or shared
+library, depending on the platform. The possible output files are
 @code{lib/sbcl/sbcl.o}, @code{lib/sbcl/libsbcl.a}, @code{lib/libsbcl.so} under
 @code{INSTALL_ROOT} (see @ref{installing sbcl}). The
 @code{lib/sbcl/sbcl.mk} file contains the linker settings.
@@ -504,7 +504,7 @@ character set. See @ref{unicode support}.
 Record xref data for SBCL internals. This can be rather useful for
 people who want to develop on SBCL itself because it will make
 @code{M-?} (@code{slime-edit-uses}) work, which lists call/expansion/etc.
-sites. It will increase the core size by major 5-6MB, though.
+sites. It will increase the core size by around 5-6MB, though.
 @end itemize
 
 

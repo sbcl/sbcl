@@ -438,7 +438,7 @@ SB-MANUAL:@PACKAGE-LOCAL-NICKNAMES."
   (setf (package-doc-string package) doc-string)
   ;; Handle packages this is an implementation package of
   (dolist (p implement)
-      (add-implementation-package package p))
+    (add-implementation-package package p))
   ;; Handle lock
   (setf (package-lock package) lock)
   ;; Flush cached FIND-PACKAGE values

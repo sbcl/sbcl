@@ -185,7 +185,7 @@
 (defsection @end-of-file (:title "End of File")
   "By default, SBCL also exits upon reaching the end of input. This can
   be caused either by the user pressing `Control-D` on an attached
-  terminal, or by the input stream ending when SBCL is used as part of
+  terminal or by the input stream ending when SBCL is used as part of
   a shell pipeline.")
 
 (defsection @exit-on-errors (:title "Exit on Errors")
