@@ -288,6 +288,9 @@
   ;; types that have crept in.
   (show-and-call !fixup-type-cold-init)
 
+  ;; (before *LINKAGE-INFO*'s type is proclaimed again)
+  (show-and-call !foreign-cold-init)
+
   ;; We run through queued-up type and ftype proclaims that were made
   ;; before the type system was initialized, and (since it is now
   ;; initalized) reproclaim them.
@@ -306,7 +309,6 @@
 
   (show-and-call stream-cold-init-or-reset)
   (/show "Enabled buffered streams")
-  (show-and-call !foreign-cold-init)
   #-(and win32 (not sb-thread))
   (show-and-call signal-cold-init-or-reinit)
 
