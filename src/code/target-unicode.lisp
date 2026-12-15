@@ -994,11 +994,10 @@ be longer than the input.
            #+sb-unicode
            (when (and (eql locale :lt)
                       (soft-dotted-p initial)
-                      (eql (char down
-                                 (position-if
+                      (eql (find-if
                                   #'(lambda (c)
                                       (or (eql (combining-class c) 0)
-                                          (eql (combining-class c) 230))) down))
+                                          (eql (combining-class c) 230))) down)
                            (code-char #x0307)))
              (setf down (delete (code-char #x0307) down :count 1)))
            (push (concatenate 'string pre up down) cased)))

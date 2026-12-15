@@ -70,3 +70,18 @@
                                 :displaced-index-offset 1
                                 :fill-pointer 2) :nfc)
                  "bc")))
+
+#+sb-unicode
+(with-test (:name (:unicode-casing :titlecase-lt-soft-dotted)
+            :skipped-on (not :sb-unicode))
+  ;; nothing of combining class 0 or 230 after the soft-dotted letter
+  (flet ((test (in out)
+           (assert (string= (sb-unicode:titlecase (coerce in 'string)
+                                                  :locale :lt)
+                            (coerce out 'string)))))
+    (test '(#\i) '(#\I))
+    (test '(#\j) '(#\J))
+    (test '(#\U+012F) '(#\U+012E))
+    (test '(#\U+0456) '(#\U+0406))
+    (test '(#\i #\Space #\j) '(#\I #\Space #\J))
+    (test '(#\i #\U+0323) '(#\I #\U+0323))))
