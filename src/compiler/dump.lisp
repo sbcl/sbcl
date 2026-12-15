@@ -815,21 +815,24 @@
 ;;; Otherwise, we recursively call the dumper to dump the current
 ;;; element.
 (defun dump-list (list file &optional coalesce)
-  (aver (and list
-             (not (gethash list (fasl-output-circularity-table file)))))
   (let ((circ (fasl-output-circularity-table file)))
-    (flet ((cdr-circularity (obj n)
-             ;; COALESCE means there's no cycles
-             (let ((ref (gethash obj circ)))
-               (when ref
-                 (push (make-circularity :type :rplacd
-                                         :object list
-                                         :index (1- n)
-                                         :value obj
-                                         :enclosing-object ref)
-                       *circularities-detected*)
-                 (terminate-undotted-list n file)
-                 t))))
+    (labels ((circularity (obj)
+               (let ((ref (gethash obj circ)))
+                 (and ref
+                      (not (fixnump (gethash ref (fasl-output-eq-table file))))
+                      ref)))
+             (cdr-circularity (obj n)
+               (let ((ref (circularity obj)))
+                 (when ref
+                   (push (make-circularity :type :rplacd
+                                           :object list
+                                           :index (1- n)
+                                           :value obj
+                                           :enclosing-object ref)
+                         *circularities-detected*)
+                   (terminate-undotted-list n file)
+                   t))))
+      (aver (and list (not (circularity list))))
       (do* ((l list (cdr l))
             (n 0 (1+ n)))
            ((atom l)
@@ -869,7 +872,7 @@
         (setf (gethash l circ) list)
 
         (let* ((obj (car l))
-               (ref (gethash obj circ)))
+               (ref (circularity obj)))
           (cond (ref
                  (push (make-circularity :type :rplaca
                                          :object list
