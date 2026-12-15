@@ -199,7 +199,7 @@
   (print-unreadable-object (debug-var stream :type t :identity t)
     (format stream
             "~A:~A ~W"
-            (sb-xc:package-name (debug-var-package debug-var))
+            (acond ((debug-var-package debug-var) (sb-xc:package-name it)) (t "#"))
             (debug-var-name debug-var)
             (debug-var-id debug-var))))
 

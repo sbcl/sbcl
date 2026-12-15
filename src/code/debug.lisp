@@ -1150,7 +1150,8 @@ See PRINT-BACKTRACE for a description of the arguments."
          (pointer (sb-di::frame-pointer frame))
          (arg-count (sb-di::sub-access-debug-var-slot
                      pointer sb-c:arg-count-sc escaped)))
-    (if (and (>= n 0)
+    (if (and (typep arg-count `(mod ,call-arguments-limit))
+             (>= n 0)
              (< n arg-count))
         (sb-di::sub-access-debug-var-slot
          pointer
@@ -1169,11 +1170,13 @@ See PRINT-BACKTRACE for a description of the arguments."
            (arg-count (or arg-count
                           (sb-di::sub-access-debug-var-slot
                            pointer sb-c:arg-count-sc escaped))))
-      (loop for i below (min arg-count limit)
-            collect (sb-di::sub-access-debug-var-slot
-                     pointer
-                     (sb-c:standard-arg-location-sc i)
-                     escaped)))))
+      (if (typep arg-count `(mod ,call-arguments-limit))
+          (loop for i below (min arg-count limit)
+                collect (sb-di::sub-access-debug-var-slot
+                         pointer
+                         (sb-c:standard-arg-location-sc i)
+                         escaped))
+          (list (make-unprintable-object "unavailable arguments"))))))
 
 ;;; Return the number of args a full call to D-FUN passes if the call
 ;;; may leave the arg count out, as SB-C::PASS-NARGS-P decides: D-FUN
