@@ -70,7 +70,7 @@
 ;;; done on the basis of the primitive types of the operands, and the
 ;;; primitive type of a value is used to constrain the possible
 ;;; representations of that value.
-(defstruct (primitive-type (:constructor make-primitive-type (name scs specifier))
+(defstruct (primitive-type (:constructor make-primitive-type (name scs specifier scs-mask allowed-scs-mask))
                            (:copier nil)
                            (:predicate nil))
   ;; the name of this PRIMITIVE-TYPE
@@ -78,6 +78,8 @@
   ;; a list of the SC numbers for all the SCs that a TN of this type
   ;; can be allocated in
   (scs nil :type list :read-only t)
+  (scs-mask 0 :type (unsigned-byte #.sb-vm:sc-number-limit))
+  (allowed-scs-mask 0 :type (unsigned-byte #.sb-vm:sc-number-limit))
   ;; the Lisp type equivalent to this type. If this type could never be
   ;; returned by PRIMITIVE-TYPE, then this is the NIL (or empty) type.
   ;; TYPE-SPECIFIER is too general - this doesn't allow CLASS/CLASSOID.
@@ -926,6 +928,7 @@
   (alternate-scs nil :type list)
   ;; a list of the constant SCs that can me moved into this SC
   (constant-scs nil :type list)
+  (unbounded-alternate-sc nil :type (or null storage-class))
   ;; true if the values in this SC needs to be saved across calls
   (save-p nil :type boolean)
   ;; vectors mapping from SC numbers to information about how to load

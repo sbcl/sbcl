@@ -93,14 +93,7 @@
 ;;; SC's alternate or constant SCs.
 (defun sc-allowed-by-primitive-type (sc ptype)
   (declare (type storage-class sc) (type primitive-type ptype))
-  (let ((scn (sc-number sc)))
-    (dolist (allowed (primitive-type-scs ptype) nil)
-      (when (eql allowed scn)
-        (return t))
-      (let ((allowed-sc (svref *backend-sc-numbers* allowed)))
-        (when (or (member sc (sc-alternate-scs allowed-sc))
-                  (member sc (sc-constant-scs allowed-sc)))
-          (return t))))))
+  (logbitp (sc-number sc) (primitive-type-allowed-scs-mask ptype)))
 
 ;;;; generation of emit functions
 

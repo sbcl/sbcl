@@ -138,21 +138,27 @@
               t nil)))
     `(progn
        (eval-when (#-sb-xc :compile-toplevel :load-toplevel :execute)
-         (let ((res (make-storage-class
-                     :name ',name :number ',number
-                     :sb (sb-or-lose ',sb-name)
-                     :element-size ,element-size
-                     :operand-size ,operand-size
-                     :alignment ,alignment
-                     :locations (make-sc-locations ',locations)
-                     :reserve-locations (make-sc-locations ',reserve-locations)
-                     :save-p ',save-p
-                     #-c-stack-is-control-stack
-                     :number-stack-p #-c-stack-is-control-stack ,nstack-p
-                     :alternate-scs (mapcar #'sc-or-lose
-                                            ',alternate-scs)
-                     :constant-scs (mapcar #'sc-or-lose
-                                           ',constant-scs))))
+         (let* ((alt (mapcar #'sc-or-lose ',alternate-scs))
+                (const (mapcar #'sc-or-lose ',constant-scs))
+                (res (make-storage-class
+                      :name ',name :number ',number
+                      :sb (sb-or-lose ',sb-name)
+                      :element-size ,element-size
+                      :operand-size ,operand-size
+                      :alignment ,alignment
+                      :locations (make-sc-locations ',locations)
+                      :reserve-locations (make-sc-locations ',reserve-locations)
+                      :save-p ',save-p
+                      #-c-stack-is-control-stack
+                      :number-stack-p #-c-stack-is-control-stack ,nstack-p
+                      :alternate-scs alt
+                      :constant-scs const
+                      :unbounded-alternate-sc
+                      (let ((unbounded (find-if (lambda (sc) (eq (sb-kind (sc-sb sc)) :unbounded))
+                                                alt)))
+                        (when unbounded
+                          (aver (not (sc-save-p unbounded))))
+                        unbounded))))
            (setf (gethash ',name *backend-sc-names*) res)
            (setf (svref (sc-load-costs res) ',number) 0)))
 
@@ -211,12 +217,21 @@
 ;;; type descriptor for the Lisp type that is equivalent to this type.
 (defmacro !def-primitive-type (name scs &key (type name))
   (declare (type symbol name) (type list scs))
-  (let ((scns (mapcar #'sc-number-or-lose scs)))
+  (let ((scns (mapcar #'sc-number-or-lose scs))
+        (allowed-scs 0))
+    (loop for scn in scns
+          for sc = (aref *backend-sc-numbers* scn)
+          do (setf (ldb (byte 1 scn) allowed-scs) 1)
+             (flet ((add (sc)
+                      (setf (ldb (byte 1 (sc-number sc)) allowed-scs) 1)))
+               (mapc #'add (sc-alternate-scs sc))
+               (mapc #'add (sc-constant-scs sc))))
     `(progn
        (/show "doing !DEF-PRIMITIVE-TYPE" ,(string name))
        (assert (not (gethash ',name *backend-primitive-type-names*)))
        (setf (gethash ',name *backend-primitive-type-names*)
-             (make-primitive-type ',name ',scns ',type))
+             (make-primitive-type ',name ',scns ',type (logior ,@(mapcar (lambda (x) (ash 1 x)) scns))
+                                  ,allowed-scs))
        (/show0 "done with !DEF-PRIMITIVE-TYPE")
        ',name)))
 

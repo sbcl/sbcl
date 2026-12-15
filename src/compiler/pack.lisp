@@ -504,16 +504,11 @@
 ;;; thing.
 (defun pack-save-tn (tn)
   (declare (type tn tn))
-  (let ((res (make-tn 0 :save nil nil)))
-    (dolist (alt (sc-alternate-scs (tn-sc tn))
-                 (error "no unbounded alternate for SC ~S"
-                        (sc-name (tn-sc tn))))
-      (when (eq (sb-kind (sc-sb alt)) :unbounded)
-        (setf (tn-save-tn tn) res)
-        (setf (tn-save-tn res) tn)
-        (setf (tn-sc res) alt)
-        (pack-tn res t)
-        (return res)))))
+  (let ((res (make-tn 0 :save nil
+                      (the storage-class (sc-unbounded-alternate-sc (tn-sc tn))))))
+    (setf (tn-save-tn tn) res)
+    (setf (tn-save-tn res) tn)
+    (pack-tn res t)))
 
 ;;; Find the load function for moving from SRC to DEST and emit a
 ;;; MOVE-OPERAND VOP with that function as its info arg.
@@ -1684,7 +1679,7 @@
             (setf (tn-sc tn) sc)
             (setf (tn-offset tn) loc)
             (return t))))))
-  (values))
+  tn)
 
 ;;; Pack a wired TN, checking that the offset is in bounds for the SB,
 ;;; and that the TN doesn't conflict with some other TN already packed

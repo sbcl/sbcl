@@ -463,11 +463,11 @@
                (return-from potential-heap-pointer-p nil)))
            t)
          (boxed-tn-p (value-tn)
-           (let* ((prim-type (sb-c::tn-primitive-type value-tn))
-                  (scs (and prim-type
-                            (sb-c::primitive-type-scs prim-type))))
-             (or (singleton-p scs)
-                 (not (member descriptor-reg-sc-number scs))))))
+           (let ((prim-type (sb-c::tn-primitive-type value-tn)))
+             (when prim-type
+               (let ((scs (sb-c::primitive-type-scs-mask prim-type)))
+                 (or (not (logbitp descriptor-reg-sc-number scs))
+                     (= (logcount scs) 1)))))))
     (when value-tn-ref
       (let ((any-pointer
               (do ((ref value-tn-ref (tn-ref-across ref)))

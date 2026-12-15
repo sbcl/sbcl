@@ -613,22 +613,15 @@
   (let ((sc (tn-sc tn)))
     (unless (and (not (sc-save-p sc))
                  (eq (sb-kind (sc-sb sc)) :unbounded))
-      (dolist (alt (sc-alternate-scs sc)
-                   (error "SC ~S has no :UNBOUNDED :SAVE-P NIL alternate SC."
-                          (sc-name sc)))
-        (when (and (not (sc-save-p alt))
-                   (eq (sb-kind (sc-sb alt)) :unbounded))
-          (cond #-fp-and-pc-standard-save
-                ((let ((save-tn (tn-save-tn tn)))
-                   (when (and save-tn (eq (tn-kind save-tn) :specified-save))
-                     (setf (tn-offset tn) (tn-offset save-tn)
-                           (tn-sc tn) (tn-sc save-tn))
-                     t)))
-                (t
-                 (setf (tn-sc tn) alt)))
-
-          (return)))))
-  (values))
+      (let ((alt (the storage-class (sc-unbounded-alternate-sc sc))))
+        (cond #-fp-and-pc-standard-save
+              ((let ((save-tn (tn-save-tn tn)))
+                 (when (and save-tn (eq (tn-kind save-tn) :specified-save))
+                   (setf (tn-offset tn) (tn-offset save-tn)
+                         (tn-sc tn) (tn-sc save-tn))
+                   t)))
+              (t
+               (setf (tn-sc tn) alt)))))))
 
 (defun template-tagging (vop-info specified)
   (let ((arg-positions (loop with i = 0

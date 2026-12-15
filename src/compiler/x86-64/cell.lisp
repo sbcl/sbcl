@@ -468,12 +468,14 @@
   (:temporary (:sc unsigned-reg) temp)
   (:generator 4
     (unless dx
-      (let* ((value-tn (tn-ref-tn value-ref))
-             (prim-type (sb-c::tn-primitive-type value-tn))
-             (scs (and prim-type (sb-c::primitive-type-scs prim-type))))
+      (flet ((boxing-p (tn)
+               (let ((prim-type (sb-c::tn-primitive-type tn)))
+                 (when prim-type
+                   (let ((scs (sb-c::primitive-type-scs-mask prim-type)))
+                     (and (logbitp descriptor-reg-sc-number scs)
+                          (not (= (logcount scs) 1))))))))
         (when (or barrier
-                  (and (not (singleton-p scs))
-                       (member descriptor-reg-sc-number scs)))
+                  (boxing-p (tn-ref-tn value-ref)))
           (emit-gengc-barrier object nil temp value-ref))))
     (storew value object (+ closure-info-offset offset) fun-pointer-lowtag)))
 
