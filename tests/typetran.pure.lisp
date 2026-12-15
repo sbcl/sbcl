@@ -121,3 +121,12 @@
     ((0) nil)
     ((#2A((0 0))) t)
     ((#2A((0))) nil)))
+
+(with-test (:name :%other-pointer-subtype-p)
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x)
+         (declare ((array * (* *)) x))
+         (typep x 'simple-array))
+    (((make-array '(1 1))) t)
+    (((make-array '(1 1) :adjustable t)) nil)))

@@ -197,6 +197,7 @@
                `(arrayp object))
               ((and (neq current-predicate 'simple-array-p)
                     (neq current-predicate 'arrayp)
+                    (neq current-predicate '%other-pointer-subtype-p)
                     (csubtypep intersect (specifier-type 'simple-array))
                     (not (types-equal-or-intersect (type-difference otype type)
                                                    (specifier-type 'simple-array))))
