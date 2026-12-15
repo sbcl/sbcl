@@ -350,9 +350,13 @@
 
 (defun vop-existsp (name &optional (query :translate))
   (let ((name (if (stringp name)
-                  (let ((colon (position #\: name)))
-                    (find-symbol (subseq name (1+ colon))
-                                 (subseq name 0 colon)))
+                  (let* ((colon-start (position #\: name))
+                         (colon-end colon-start))
+                    (when (and colon-start
+                               (eq #\: (aref name (1+ colon-start))))
+                      (incf colon-end))
+                    (find-symbol (subseq name (1+ colon-end))
+                                 (subseq name 0 colon-start)))
                   name)))
     (when name
       (ecase query

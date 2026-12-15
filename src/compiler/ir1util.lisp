@@ -416,11 +416,13 @@
              int))))
      type)))
 
-(defun immediately-used-let-dest (node &key flushable single-ref)
+(defun immediately-used-let-dest (node &key flushable single-ref skip-sets)
   (let ((lvar (node-lvar node)))
     (when lvar
       (let ((dest (lvar-dest lvar)))
-        (when (almost-immediately-used-p lvar node :flushable flushable)
+        (when (almost-immediately-used-p lvar node
+                                         :flushable flushable
+                                         :allow-sets skip-sets)
           (if (and (combination-p dest)
                    (eq (combination-kind dest) :local))
               (let ((fun (combination-lambda dest)))
@@ -432,7 +434,9 @@
                          (refs (leaf-refs var)))
                     (loop for ref in refs
                           for lvar = (node-lvar ref)
-                          when (and lvar (almost-immediately-used-p lvar (lambda-bind fun) :flushable flushable))
+                          when (and lvar (almost-immediately-used-p lvar (lambda-bind fun)
+                                                                    :flushable flushable
+                                                                    :allow-sets var))
                           do (return (values (lvar-dest lvar) lvar ref))))))
               (values dest lvar)))))))
 
@@ -500,7 +504,8 @@
 (defun cast-or-check-bound-type (node &optional type fixnum)
   (unless (and type
                (csubtypep (single-value-type (node-derived-type node)) type))
-    (multiple-value-bind (dest dest-lvar) (immediately-used-let-dest node :flushable t)
+    (multiple-value-bind (dest dest-lvar) (immediately-used-let-dest node :flushable t
+                                                                          :skip-sets t)
       (let ((cast-type (%cast-or-check-bound dest dest-lvar fixnum)))
         (when cast-type
           (let ((result-type (type-intersection cast-type (single-value-type (node-derived-type node)))))
@@ -824,7 +829,8 @@
 (defun almost-immediately-used-p (lvar node &key flushable
                                                  no-multiple-value-lvars
                                                  no-effect
-                                                 no-closures)
+                                                 no-closures
+                                                 allow-sets)
   (declare (type lvar lvar)
            (type (or null node) node))
   (unless node
@@ -887,6 +893,12 @@
                                                           let assignment))
                              (setf node (lambda-bind fun))
                              (go :next)))))
+                      (cset
+                       (cond ((eq allow-sets t)
+                              (go :next))
+                             ((and (lambda-var-p allow-sets)
+                                   (not (eq (set-var node) allow-sets)))
+                              (go :next))))
                       (entry
                        (unless no-effect
                          ;; :tagbody may be left from an otherwise deleted loop

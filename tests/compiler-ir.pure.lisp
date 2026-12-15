@@ -673,12 +673,27 @@
                          (pop s))))
       1)))
 
-#+(or x86-64 arm64)
-(with-test (:name :overflow+make-array)
+(with-test (:name :overflow+make-array
+            :implemented-on (:vop-existsp "SB-VM::OVERFLOW+"))
   (assert
-   (= (count 'sb-vm::overflow+t
+   (= (count "OVERFLOW+T"
              (ir2-vops '(lambda (y)
-                         (make-array (1+ y)))))
+                         (make-array (1+ y))))
+             :test #'string=)
+      1)))
+
+(with-test (:name :overflow+skip-sets
+            :implemented-on (:vop-existsp "SB-VM::OVERFLOW+"))
+  (assert
+   (= (count "OVERFLOW+-FIXNUM"
+             (ir2-vops '(lambda (e l)
+                         (do ((c l (cdr c))
+                              (i 0 (1+ i)))
+                             ((null c))
+                           (declare (fixnum i))
+                           (if (eq (car c) e)
+                               (return i)))))
+             :test #'string=)
       1)))
 
 (with-test (:name :other-pointer-p)
