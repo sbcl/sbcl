@@ -200,37 +200,6 @@
 ;;; defstruct forms to execute within PCL itself.
 (pushnew 'ensure-deffoo-class sb-kernel::*define-condition-hooks*)
 
-(defun !make-class-predicate (class name source-location)
-  (let* ((gf (ensure-generic-function name :lambda-list '(object)
-                                      'source source-location))
-         (mlist (if (eq **boot-state** 'complete)
-                    (early-gf-methods gf)
-                    (generic-function-methods gf))))
-    (unless mlist
-      (unless (eq class *the-class-t*)
-        (let* ((default-method-function #'constantly-nil)
-               (default-method-initargs (list :function default-method-function
-                                              'plist '(:constant-value nil)))
-               (default-method (make-a-method
-                                'standard-method
-                                ()
-                                (list 'object)
-                                (list *the-class-t*)
-                                default-method-initargs
-                                "class predicate default method")))
-          (add-method gf default-method)))
-      (let* ((class-method-function #'constantly-t)
-             (class-method-initargs (list :function class-method-function
-                                          'plist '(:constant-value t)))
-             (class-method (make-a-method 'standard-method
-                                          ()
-                                          (list 'object)
-                                          (list class)
-                                          class-method-initargs
-                                          "class predicate class method")))
-        (add-method gf class-method)))
-    gf))
-
 (define-load-time-global *simple-stream-root-classoid* :unknown)
 
 (defun set-bitmap-and-flags (layout &aux (inherits (layout-inherits layout))

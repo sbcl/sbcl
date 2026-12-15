@@ -1807,13 +1807,6 @@ bootstrapping.
                 (not (null parameters-setqd))
                 parameters-setqd)))))
 
-(defun generic-function-name-p (name)
-  (and (legal-fun-name-p name)
-       (fboundp name)
-       (if (eq **boot-state** 'complete)
-           (standard-generic-function-p (fdefinition name))
-           (funcallable-instance-p (fdefinition name)))))
-
 (defun method-plist-value (method key &optional default)
   (let ((plist (if (consp method)
                    (getf (early-method-initargs method) 'plist)
