@@ -49,7 +49,8 @@
 ;;;  3. a flag indicating whether other &KEY args are allowed;
 ;;;  4. a list of the &AUX variables; and
 ;;;  5. a list of the &AUX values.
-(declaim (ftype (sfunction (list) (values list boolean boolean list list))
+(declaim (ftype (sfunction (list) (values list list list fixnum
+                                          t t t t t))
                 make-lambda-vars))
 (defun make-lambda-vars (list)
   (multiple-value-bind (llks required optional rest/more keys aux)
@@ -104,8 +105,9 @@
               (aux-vars var)
               (aux-vals val))))
 
-        (values (vars) (ll-kwds-keyp llks) (ll-kwds-allowp llks)
-                (aux-vars) (aux-vals))))))
+        (values (vars) (aux-vars) (aux-vals)
+                llks
+                required optional rest/more keys aux)))))
 
 ;;; This is similar to IR1-CONVERT-PROGN-BODY except that we
 ;;; sequentially bind each AUX-VAR to the corresponding AUX-VAL before
@@ -964,20 +966,23 @@
     (compiler-error
      "The lambda expression has a missing or non-list lambda list:~%  ~S"
      form))
-  (unless (or debug-name (neq '.anonymous. source-name))
-    (setf debug-name (name-lambdalike form)))
   (binding* (((forms decls doc) (parse-body (cddr form) t))
              ((*lexenv* source-form) (process-muffle-decls decls *lexenv*))
              (*current-path* (or (and source-form
                                       (get-source-path source-form))
                                  *current-path*))
-             ((vars keyp allow-other-keys aux-vars aux-vals)
+             ((vars aux-vars aux-vals
+               llks req opt rest keys aux)
               (make-lambda-vars (cadr form)))
+             (keyp (ll-kwds-keyp llks))
              ((*lexenv* result-type post-binding-lexenv
                         lambda-list explicit-check source-form
                         local-policy)
               (process-decls decls (append aux-vars vars) nil
                              :binding-form-p t :allow-lambda-list t))
+             (debug-name (if (or debug-name (neq '.anonymous. source-name))
+                             debug-name
+                             (name-lambdalike (cadr form) llks req opt rest keys aux)))
              (debug-catch-p (and maybe-add-debug-catch
                                  *allow-instrumenting*
                                  (policy *lexenv*
@@ -996,7 +1001,7 @@
                             (lexenv-user-data *lexenv*)))
                     (if (or (find-if #'lambda-var-arg-info vars) keyp)
                         (ir1-convert-hairy-lambda forms vars keyp
-                                                  allow-other-keys
+                                                  (ll-kwds-allowp llks)
                                                   aux-vars aux-vals
                                                   :post-binding-lexenv post-binding-lexenv
                                                   :source-name source-name
@@ -1014,7 +1019,10 @@
     (setf (functional-inline-expansion res) (or source-form form))
     (setf (functional-arg-documentation res)
           (if (eq lambda-list :unspecified)
-              (strip-lambda-list (cadr form) :arglist)
+              (if (and aux
+                       (not *strip-lamba-list-retain-aux*))
+                  (make-lambda-list llks nil req opt rest keys nil)
+                  (cadr form))
               lambda-list))
     (setf (functional-documentation res) doc)
     (when (boundp '*lambda-conversions*)
@@ -1054,20 +1062,11 @@
 
 ;;; helper for LAMBDA-like things, to massage them into a form
 ;;; suitable for IR1-CONVERT-LAMBDA.
-(defun ir1-convert-lambdalike (thing
-                               &key
-                               (source-name '.anonymous.)
-                               debug-name
-                               ftype)
-  (when (and (not debug-name) (eq '.anonymous. source-name))
-    (setf debug-name (name-lambdalike thing)))
+(defun ir1-convert-lambdalike (thing)
   (ecase (car thing)
     ((lambda)
      (ir1-convert-lambda thing
-                         :maybe-add-debug-catch t
-                         :source-name source-name
-                         :debug-name debug-name
-                         :ftype ftype))
+                         :maybe-add-debug-catch t))
     ((named-lambda)
      (let* ((name (cadr thing))
             (lambda-expression `(lambda ,@(cddr thing)))
@@ -1100,9 +1099,7 @@
                (ir1-convert-lambda-for-defun lambda-expression var simple-lexenv-p)))
            (ir1-convert-lambda lambda-expression
                                :maybe-add-debug-catch t
-                               :debug-name
-                               (or name (name-lambdalike thing))
-                               :ftype ftype))))))
+                               :debug-name name))))))
 
 (declaim (end-block))
 
@@ -1197,8 +1194,6 @@
                                     (source-name '.anonymous.)
                                     debug-name
                                     ftype)
-  (when (and (not debug-name) (eq '.anonymous. source-name))
-    (setf debug-name (name-lambdalike fun)))
   (destructuring-bind (decls &rest body)
       (if (eq (car fun) 'lambda-with-lexenv)
           (cdr fun)

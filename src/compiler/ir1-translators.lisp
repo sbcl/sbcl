@@ -695,16 +695,22 @@ Return VALUE without evaluating it."
 ;;;   NAME = (:METHOD PRINT-OBJECT :AROUND (STARSHIP T))
 ;;; for the function used to implement
 ;;;   (DEFMETHOD PRINT-OBJECT :AROUND ((SS STARSHIP) STREAM) ...).
-(defun name-lambdalike (thing)
-  (case (car thing)
-    ((named-lambda)
-     (or (second thing)
-         `(lambda ,(strip-lambda-list (third thing) :name) ,(name-context))))
-    ((lambda)
-     `(lambda ,(strip-lambda-list (second thing) :name) ,@(name-context)))
-    (otherwise
-     (compiler-error "Not a valid lambda expression:~%  ~S"
-                     thing))))
+(defun name-lambdalike (lambda-list llks req opt rest keys aux)
+  (declare (fixnum llks))
+  (flet ((strip-lambda-list (lambda-list)
+           (if (or aux
+                   (logtest llks
+                            (lambda-list-keyword-mask 'non-symbol-optionals)))
+               (let* ((opt (mapcar #'parse-optional-arg-spec opt))
+                      (keys (mapcar #'parse-key-arg-spec keys))
+                      (new (make-lambda-list llks nil req opt rest keys nil)))
+                 ;; It is harmful to the space-saving effect of this function
+                 ;; if reconstituting the list results in an unnecessary copy.
+                 (if (equal new lambda-list)
+                     lambda-list
+                     new))
+               lambda-list)))
+    `(lambda ,(strip-lambda-list lambda-list) ,@(name-context))))
 
 (defun enclose (start next funs)
   (let ((enclose (make-enclose funs)))
@@ -720,8 +726,7 @@ Return VALUE without evaluating it."
   (cond
     ((typep thing '(cons (member lambda named-lambda)))
      (let ((ctran (make-ctran))
-           (leaf (ir1-convert-lambdalike thing
-                                         :debug-name (name-lambdalike thing))))
+           (leaf (ir1-convert-lambdalike thing)))
        (enclose start ctran (list leaf))
        (values leaf ctran)))
     ((legal-fun-name-p thing)
@@ -735,7 +740,7 @@ Return VALUE without evaluating it."
 ;;; lambdas not meant to have entry points during block compilation,
 ;;; since references will create entry points.
 (def-ir1-translator %refless-defun ((thing) start next result)
-  (ir1-convert-lambdalike thing :debug-name (name-lambdalike thing))
+  (ir1-convert-lambdalike thing)
   (ir1-convert start next result nil))
 
 (def-ir1-translator function ((thing) start next result)

@@ -13,7 +13,8 @@
 
 (defconstant-eqx lambda-list-parser-states
     #(:required &optional &rest &more &key &aux &environment &whole
-      &allow-other-keys &body :post-env :post-rest :post-more)
+      &allow-other-keys &body :post-env :post-rest :post-more
+      non-symbol-optionals)
   #'equalp)
 
 ;; Return a bitmask representing the LIST of lambda list keywords.
@@ -35,6 +36,7 @@
         `(loop for ,k in ,list
                sum (ash 1 (position ,k lambda-list-parser-states))))))
 
+(declaim (inline ll-kwds-keyp ll-kwds-allowp ll-kwds-restp))
 (defun ll-kwds-restp (bits)
   (when (logtest (lambda-list-keyword-mask '(&rest &body &more)) bits)
     ;; Test &BODY first because if present, &REST bit is also set.
@@ -44,7 +46,6 @@
 
 ;;; Some accessors to distinguish a parse of (values &optional) from (values)
 ;;; and (lambda (x &key)) from (lambda (x)).
-(declaim (inline ll-kwds-keyp ll-kwds-allowp))
 (defun ll-kwds-keyp (bits)
   (logtest (lambda-list-keyword-mask '&key) bits))
 (defun ll-kwds-allowp (bits)
@@ -71,7 +72,7 @@
 (declaim (ftype (sfunction
                  (list &key (:context t) (:accept integer) (:silent t)
                             (:condition-class symbol))
-                 (values (unsigned-byte 13) list list list list list list list))
+                 (values (unsigned-byte 14) list list list list list list list))
                 parse-lambda-list))
 
 ;;; Note: CLHS 3.4.4 [macro lambda list] allows &ENVIRONMENT anywhere,
@@ -94,7 +95,8 @@
                ;; all calls to this parser anyway.
                (silent (typep list '(cons (eql sb-pcl::.pv.))))
           &aux (seen 0) required optional rest more keys aux env whole tail
-               (rest-bits 0))
+               (rest-bits 0)
+               (non-symbol-optionals 0))
   (declare (optimize speed))
   (declare (type (unsigned-byte 13) accept seen) (type (mod 4) rest-bits))
   (macrolet ((state (name)
@@ -325,29 +327,35 @@
         ;; FIXME: why not check symbol-ness of supplied-p variables now?
         (flet ((scan-opt/key (list what-kind description)
                  (dolist (arg list)
-                   (when (defaultp arg what-kind)
-                     (if (proper-list-of-length-p arg 1 3)
-                         (destructuring-bind (var &optional default sup-p) arg
-                           (if (and (consp var) (eq what-kind '&key))
-                               (cond ((singleton-p (cdr var))
-                                      (destructuring-bind (keyword-name var) var
-                                        (unless (symbolp keyword-name)
-                                          (croak "keyword-name in ~S is not a symbol" arg))
-                                        (need-bindable var description)))
-                                     (t
-                                      (croak "invalid &KEY syntax: ~S" var)))
-                               (need-bindable var description))
-                           ;; Inform the user about a possibly malformed
-                           ;; destructuring list (&OPTIONAL (A &OPTIONAL B)).
-                           ;; It's technically legal but unlikely to be right,
-                           ;; as A's default form is the symbol &OPTIONAL,
-                           ;; which is an unlikely name for a local variable,
-                           ;; and an illegal name for a DEFVAR or such,
-                           ;; being in the CL package.
-                           (unless silent
-                             (check-suspicious "default" default)
-                             (check-suspicious "supplied-p variable" sup-p)))
-                         (croak "malformed &key ~s" arg))))))
+                   (cond ((symbolp arg))
+                         (t
+                          (setf non-symbol-optionals
+                                (lambda-list-keyword-mask 'non-symbol-optionals))
+                          (unless (listp arg)
+                            (croak "~A parameter is not a symbol or cons: ~S"
+                                   what-kind arg))
+                          (if (proper-list-of-length-p arg 1 3)
+                              (destructuring-bind (var &optional default sup-p) arg
+                                (if (and (consp var) (eq what-kind '&key))
+                                    (cond ((singleton-p (cdr var))
+                                           (destructuring-bind (keyword-name var) var
+                                             (unless (symbolp keyword-name)
+                                               (croak "keyword-name in ~S is not a symbol" arg))
+                                             (need-bindable var description)))
+                                          (t
+                                           (croak "invalid &KEY syntax: ~S" var)))
+                                    (need-bindable var description))
+                                ;; Inform the user about a possibly malformed
+                                ;; destructuring list (&OPTIONAL (A &OPTIONAL B)).
+                                ;; It's technically legal but unlikely to be right,
+                                ;; as A's default form is the symbol &OPTIONAL,
+                                ;; which is an unlikely name for a local variable,
+                                ;; and an illegal name for a DEFVAR or such,
+                                ;; being in the CL package.
+                                (unless silent
+                                  (check-suspicious "default" default)
+                                  (check-suspicious "supplied-p variable" sup-p)))
+                              (croak "malformed &key ~s" arg)))))))
           (scan-opt/key optional '&optional "&OPTIONAL parameter name")
           (when rest
             (need-bindable (car rest) "&REST argument"))
@@ -362,7 +370,8 @@
                   (croak "malformed &aux ~s" arg))))))
 
     ;; Voila.
-      (values (logior seen (if (oddp rest-bits) (bits &body) 0))
+      (values (logior seen (if (oddp rest-bits) (bits &body) 0)
+                      non-symbol-optionals)
               required optional (or rest more) keys aux env whole))))
 
 ;;; Check the variable names and keywords in the sections of the
@@ -542,6 +551,7 @@
 ;; Any sublists that were obtained by parsing a destructuring
 ;; lambda list must be supplied in their unparsed form.
 (defun make-lambda-list (llks whole required &optional optional rest keys aux)
+  (declare (fixnum llks))
   (append (when whole (cons '&whole whole))
           required
           (when (logtest (lambda-list-keyword-mask '&optional) llks)
@@ -1229,26 +1239,6 @@
 ;;; given how DEFTRANSFORM and a few other macros expand such
 ;;; that argument parsing is performed in &AUX var initforms.
 (defvar *strip-lamba-list-retain-aux* #+sb-xc t #-sb-xc nil)
-
-;;; Return LAMBDA-LIST with some pieces removed.
-(defun strip-lambda-list (lambda-list how)
-  (handler-case (parse-lambda-list lambda-list :silent t)
-   (error () lambda-list)
-   (:no-error (llks req opt rest keys aux &rest ignore)
-     (declare (ignore ignore))
-     (multiple-value-bind (opt keys aux)
-         (ecase how
-          (:arglist
-           (values opt keys (if *strip-lamba-list-retain-aux* aux nil)))
-          ;; The name of an anonymous lambda is an arbitrary list,
-          ;; not necessarily the original list.
-          (:name (values (mapcar #'parse-optional-arg-spec opt); Keep name.
-                         (mapcar #'parse-key-arg-spec keys) ; Keep keyword.
-                         nil))) ; Discard &AUX vars
-       (let ((new (make-lambda-list llks nil req opt rest keys aux)))
-         ;; It is harmful to the space-saving effect of this function
-         ;; if reconstituting the list results in an unnecessary copy.
-         (if (equal new lambda-list) lambda-list new))))))
 
 (declaim (ftype (sfunction * function) make-repeated-name-check))
 (defun make-repeated-name-check (&key
