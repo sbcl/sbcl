@@ -85,3 +85,24 @@
     (test '(#\U+0456) '(#\U+0406))
     (test '(#\i #\Space #\j) '(#\I #\Space #\J))
     (test '(#\i #\U+0323) '(#\I #\U+0323))))
+
+#+sb-unicode
+(with-test (:name (:unicode-casing :titlecase-context)
+            :skipped-on (not :sb-unicode))
+  ;; The rest of each word is lowercased with the whole string as
+  ;; context for SpecialCasing.txt conditions.
+  (flet ((test (locale in out)
+           (assert (string= (sb-unicode:titlecase (coerce in 'string)
+                                                  :locale locale)
+                            (coerce out 'string)))))
+    ;; Final_Sigma
+    (test nil '(#\U+0391 #\U+03A3) '(#\U+0391 #\U+03C2))
+    (test nil '(#\U+039F #\U+0394 #\U+039F #\U+03A3 #\Space #\U+0391 #\U+03A3)
+          '(#\U+039F #\U+03B4 #\U+03BF #\U+03C2 #\Space #\U+0391 #\U+03C2))
+    (test nil '(#\U+0391 #\' #\U+03A3) '(#\U+0391 #\' #\U+03C2))
+    (test nil '(#\U+0391 #\U+03A3 #\U+0391) '(#\U+0391 #\U+03C3 #\U+03B1))
+    ;; After_I, and Turkish dotless i
+    (test :tr '(#\I #\U+0307 #\a) '(#\I #\a))
+    (test :tr '(#\I #\I) '(#\I #\U+0131))
+    ;; More_Above
+    (test :lt '(#\A #\I #\U+0301) '(#\A #\i #\U+0307 #\U+0301))))
