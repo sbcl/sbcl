@@ -968,6 +968,7 @@
   (do ((current list (funcall next current))
        (i 0 (1+ i)))
       ((null current) nil)
+    (declare (fixnum i))
     (when (funcall test (funcall key current) element)
       (return i))))
 
