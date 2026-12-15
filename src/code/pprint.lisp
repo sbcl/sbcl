@@ -971,6 +971,8 @@ line break."
 
 (defun pprint-array (stream array)
   (cond ((or (null (array-element-type array))
+             (and sb-impl::*inhibit-dx-simple-vector-print*
+                  (sb-impl::maybe-uninitialized-dx-simple-vector-p array))
              (and (null *print-array*) (null *print-readably*)))
          (print-object array stream))
         ((and *print-readably*

@@ -1068,6 +1068,26 @@ variable: an unreadable object representing the error is printed instead.")
         (incf length)))
     (write-char #\) stream)))
 
+;;; This printer control solves a problem as I'm trying to develop the change to allow
+;;; uninitialized dynamic-extent simple-vectors.  Among the problems are: (1) no existing
+;;; policy quality is the ideal gating factor for whether to allow uninitialized vectors:
+;;; it's not SAFETY because you might want safe code that deals with uninitialized vectors
+;;; and in fact you expressly want downstream consumers to -safely- fail. (2) we don't give
+;;; users a means to find bad code - #+ubsan was intended to do that, however, as with many
+;;; ambitious plans, it has sat by the wayside falling into disrepair. (3) the debugger can't
+;;; efficiently decide (or guess) whether each element of a vector has been initialized.
+;;;
+;;; A brute-force knob that actually helps is to disable printing of dynamic-extent vectors,
+;;; which offers a minor degree of salvation from read-before-write errors in the debugger
+;;; as a result of read-before-write bugs in user code. I claim that this only makes sense
+;;; to globally control; if you know that you have thread-local unprintable vectors,
+;;; why would you try to print them? Just don't do that.
+(sb-ext:define-load-time-global *inhibit-dx-simple-vector-print* nil)
+(defmacro maybe-uninitialized-dx-simple-vector-p (v)
+  `(and (simple-vector-p ,v)
+        (logtest (get-header-data ,v)
+                 (ash sb-vm::+vector-alloc-dynamic-extent-bit+ (- sb-vm:n-widetag-bits)))))
+
 (defmethod print-object ((vector vector) stream)
   (let ((readably *print-readably*))
     (flet ((cut-length ()
@@ -1092,6 +1112,8 @@ variable: an unreadable object representing the error is printed instead.")
                    (t
                     (write-string vector stream))))
             ((or (null (array-element-type vector))
+                 (and *inhibit-dx-simple-vector-print*
+                      (maybe-uninitialized-dx-simple-vector-p vector))
                  (not (or *print-array* readably)))
              (output-terse-array vector stream))
             ((bit-vector-p vector)

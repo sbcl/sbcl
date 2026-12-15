@@ -375,9 +375,8 @@
 ;;;                 |<---------- HEADER DATA ---------->|
 
 ;;; "extra" contain the following fields:
-;;;  - generation number for immobile space (4 low bits of extra)
 ;;;  - VISITED bit (header bit index 30) for weak vectors, not used by Lisp
-;;;  - ALLOC-DYNAMIC-EXTENT (bit index 29), not used by lisp
+;;;  - ALLOC-DYNAMIC-EXTENT (bit index 29)
 ;;;  - ALLOC-MIXED-REGION (bit index 28), not used by Lisp
 
 ;; When I finish implementing "highly unsafe" dynamic-extent allocation, allowing

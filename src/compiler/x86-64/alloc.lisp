@@ -816,10 +816,17 @@ temp:                                             |---------|
                                nil ,n-words (ash 1 (- word-shift n-fixnum-tag-bits))))
                      (inst and ,size-tn (lognot lowtag-mask))
                      ,size-tn)))
-           (put-header (vector-tn lowtag type len zeroed temp)
+           (put-header (dx vector-tn lowtag type len temp
+                        &aux (zeroed (if dx nil t)))
              `(let ((len (if (sc-is ,len immediate) (fixnumize (tn-value ,len)) ,len))
                     (type (if (sc-is ,type immediate) (tn-value ,type) ,type)))
-                (storew* type ,vector-tn 0 ,lowtag ,zeroed ,temp)
+                ,(if dx
+                     `(let* ((flag +vector-alloc-dynamic-extent-bit+)
+                             (known-type (integerp type)))
+                        (storew (if known-type (logior type flag) type) ,vector-tn 0 ,lowtag)
+                        (unless known-type
+                          (inst or :byte (ea (- 3 ,lowtag) ,vector-tn) (ash flag -24))))
+                     `(storew* type ,vector-tn 0 ,lowtag ,zeroed ,temp))
                 #+ubsan (inst mov :dword (vector-len-ea ,vector-tn ,lowtag) len)
                 #-ubsan (storew* len ,vector-tn vector-length-slot
                                        ,lowtag ,zeroed ,temp)))
@@ -914,7 +921,7 @@ temp:                                             |---------|
                           size-tn instrumentation-temp)
         (allocating ()
          (allocation type size-tn 0 result alloc-temp)
-         (put-header result 0 type length t alloc-temp)
+         (put-header nil result 0 type length alloc-temp)
          (inst or :byte result other-pointer-lowtag)))
       #+ubsan
       (cond ((want-shadow-bits)
@@ -971,7 +978,7 @@ temp:                                             |---------|
         ;; in case runtime WORDS is 0 for a non-base-string of dynamic TYPE,
         ;; which stores into the LENGTH slot as element -1 of data.
         (store-string-trailing-null result type-ref length words)
-        (put-header result other-pointer-lowtag type length nil nil)
+        (put-header t result other-pointer-lowtag type length nil)
         )
       #+ubsan
       (cond ((want-shadow-bits)
@@ -1005,7 +1012,7 @@ temp:                                             |---------|
         (store-string-trailing-null result type-ref length words)
         (when (sb-c::make-vector-check-overflow-p node)
           (generate-stack-overflow-check vop size))
-        (put-header result other-pointer-lowtag type length nil nil)
+        (put-header t result other-pointer-lowtag type length nil)
         (cond ((sc-is words immediate)
                (inst mov rcx (+ (tn-value words) vector-data-offset)))
               (t
