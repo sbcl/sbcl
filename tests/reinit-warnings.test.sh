@@ -18,7 +18,7 @@
 # We'll only be exercising UTF-8 decoding problems that don't happen
 # on #-sb-unicode, and I don't think we can create invalidly encoded
 # filenames on MacOS or Windows.
-skip_file_on '(:or (:not :sb-unicode) (:or :darwin :macos))'
+skip_file_on '(:or (:not :sb-unicode) (:or :darwin :win32))'
 
 # 'grep -q' will close its stdin, giving us an infinite pipe error on
 # our stderr.
