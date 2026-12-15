@@ -73,22 +73,28 @@
          (ldb (byte 32 0) ; discard high bits for 64-bit builds
               (logxor (%sxhash-simple-string string) most-positive-fixnum)))))
 
+(defun symbol-hash-bits (name package-name)
+  (let ((name-hash (calc-symbol-name-hash name (length name)))
+        (prng-byte sb-impl::symbol-hash-prng-byte))
+    (logior (ash name-hash (+ (byte-size prng-byte) (byte-position prng-byte)))
+            (mask-field prng-byte
+                        (sb-impl::murmur3-fmix-word
+                         (logxor name-hash
+                                 (if package-name (%sxhash-simple-string package-name) 0)))))))
+
 ;;; This is merely a slot-reader in real life, but since cross-compiling
 ;;; doesn't have a slot, simply recompute the answer as if it were stored.
-;;; This hash contains *MORE* significant bits than SYMBOL-NAME-HASH.
-;;; %MAKE-SYMBOL will (eventually) stuff in some pseudo-random bits.
-;;; However, for cross-compiling, it's OK to forgo randomizing, because
-;;; we don't have many (if any) STRING= symbols that would benefit from
-;;; having distinct hashes.
 (defun symbol-hash (symbol)
+  (let* ((package (sb-xc:symbol-package symbol))
+         (bits (symbol-hash-bits (symbol-name symbol)
+                                 (and package (sb-xc:package-name package)))))
+    ;; as the SYMBOL-HASH vop reads them
+    #+64-bit (ash bits (- sb-vm::n-symbol-hash-discard-bits))
+    #-64-bit (ldb (byte sb-vm:n-positive-fixnum-bits 0) bits)))
+
+(defun symbol-name-hash (symbol)
   (let ((name (symbol-name symbol)))
     (calc-symbol-name-hash name (length name))))
-
-;;; This is also theoretically a slot-reader which for 32-bit is identical
-;;; to symbol-hash, or 64-bit is a zero-extending 4-byte load that grabs
-;;; only 32 bits.
-(defun symbol-name-hash (symbol)
-  (ldb (byte 32 0) (symbol-hash symbol)))
 
 (defun hash-as-if-symbol-name (x)
   (aver (symbolp x))
