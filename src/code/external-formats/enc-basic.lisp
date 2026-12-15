@@ -1434,7 +1434,8 @@
                               (byte3 (sap-ref-8 sap (+ 2 head)))
                               (byte4 (sap-ref-8 sap (+ 3 head))))
                           (unless
-                              (and (<= 128 byte2 191) (<= 128 byte3 191)
+                              (and (<= byte 244)
+                                   (<= 128 byte2 191) (<= 128 byte3 191)
                                    (<= 128 byte4 191)
                                    (or (/= byte 240) (<= 144 byte2 191))
                                    (or (/= byte 244) (<= 128 byte2 143)))

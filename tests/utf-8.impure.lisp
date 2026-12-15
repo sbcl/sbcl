@@ -455,3 +455,26 @@
     (test '(#x80 #x80 #x80 0))
     (test '(#xe2 #x82 #x41 0))
     (test '(#xf0 #x9f #x92 0))))
+
+(with-test (:name :utf8-decode-from-sap-page-bounds)
+  ;; Counted ASCII slices (including unaligned intra-word slices) and truncated
+  ;; multibyte sequences must never read past the end of the buffer.
+  (loop for len from 1 to 32
+        do (let ((sap (make-protected-sap len nil))
+                 (expected (make-string len :element-type 'base-char :initial-element #\x)))
+             (dotimes (i len)
+               (setf (sb-sys:sap-ref-8 sap i) (char-code #\x)))
+             (unwind-protect
+                  (let ((decoded (sb-ext:utf8-decode-from-sap sap len)))
+                    (assert (sb-kernel:simple-base-string-p decoded))
+                    (assert (string= decoded expected)))
+               (free-protected-sap sap))))
+  (dolist (bad '((#xc2) (#xe2) (#xe2 #x82) (#xf0) (#xf0 #x9f) (#xf0 #x9f #x92)))
+    (let* ((len (length bad))
+           (sap (make-protected-sap len nil)))
+      (loop for b in bad for i from 0
+            do (setf (sb-sys:sap-ref-8 sap i) b))
+      (unwind-protect
+           (assert-error (sb-ext:utf8-decode-from-sap sap len)
+                         sb-int:c-string-decoding-error)
+        (free-protected-sap sap)))))
