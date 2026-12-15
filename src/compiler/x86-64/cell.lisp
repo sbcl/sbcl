@@ -472,8 +472,8 @@
                (let ((prim-type (sb-c::tn-primitive-type tn)))
                  (when prim-type
                    (let ((scs (sb-c::primitive-type-scs-mask prim-type)))
-                     (and (logbitp descriptor-reg-sc-number scs)
-                          (not (= (logcount scs) 1))))))))
+                     (and (/= scs (ash 1 descriptor-reg-sc-number))
+                          (logbitp descriptor-reg-sc-number scs)))))))
         (when (or barrier
                   (boxing-p (tn-ref-tn value-ref)))
           (emit-gengc-barrier object nil temp value-ref))))

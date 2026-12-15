@@ -466,8 +466,8 @@
            (let ((prim-type (sb-c::tn-primitive-type value-tn)))
              (when prim-type
                (let ((scs (sb-c::primitive-type-scs-mask prim-type)))
-                 (or (not (logbitp descriptor-reg-sc-number scs))
-                     (= (logcount scs) 1)))))))
+                 (or (= scs (ash 1 descriptor-reg-sc-number))
+                     (not (logbitp descriptor-reg-sc-number scs))))))))
     (when value-tn-ref
       (let ((any-pointer
               (do ((ref value-tn-ref (tn-ref-across ref)))
