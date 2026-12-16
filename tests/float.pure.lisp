@@ -681,7 +681,17 @@
        (or (double-float #.(- pi) #.pi)
            (single-float #.(- (float pi 1.0)) #.(float pi 1.0)))))))
 
-;; figure out whether the floating-point environment is as expected
+;; Figure out whether the floating-point environment is as expected.
+;; Earlier tests in this file (e.g., compiling (:LOG2 :NEGATIVE-POWERS-OF-TWO))
+;; invoke C log2(0.0) during type derivation.  GNU libc's log2(0.0) performs a
+;; real divide-by-zero and traps immediately (clearing MXCSR in the handler).
+;; By contrast, LLVM-libc built without LIBC_TRAP_ON_RAISE_FP_EXCEPT "raises"
+;; FE_DIVBYZERO by setting MXCSR's ZE bit directly via ldmxcsr and returning
+;; -infinity without trapping.  That leaves an unmasked ZE bit sitting in MXCSR;
+;; on the next genuine overflow (such as (* 1f30 1f30) in bignum-to-single-float
+;; during :COMPARISON-TRANSFORM-OVERFLOW), both ZE and OE are set and unmasked.
+;; Because ZE outranks OE on x86-64, SIGFPE is reported as DIVISION-BY-ZERO
+;; instead of FLOATING-POINT-OVERFLOW, missing the compiler's overflow handler.
 (handler-case (eval '(* 1.0e30 1.0e30))
   (division-by-zero () (push :skip-=-xform-test *features*)) ; strange result
   (floating-point-overflow ())) ; normal result
