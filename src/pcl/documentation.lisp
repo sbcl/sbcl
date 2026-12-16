@@ -489,7 +489,7 @@ comparison.")
 (!install-cross-compiled-methods 'documentation)
 (!install-cross-compiled-methods '(setf documentation))
 
-(dolist (args (prog1 *!docstrings* (makunbound '*!docstrings*)))
+(dolist (args (prog1 (nreverse *!docstrings*) (makunbound '*!docstrings*)))
   (apply #'(setf documentation) args))
 
 

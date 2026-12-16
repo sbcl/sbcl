@@ -358,6 +358,9 @@
 (with-test (:name (documentation :built-in-function) :skipped-on (not :sb-doc))
   (assert (documentation 'cons 'function)))
 
+(with-test (:name (documentation :built-in-variable) :skipped-on (not :sb-doc))
+  (assert (documentation '*load-pathname* 'variable)))
+
 (defvar documentation.variable nil
   "foo variable documentation")
 
