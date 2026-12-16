@@ -454,6 +454,7 @@
 (define-walker-template named-lambda walk-named-lambda)
 (define-walker-template sb-c::jump-table (nil eval repeat (quote repeat eval)))
 (define-walker-template or (nil repeat eval))
+(define-walker-template sb-c::%primitive (nil quote repeat (eval)))
 #|
 ;;; To find templateized symbols that aren't special operators:
 (do-all-symbols (s)
