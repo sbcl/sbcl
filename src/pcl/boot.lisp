@@ -2035,7 +2035,6 @@ bootstrapping.
   gf-info-simple-accessor-type ; nil, reader, writer, boundp, makunbound
   (gf-precompute-dfun-and-emf-p nil) ; set by set-arg-info
 
-  gf-info-static-c-a-m-emf
   (gf-info-c-a-m-emf-std-p t)
   gf-info-fast-mf-p
 
@@ -2241,14 +2240,10 @@ bootstrapping.
       (setf (arg-info-metatypes arg-info) metatypes)
       (setf (gf-info-simple-accessor-type arg-info) type)))
   (when (or (not was-valid-p) first-p)
-    (multiple-value-bind (c-a-m-emf std-p)
-        (if (early-gf-p gf)
-            (values t t)
-            (compute-applicable-methods-emf gf))
-      (setf (gf-info-static-c-a-m-emf arg-info) c-a-m-emf)
-      (setf (gf-info-c-a-m-emf-std-p arg-info) std-p)
-      (unless (gf-info-c-a-m-emf-std-p arg-info)
-        (setf (gf-info-simple-accessor-type arg-info) t))))
+    (unless (setf (gf-info-c-a-m-emf-std-p arg-info)
+                  (or (early-gf-p gf)
+                      (standard-compute-applicable-methods-p gf)))
+      (setf (gf-info-simple-accessor-type arg-info) t)))
   (unless was-valid-p
     (let ((name (if (eq **boot-state** 'complete)
                     (generic-function-name gf)

@@ -660,11 +660,6 @@
                                               dep 'remove-method method)))))))
   generic-function)
 
-(defun compute-applicable-methods-function (generic-function arguments)
-  (values (compute-applicable-methods-using-types
-           generic-function
-           (types-from-args generic-function arguments 'eql))))
-
 (defmethod compute-applicable-methods
     ((generic-function generic-function) arguments)
   (values (compute-applicable-methods-using-types
@@ -803,18 +798,17 @@
 
 (define-load-time-global *std-cam-methods* nil)
 
-(defun compute-applicable-methods-emf (generic-function)
+(defun standard-compute-applicable-methods-p (generic-function)
   (if (eq **boot-state** 'complete)
       (let* ((cam (fdefinition 'compute-applicable-methods))
              (cam-methods (compute-applicable-methods-using-types
                            cam (list `(eql ,generic-function) t))))
-        (values (get-effective-method-function cam cam-methods)
-                (list-elts-eq cam-methods
-                         (or *std-cam-methods*
-                             (setq *std-cam-methods*
-                                   (compute-applicable-methods-using-types
-                                    cam (list `(eql ,cam) t)))))))
-      (values #'compute-applicable-methods-function t)))
+        (list-elts-eq cam-methods
+                      (or *std-cam-methods*
+                          (setq *std-cam-methods*
+                                (compute-applicable-methods-using-types
+                                 cam (list `(eql ,cam) t))))))
+      t))
 
 (defun compute-applicable-methods-emf-std-p (gf)
   (gf-info-c-a-m-emf-std-p (gf-arg-info gf)))
@@ -852,11 +846,8 @@
 
 (defun update-c-a-m-gf-info (gf)
   (unless (early-gf-p gf)
-    (multiple-value-bind (c-a-m-emf std-p)
-        (compute-applicable-methods-emf gf)
-      (let ((arg-info (gf-arg-info gf)))
-        (setf (gf-info-static-c-a-m-emf arg-info) c-a-m-emf)
-        (setf (gf-info-c-a-m-emf-std-p arg-info) std-p)))))
+    (setf (gf-info-c-a-m-emf-std-p (gf-arg-info gf))
+          (standard-compute-applicable-methods-p gf))))
 
 (defun update-gf-simple-accessor-type (gf)
   (let ((arg-info (gf-arg-info gf)))
