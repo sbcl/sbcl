@@ -15,38 +15,25 @@
 ((;; CL, EXT, KERNEL
   allocate-instance
   compute-applicable-methods
-  slot-makunbound
   sb-vm:symbol-from-tls-index
   sb-ext:primitive-object-size)
  ;; CLOS implementation
- (sb-mop:class-finalized-p
-  sb-mop:class-prototype
-  sb-mop:class-slots
-  sb-pcl::try-finalize-inheritance
+ (sb-pcl::try-finalize-inheritance
   sb-mop:finalize-inheritance
-  sb-mop:generic-function-name
   sb-pcl::%obsolete-instance-trap
   sb-mop:ensure-class
   sb-pcl::instance-structure-protocol-error
   make-instance
   sb-pcl::make-arg-info
-  sb-pcl::make-structure-class-defstruct-form
   (setf sb-mop:generic-function-name)
-  sb-mop:slot-definition-allocation
-  sb-mop:slot-definition-name
   sb-pcl::slot-accessor-std-p
   slot-missing
   slot-unbound
   sb-pcl::specializer-applicable-using-type-p
   sb-pcl::specializer-class-or-nil
-  sb-pcl::method-p
-  sb-mop:method-function
   sb-pcl::%force-cache-flushes
-  sb-pcl::check-wrapper-validity
   sb-pcl::class-has-a-forward-referenced-superclass-p
-  sb-pcl::class-wrapper
   sb-pcl::compute-gf-ftype
-  sb-pcl::definition-source
   sb-pcl::ensure-accessor
   sb-pcl:ensure-class-finalized)
  ;; CLOS-based packages
@@ -87,9 +74,6 @@
   sb-sequence:find
   sb-sequence:find-if
   sb-sequence:find-if-not
-  (setf sb-sequence:iterator-element)
-  sb-sequence:iterator-endp
-  sb-sequence:iterator-step
   sb-sequence:length
   sb-sequence:make-sequence-iterator
   sb-sequence:make-sequence-like
