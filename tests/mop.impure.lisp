@@ -404,6 +404,13 @@
 (defclass tomato () ())
 (assert (null (sb-mop:class-direct-subclasses (find-class 'vegetable))))
 
+(define-condition initform-condition () ((slot :initform 'x)))
+(with-test (:name (define-condition sb-mop:slot-definition-initform))
+  (let ((class (find-class 'initform-condition)))
+    (dolist (slotd (list (first (sb-mop:class-direct-slots class))
+                         (first (sb-mop:class-slots class))))
+      (assert (equal (sb-mop:slot-definition-initform slotd) ''x)))))
+
 ;;; bug 331: lazy creation of clos classes for defstructs
 (defstruct bug-331-super)
 (defstruct (bug-331-sub (:include bug-331-super)))

@@ -162,7 +162,7 @@
            ,@(when (condition-slot-initform-p slot)
                (let ((initform (condition-slot-initform slot))
                      (initfun (condition-slot-initfunction slot)))
-                 `(:initform ',initform :initfunction ,initfun)))
+                 `(:initform ,initform :initfunction ,initfun)))
            :allocation ,(condition-slot-allocation slot)
            :documentation ,(condition-slot-documentation slot))))
     (cond ((structure-type-p name)
