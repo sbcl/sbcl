@@ -148,19 +148,12 @@
   (unless (class-finalized-p class)
     (error "~@<~S is not finalized.~:@>" class)))
 
-;;; KLUDGE: For some reason factoring the common body into a function
-;;; breaks PCL bootstrapping, so just generate it with a macrolet for
-;;; all.
-(macrolet ((def (class)
-             `(defmethod class-prototype ((class ,class))
-                (declare (notinline allocate-instance))
-                (with-slots (prototype) class
-                  (or prototype
-                      (setf prototype (sb-vm:without-arena "class-prototype"
-                                        (allocate-instance class))))))))
-  (def std-class)
-  (def condition-class)
-  (def structure-class))
+(defmethod class-prototype ((class slot-class))
+  (declare (notinline allocate-instance))
+  (with-slots (prototype) class
+    (or prototype
+        (setf prototype (sb-vm:without-arena "class-prototype"
+                          (allocate-instance class))))))
 
 (defmethod class-direct-default-initargs ((class slot-class))
   (plist-value class 'direct-default-initargs))
