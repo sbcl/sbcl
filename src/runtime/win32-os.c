@@ -1179,10 +1179,6 @@ handle_exception(EXCEPTION_RECORD *exception_record,
 
 #if defined(LISP_FEATURE_X86_64) || defined(LISP_FEATURE_ARM64)
 
-#define RESTORING_ERRNO()                                       \
-    int sbcl__lastErrno = errno;                                \
-    RUN_BODY_ONCE(restoring_errno, errno = sbcl__lastErrno)
-
 /*
  * This vectored exception handler runs before frame-based handlers, so we only
  * want to handle exceptions triggered by Lisp code. Exceptions raised by
@@ -1198,9 +1194,14 @@ veh(EXCEPTION_POINTERS *ep)
 {
     EXCEPTION_DISPOSITION disp = ExceptionContinueSearch;
 
-    RESTORING_ERRNO() {
-        if (!get_sb_vm_thread())
-            return EXCEPTION_CONTINUE_SEARCH;
+    DWORD lastError = GetLastError();
+    DWORD lastErrno = errno;
+    struct thread* th = get_sb_vm_thread();
+    errno = lastErrno;
+    SetLastError(lastError);
+
+    if (!th) {
+        return EXCEPTION_CONTINUE_SEARCH;
     }
 
 #if defined(LISP_FEATURE_X86_64)
@@ -1232,8 +1233,7 @@ veh(EXCEPTION_POINTERS *ep)
     case ExceptionContinueSearch:
         return EXCEPTION_CONTINUE_SEARCH;
     default:
-        fprintf(stderr, "Exception handler is mad\n"); fflush(stderr);
-        ExitProcess(0);
+        lose("Exception handler is mad\n");
     }
 }
 #endif

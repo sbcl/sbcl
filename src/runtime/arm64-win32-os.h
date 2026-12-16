@@ -8,10 +8,6 @@ typedef struct os_context_t {
 
 typedef intptr_t os_context_register_t;
 
-static inline DWORD NT_GetLastError() {
-    return GetLastError();
-}
-
 unsigned long os_context_fp_control(os_context_t *context);
 void os_restore_fp_control(os_context_t *context);
 os_context_register_t * os_context_fp_addr(os_context_t *context);

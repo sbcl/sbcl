@@ -10,12 +10,6 @@ typedef struct os_context_t {
 
 typedef long os_context_register_t;
 
-static inline DWORD NT_GetLastError() {
-    DWORD result;
-    asm("movl %%fs:0x0D,%0":"=r"(result));
-    return result;
-}
-
 unsigned long os_context_fp_control(os_context_t *context);
 void os_restore_fp_control(os_context_t *context);
 
