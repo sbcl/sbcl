@@ -446,6 +446,23 @@
               (find-method #'slot331a nil
                            (list (find-class 'condition-bug-331a))))))
 
+(define-condition condition-reinit-super () ())
+(define-condition condition-reinit (condition-reinit-super)
+  ((a :initarg :a :reader condition-reinit-a)))
+(with-test (:name (reinitialize-instance :condition-class))
+  (let ((super (find-class 'condition-reinit-super))
+        (class (find-class 'condition-reinit)))
+    (reinitialize-instance class)
+    (assert (equal (sb-mop:class-direct-superclasses class) (list super)))
+    (assert (equal (sb-mop:class-direct-subclasses super) (list class)))
+    (assert (equal (mapcar #'sb-mop:slot-definition-name
+                           (sb-mop:class-direct-slots class))
+                   '(a)))
+    (assert (= 1 (condition-reinit-a (make-condition 'condition-reinit :a 1))))
+    (eval '(define-condition condition-reinit (condition-reinit-super)
+            ((a :initarg :a))))
+    (assert (null (sb-mop:generic-function-methods #'condition-reinit-a)))))
+
 ;;; detection of multiple class options in defclass, reported by Bruno Haible
 (defclass option-class (standard-class)
   ((option :accessor cl-option :initarg :my-option)))

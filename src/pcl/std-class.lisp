@@ -629,12 +629,15 @@
            (add-source-location
             (sb-kernel::install-condition-slot-writer writer name slot-name))))))))
 
-(defmethod shared-initialize :after ((class condition-class) slot-names
-                                     &key direct-slots direct-superclasses)
+(defmethod shared-initialize :after
+    ((class condition-class) slot-names &key
+     (direct-slots nil direct-slots-p)
+     (direct-superclasses (class-direct-superclasses class)))
   (declare (ignore slot-names))
-  (setf (slot-value class 'direct-slots)
-        (mapcar (lambda (pl) (make-direct-slotd class pl))
-                direct-slots))
+  (when direct-slots-p
+    (setf (slot-value class 'direct-slots)
+          (mapcar (lambda (pl) (make-direct-slotd class pl))
+                  direct-slots)))
   (setf (plist-value class 'direct-default-initargs)
         (sb-kernel::condition-classoid-direct-default-initargs
          (find-classoid (slot-value class 'name))))
