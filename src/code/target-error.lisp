@@ -230,9 +230,6 @@ with that condition (or with no condition) will be returned."
   :metaclass-constructor make-condition-classoid
   :dd-type structure)
 
-;;; Needed for !CALL-A-METHOD to pick out CONDITIONs
-(defun !condition-p (x) (typep x 'condition))
-
 (defstruct (condition-slot (:copier nil))
   (name (missing-arg) :type symbol)
   ;; list of all applicable initargs
