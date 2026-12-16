@@ -917,31 +917,31 @@
 (defun emit-psetq-moves (node block fun old-fp &optional (closure-fp old-fp))
   (declare (type combination node) (type ir2-block block) (type clambda fun)
            (type (or tn null) old-fp closure-fp))
-  (let ((actuals (mapcar (lambda (x)
-                           (when x
-                             (lvar-tn node block x)))
-                         (combination-args node))))
+  (let ((args (combination-args node)))
     (collect ((temps)
               (locs))
       (dolist (var (lambda-vars fun))
-        (let ((actual (pop actuals))
-              (loc (leaf-info var)))
-          (when actual
+        (let* ((arg (pop args))
+               (arg (and arg
+                         (neq (leaf-ever-used var) 'initial-unused)
+                         (lvar-tn node block arg)))
+               (loc (leaf-info var)))
+          (when arg
             (cond
-             ((and (lambda-var-indirect var)
-                   (lambda-var-explicit-value-cell var))
-              (let ((temp
-                     (make-normal-tn *backend-t-primitive-type*)))
-                (emit-make-value-cell node block actual temp)
-                (temps temp)))
-             ((or (member actual (locs))
-                  (not (eq (tn-primitive-type actual)
-                           (tn-primitive-type loc))))
-              (let ((temp (make-normal-tn (tn-primitive-type loc))))
-                (emit-move node block actual temp)
-                (temps temp)))
-             (t
-              (temps actual)))
+              ((and (lambda-var-indirect var)
+                    (lambda-var-explicit-value-cell var))
+               (let ((temp
+                       (make-normal-tn *backend-t-primitive-type*)))
+                 (emit-make-value-cell node block arg temp)
+                 (temps temp)))
+              ((or (member arg (locs))
+                   (not (eq (tn-primitive-type arg)
+                            (tn-primitive-type loc))))
+               (let ((temp (make-normal-tn (tn-primitive-type loc))))
+                 (emit-move node block arg temp)
+                 (temps temp)))
+              (t
+               (temps arg)))
             (locs loc))))
 
       (when old-fp
