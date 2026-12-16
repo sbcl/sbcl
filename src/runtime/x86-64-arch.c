@@ -609,34 +609,24 @@ arch_get_fp_modes()
     return result ^ (0x3F << 7);
 }
 
-struct fpenv
-{
-    unsigned short cw;
-    unsigned short unused1;
-    unsigned short sw;
-    unsigned short unused2;
-    unsigned int other_regs[5];
-};
-
 void
 arch_set_fp_modes(unsigned int mxcsr)
 {
-    struct fpenv f_env;
+    unsigned short cw;
     unsigned int temp;
 
     /* turn trap enable bits into exception mask */
     mxcsr ^= 0x3F << 7;
 
-    /* set x87 modes */
-    asm ("fnstenv %0" : "=m" (f_env));
-    /* set control word: always long double precision
-     * get traps and rounding from mxcsr word */
-    f_env.cw = 0x300 | ((mxcsr >> 7) & 0x3F) | (((mxcsr >> 13) & 0x3) << 10);
-    /* set status word: only override exception flags, from mxcsr */
-    f_env.sw &= ~0x3F;
-    f_env.sw |= (mxcsr & 0x3F);
-
-    asm ("fldenv %0" : : "m" (f_env));
+    /* set x87 control word: always long double precision,
+     * traps and rounding from mxcsr. Clear x87 sticky flags rather
+     * than copying mxcsr's into the x87 status word via fldenv (which
+     * would arm a deferred SIGFPE for any unmasked accrued flag).
+     * Sticky flags stay in mxcsr, which arch_get_fp_modes() and
+     * fetestexcept() OR with the x87 status word. */
+    cw = 0x300 | ((mxcsr >> 7) & 0x3F) | (((mxcsr >> 13) & 0x3) << 10);
+    asm ("fnclex\n\t"
+         "fldcw %0" : : "m" (cw));
 
     /* now, simply, load up the mxcsr register */
     temp = mxcsr;
