@@ -113,7 +113,7 @@
   ;; object, you compare the name values of each. -- WHN 2001-12-20
   (name (missing-arg) :type (or simple-string cons symbol) :read-only t)
   ;; The kind of function (same as FUNCTIONAL-KIND):
-  (kind nil :type (member nil :optional :external :toplevel :cleanup :more))
+  (kind nil :type (member nil :optional :external :toplevel :cleanup :more :closure))
   ;; a vector of the packed binary representation of variable
   ;; locations in this function. These are in alphabetical order by
   ;; name. This ordering is used in lifetime info to refer to
@@ -258,7 +258,7 @@
 ;;; the packed debug function:
 (defconstant-eqx packed-debug-fun-kind-byte (byte 3 2) #'equalp)
 (defconstant-eqx packed-debug-fun-kinds
-  #(nil :optional :external :toplevel :cleanup :more) #'equalp)
+  #(nil :optional :external :toplevel :cleanup :more :closure) #'equalp)
 (defconstant packed-debug-fun-returns-standard 0)
 (defconstant packed-debug-fun-returns-specified 1)
 (defconstant packed-debug-fun-returns-fixed 2)

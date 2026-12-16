@@ -1437,7 +1437,7 @@
                  (lambda (x)
                    (and (sb-c::compiled-debug-fun-p x)
                         (equal (sb-c::compiled-debug-fun-name x) name)
-                        (eq (sb-c::compiled-debug-fun-kind x) nil)))
+                        (member (sb-c::compiled-debug-fun-kind x) '(nil :closure))))
                  (get-debug-info-fun-map
                   (%code-debug-info component)))))
       (cond (res
@@ -1735,11 +1735,14 @@
     (unless blocks
       (return-from parse-compiled-debug-blocks nil))
     (macrolet ((aref+ (a i) `(prog1 (aref ,a ,i) (incf ,i))))
-      (let ((i 0)
-            (len (length blocks))
-            (last-pc 0)
-            (prev-form-number 0)
-            prev-live)
+      (let* ((i 0)
+             (len (length blocks))
+             (last-pc (sb-c::compiled-debug-fun-start-pc compiler-debug-fun))
+             (prev-form-number 0)
+             (prev-live
+               (or (sb-c::dfun-initial-live compiler-debug-fun)
+                   #*))
+             (first t))
         (loop
          (when (>= i len) (return))
          (let ((successors nil)
@@ -1762,8 +1765,12 @@
                              :internal-error)
                             (t
                              kind)))
-                    (pc (+ last-pc
-                           (sb-c:read-var-integerf blocks i)))
+                    (pc (cond (first
+                               (setf first nil)
+                               last-pc)
+                              (t
+                               (+ last-pc
+                                  (sb-c:read-var-integerf blocks i)))))
                     (tlf-offset (or tlf-number
                                     (sb-c:read-var-integerf blocks i)))
                     (equal-live (logtest sb-c::compiled-code-location-equal-live flags))

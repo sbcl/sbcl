@@ -1826,7 +1826,7 @@
                        ((eq kind :external)
                         (when first-block-seen-p
                           (return)))
-                       ((eq kind nil)
+                       ((member kind '(nil :closure))
                         (let ((name (sb-c::compiled-debug-fun-name fmap-entry)))
                           (cond ((and (typep name '(cons (eql specialized-xep)))
                                       (eq (%fun-name function)

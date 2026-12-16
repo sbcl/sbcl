@@ -243,7 +243,7 @@
 ;;; associated with this location, for use in determining whether TNs
 ;;; are spilled.
 (defun dump-1-location (node block kind tlf-num label live var-locs vop
-                        &optional context)
+                        &optional context first)
   (declare (type node node) (type ir2-block block)
            (type (or null local-tn-bit-vector) live)
            (type (or label index) label)
@@ -262,8 +262,10 @@
                     (compute-live-vars live node block var-locs vop)))
          (anything-alive (and live
                               (find 1 live)))
-         (equal-live (and anything-alive
-                          (equal live *previous-live*)))
+         (equal-live (or (and first
+                              (not live))
+                         (and anything-alive
+                              (equal live *previous-live*))))
          (delta-live (and anything-alive
                           (not equal-live)
                           *previous-live*
@@ -294,8 +296,9 @@
              0))
       (position-or-lose kind +compiled-code-location-kinds+))
      byte-buffer)
-    (write-var-integer (- loc *previous-location*) byte-buffer)
-    (setq *previous-location* loc)
+    (unless first
+      (write-var-integer (- loc *previous-location*) byte-buffer)
+      (setq *previous-location* loc))
 
     (unless tlf-num
       (write-var-integer (source-path-tlf-number path) byte-buffer))
@@ -320,7 +323,9 @@
 
 ;;; Extract context info from a Location-Info structure and use it to
 ;;; dump a compiled code-location.
-(defun dump-location-from-info (loc tlf-num var-locs &optional (kind (location-info-kind loc)))
+(defun dump-location-from-info (loc tlf-num var-locs &key first
+                                                          (kind (location-info-kind loc))
+                                                          omit-first-live)
   (declare (type location-info loc) (type (or index null) tlf-num)
            (type hash-table var-locs))
   (let ((vop (location-info-vop loc)))
@@ -329,10 +334,13 @@
                      kind
                      tlf-num
                      (location-info-label loc)
-                     (vop-save-set vop)
+                     (unless (and first
+                                  omit-first-live)
+                       (vop-save-set vop))
                      var-locs
                      vop
-                     (location-info-context loc)))
+                     (location-info-context loc)
+                     first))
   (values))
 
 ;;; Scan all the blocks, determining if all locations are in the same
@@ -359,7 +367,8 @@
     res))
 
 ;;; Dump out the number of locations and the locations for Block.
-(defun dump-block-locations (block locations tlf-num var-locs &optional (elsewhere-length 0))
+(defun dump-block-locations (block locations tlf-num var-locs first omit-first-live
+                                   &optional (elsewhere-length 0))
   (declare (type cblock block) (list locations)
            (fixnum elsewhere-length))
   (let ((2block (block-info block)))
@@ -380,7 +389,9 @@
                             var-locs
                             nil))))
   (dolist (loc locations)
-    (dump-location-from-info loc tlf-num var-locs))
+    (dump-location-from-info loc tlf-num var-locs
+                             :first (shiftf first nil)
+                             :omit-first-live omit-first-live))
   (values))
 
 ;;; Dump the successors of Block, being careful not to fly into space
@@ -406,6 +417,22 @@
          byte-buffer))))
   (values))
 
+;;; All arguments are live at the start of debug funs,
+;;; (closures will also have closed over vars)
+(defun dfun-initial-live (dfun)
+  (let ((args (compiled-debug-fun-arguments dfun)))
+    (when (vectorp args)
+      (let ((n-arguments (loop for x across args
+                               when (fixnump x)
+                               maximize (1+ x))))
+        (when (plusp n-arguments)
+          (let ((live (make-array (align-up n-arguments 8) :element-type 'bit
+                                                           :initial-element 0)))
+            (loop for x across args
+                  when (fixnump x)
+                  do (setf (aref live x) 1))
+            live))))))
+
 ;;; Return a vector and an integer (or null) suitable for use as the
 ;;; BLOCKS and TLF-NUMBER in FUN's DEBUG-FUN. This requires two
 ;;; passes to compute:
@@ -413,46 +440,49 @@
 ;;;    by all the non-elsewhere locations.
 ;;; -- Dump the elsewhere block header and all the elsewhere
 ;;;    locations (if any.)
-(defun compute-debug-blocks (fun var-locs elsewhere-label stepping)
+(defun compute-debug-blocks (dfun fun var-locs elsewhere-label stepping)
   (declare (type clambda fun) (type hash-table var-locs))
-  (let ((*previous-location* 0)
-        *previous-live*
-        (*previous-form-number* 0)
-        (tlf-num (find-tlf-number fun))
-        (env (lambda-environment fun))
-        (prev-locs nil)
-        (prev-block nil)
-        (byte-buffer *byte-buffer*))
+  (let* ((*previous-location* (compiled-debug-fun-start-pc dfun))
+         (omit-first-live (not (member (compiled-debug-fun-kind dfun) '(:closure :cleanup))))
+         (*previous-live* (dfun-initial-live dfun))
+         (*previous-form-number* 0)
+         (tlf-num (find-tlf-number fun))
+         (env (lambda-environment fun))
+         (prev-locs nil)
+         (prev-block nil)
+         (byte-buffer *byte-buffer*)
+         (first t))
     (setf (fill-pointer byte-buffer) 0)
     (collect ((elsewhere))
       (do-environment-ir2-blocks (2block env)
         (let ((block (ir2-block-block 2block)))
           (when (eq (block-info block) 2block)
             (when prev-block
-              (dump-block-locations prev-block prev-locs tlf-num var-locs))
-            (setf prev-block block  prev-locs ())
+              (dump-block-locations prev-block prev-locs tlf-num var-locs
+                                    (shiftf first nil) omit-first-live))
+            (setf prev-block block prev-locs ())
             (when stepping
-              (dump-block-successors block env))))
+              (dump-block-successors block env)))
 
-        (collect ((here prev-locs))
-          (dolist (loc (ir2-block-locations 2block))
-            (cond ((label-elsewhere-p (location-info-label loc)
-                                      (location-info-kind loc)
-                                      elsewhere-label)
-
-                   (aver (eq (location-info-kind loc) :internal-error))
-                   (elsewhere loc))
-                  (t
-                   (here loc))))
-          (setq prev-locs (here))))
+          (collect ((here prev-locs))
+            (dolist (loc (ir2-block-locations 2block))
+              (cond ((label-elsewhere-p (location-info-label loc)
+                                        (location-info-kind loc)
+                                        elsewhere-label)
+                     (aver (eq (location-info-kind loc) :internal-error))
+                     (elsewhere loc))
+                    (t
+                     (here loc))))
+            (setq prev-locs (here)))))
       (let ((elsewhere (elsewhere)))
         (dump-block-locations prev-block prev-locs tlf-num var-locs
+                              first omit-first-live
                               (length elsewhere))
 
         (when elsewhere
           ;; First :elsewhere marks the remaining locations as an elsewhere block
           (dump-location-from-info (car elsewhere) tlf-num var-locs
-                                   :elsewhere)
+                                   :kind :elsewhere)
           (dolist (loc (cdr elsewhere))
             (dump-location-from-info loc tlf-num var-locs)))))
 
@@ -923,12 +953,20 @@
          (dispatch (lambda-optional-dispatch fun))
          (main-p (and dispatch
                       (eq fun (optional-dispatch-main-entry dispatch))))
-         (kind (if main-p nil (ecase (functional-kind fun)
-                                (#.(functional-kind-attributes nil) nil)
-                                (#.(functional-kind-attributes optional) :optional)
-                                (#.(functional-kind-attributes external) :external)
-                                (#.(functional-kind-attributes toplevel) :toplevel)
-                                (#.(functional-kind-attributes cleanup) :cleanup))))
+         (kind (unless main-p
+                 (ecase (functional-kind fun)
+                   (#.(functional-kind-attributes nil)
+                    (if (let ((closes (lambda-calls-or-closes fun)))
+                          (when closes
+                            (do-sset-elements (c closes)
+                              (when (lambda-var-p c)
+                                (return t)))))
+                        :closure
+                        nil))
+                   (#.(functional-kind-attributes optional) :optional)
+                   (#.(functional-kind-attributes external) :external)
+                   (#.(functional-kind-attributes toplevel) :toplevel)
+                   (#.(functional-kind-attributes cleanup) :cleanup))))
          (name (leaf-debug-name fun))
          (name (if (consp name)
                    (case (car name)
@@ -1000,7 +1038,8 @@
 
     (if (>= level 1)
         (multiple-value-bind (blocks tlf-num)
-            (compute-debug-blocks fun var-locs elsewhere-label stepping)
+            (compute-debug-blocks dfun
+                                  fun var-locs elsewhere-label stepping)
           (setf (compiled-debug-fun-blocks dfun) blocks
                 (compiled-debug-fun-tlf-number dfun) tlf-num))
         (setf (compiled-debug-fun-tlf-number dfun) (find-tlf-number fun)))
