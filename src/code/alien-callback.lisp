@@ -398,7 +398,8 @@ function value."
 ;;;   (ENSURE-KCFI-CALLABLE 'my-alien-callable "my_c_dummy")
 ;;; and in C++:
 ;;;   extern "C" { return_type my_c_dummy(arg_type) {return something;} }
-(export 'ensure-kcfi-callable)
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export 'sb-alien-internals::ensure-kcfi-callable 'sb-alien-internals))
 (defun ensure-kcfi-callable (callable-name copy-id-from)
   (declare (ignorable callable-name copy-id-from))
   ;; On arm64 mac this would fail because it tries to write into static code space.
