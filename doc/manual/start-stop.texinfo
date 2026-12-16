@@ -569,6 +569,22 @@ Unused by SBCL itself; reserved for the user, contribs and applications.
 Using (@code{sb-ext:exit} @code{:abort} @code{t}), or calling @code{exit(3)} directly circumvents
 these hooks.
 @end deffn
+When SBCL starts, the attempt to initialize @code{*default-pathname-defaults*},
+@code{sb-ext:*posix-argv*}, @code{sb-ext:*runtime-pathname*}, @code{sb-ext:*core-pathname*}
+can fail when the current working directory is inaccessble, or when
+any of these values is not decodable as a Lisp string. The default
+SBCL toplevel automatically reports these problems as warnings, but
+when SBCL runs a @code{--script} file or a core that uses a custom toplevel
+function, these warnings are not automatically issued. If you want
+your script or toplevel to signal and report those warnings as the
+default toplevel does, use this function.
+
+@anchor{Function sb-sys finish-initialization-warnings}
+@ffindex @sortas{finish-initialization-warnings sb-sys} finish-initialization-warnings [sb-sys]
+@deffn{Function} sb-sys:finish-initialization-warnings
+Call @code{warn} on any deferred warnings encountered during Lisp initialization,
+then clear those warnings. Returns true if any warnings are reported.
+@end deffn
 @node core images
 @section Core Images
 

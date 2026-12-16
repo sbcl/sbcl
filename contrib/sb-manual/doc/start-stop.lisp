@@ -443,7 +443,20 @@
   "SBCL provides hooks into the system initialization and exit."
   ;; With the NIL, hide tha actual value, which some contribs do change.
   (sb-ext:*init-hooks* (variable nil))
-  (sb-ext:*exit-hooks* variable))
+  (sb-ext:*exit-hooks* variable)
+  ;; Unclear where this thing should go. It might make sense to
+  ;; document beside the hook functions if the section were called
+  ;; "Customizing initialization & exit behaviors."
+  "When SBCL starts, the attempt to initialize *DEFAULT-PATHNAME-DEFAULTS*,
+SB-EXT:*POSIX-ARGV*, SB-EXT:*RUNTIME-PATHNAME*, SB-EXT:*CORE-PATHNAME*
+can fail when the current working directory is inaccessble, or when
+any of these values is not decodable as a Lisp string. The default
+SBCL toplevel automatically reports these problems as warnings, but
+when SBCL runs a `--script` file or a core that uses a custom toplevel
+function, these warnings are not automatically issued. If you want
+your script or toplevel to signal and report those warnings as the
+default toplevel does, use this function."
+  (sb-sys:finish-initialization-warnings function))
 
 (defsection @core-images (:title "Core Images")
   (@saving-a-core-image section)
