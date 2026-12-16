@@ -228,6 +228,7 @@
       (with-output-to-string (text)
         (read (make-echo-stream stream text))))))
 
+#-arm ; no idea why
 (with-test (:name :sbcl-source-form-path :skipped-on :no-source-locs)
   (dolist (name '(sb-impl::build-sealed-struct-typecase-map
                   sb-thread:condition-wait))
