@@ -336,35 +336,32 @@
 
 (defun make-initfunction (expansion-state initform &optional (type t) source-form)
   (declare (type (simple-vector 4) expansion-state))
-  (cond ((and (or (eq initform t)
-                  (equal initform ''t))
-              (eq type t))
-         '(function constantly-t))
-        ((and (or (eq initform nil)
-                  (equal initform ''nil))
-              (eq type t))
-         '(function constantly-nil))
-        ((and (or (eql initform 0)
-                  (equal initform ''0))
-              (eq type t))
-         '(function constantly-0))
-        (t
-         (let* ((initform `(sb-c::with-source-form ,source-form
-                             (the* (,type :source-form ,initform
-                                    ;; Don't want to insert a cast,
-                                    ;; as a subclass may change the type,
-                                    ;; just report this at compile-time.
-                                          :use-annotations t)
-                                   ,initform)))
-                (entry (assoc initform *initfunctions-for-this-defclass*
-                              :test #'equal)))
-           (unless entry
-             (setq entry (list initform
-                               (gensym)
-                               `(function
-                                 (lambda ()
-                                  (declare (optimize (sb-c:store-coverage-data 0)
-                                                     (sb-c:verify-arg-count 0)))
-                                  ,initform))))
-             (push entry *initfunctions-for-this-defclass*))
-           (cadr entry)))))
+  (let ((constant-function
+          (and (eq type t)
+               (case (if (typep initform '(cons (eql quote) (cons t null)))
+                         (second initform)
+                         initform)
+                 ((t) 'constantly-t)
+                 ((nil) 'constantly-nil)
+                 (0 'constantly-0)))))
+    (if constant-function
+        `(function ,constant-function)
+        (let* ((initform `(sb-c::with-source-form ,source-form
+                            (the* (,type :source-form ,initform
+                                   ;; Don't want to insert a cast,
+                                   ;; as a subclass may change the type,
+                                   ;; just report this at compile-time.
+                                         :use-annotations t)
+                                  ,initform)))
+               (entry (assoc initform *initfunctions-for-this-defclass*
+                             :test #'equal)))
+          (unless entry
+            (setq entry (list initform
+                              (gensym)
+                              `(function
+                                (lambda ()
+                                 (declare (optimize (sb-c:store-coverage-data 0)
+                                                    (sb-c:verify-arg-count 0)))
+                                 ,initform))))
+            (push entry *initfunctions-for-this-defclass*))
+          (cadr entry)))))
