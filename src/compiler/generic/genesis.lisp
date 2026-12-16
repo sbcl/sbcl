@@ -1379,6 +1379,10 @@ core and return a descriptor to it."
                      :inherits (cddr flags+depthoid+inherits))))))))
 
 (defvar *vacuous-slot-table*)
+(defun vacuous-slot-table ()
+  (if (boundp '*vacuous-slot-table*)
+      *vacuous-slot-table*
+      (setq *vacuous-slot-table* (host-constant-to-core '#(1 nil)))))
 (defun cold-layout-gspace ()
   (cond ((boundp '*permgen*) *permgen*)
         #+compact-instance-header ((boundp '*immobile-fixedobj*) *immobile-fixedobj*)
@@ -1433,18 +1437,8 @@ core and return a descriptor to it."
                     :clos-hash hash
                     :invalid *nil-descriptor*
                     :inherits inherits
-                    :%info *nil-descriptor*)
-
-      (when (member name '(null list symbol pathname))
-        ;; Assign an empty slot-table.  Why this is done only for four
-        ;; classoids is ... too complicated to explain here in a few words,
-        ;; but revision 18c239205d9349abc017b07e7894a710835c5205 broke it.
-        ;; Keep this in sync with MAKE-SLOT-TABLE in pcl/slots-boot.
-        (%write-slots layout-metadata result
-                      :slot-table (if (boundp '*vacuous-slot-table*)
-                                      *vacuous-slot-table*
-                                      (setq *vacuous-slot-table*
-                                            (host-constant-to-core '#(1 nil))))))
+                    :%info *nil-descriptor*
+                    :slot-table (vacuous-slot-table))
 
       (let ((byte-offset (+ (descriptor-byte-offset result) (sb-vm::id-bits-offset))))
         (when this-id
