@@ -228,10 +228,12 @@
       (with-output-to-string (text)
         (read (make-echo-stream stream text))))))
 
-#-arm ; no idea why
 (with-test (:name :sbcl-source-form-path :skipped-on :no-source-locs)
-  (dolist (name '(sb-impl::build-sealed-struct-typecase-map
-                  sb-thread:condition-wait))
+  ;; If the SB-C:JUMP-TABLE vop does not exist then CASE-BODY will never call
+  ;; EXPAND-STRUCT-TYPECASE so tree-shaker drops %TYPECASE-INDEX
+  ;; and OPTIMIZE-%TYPECASE-INDEX and BUILD-SEALED-STRUCT-TYPECASE-MAP.
+  (dolist (name (remove nil `(,(find-symbol "BUILD-SEALED-STRUCT-TYPECASE-MAP" "SB-IMPL")
+                              sb-thread:condition-wait)))
     (assert (search (format nil "(defun ~(~a~) " name)
                     (definition-source-text name :function)))))
 
