@@ -41,13 +41,6 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  # Multiple workflows can race to trigger us; have at most one
-  # running concurrently for a given commit.
-  group: notify-failure-${{ github.event.workflow_run.head_sha }}
-  # New triggers should not cancel already running ones.
-  cancel-in-progress: false
-
 jobs:
   notify:
     if: >-
@@ -59,14 +52,36 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
         run: |
+          set -euo pipefail
+
+          # GitHub hosted runners (especially macOS) sometimes fail to
+          # acquire a VM or abort mid-job, concluding the job with
+          # "failure" even though no step actually failed. Ignore runs
+          # without a failed step.
+          JOBS_API="repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs"
+          JOBS_JQ='.jobs[] | select(.conclusion == "failure" '
+          JOBS_JQ+='and any(.steps[]; .conclusion == "failure")) | .id'
+          REAL_FAILURES=$(gh api --paginate "${JOBS_API}?per_page=100" \
+            --jq "${JOBS_JQ}" | wc -l)
+
+          if [ "$REAL_FAILURES" -eq 0 ]; then
+            echo "No test steps failed (infrastructure issue). Skipping."
+            exit 0
+          fi
+
           # Skip if a failure notification comment already exists.
+          # This is racy, of course. Worst thing that can happen is
+          # adding multiple comments, which results in multiple
+          # notifications.
           MARKER="<!-- ci-failure-notified -->"
           COMMENTS_API="repos/${GITHUB_REPOSITORY}/commits/${SHA}/comments"
-          NOTIFIED=$(gh api "${COMMENTS_API}" \
-            --jq "[.[] | select(.body | contains(\"${MARKER}\"))] | length")
+          COMMENTS_JQ=".[] | select(.body | contains(\"${MARKER}\")) | .id"
+          NOTIFIED=$(gh api --paginate "${COMMENTS_API}?per_page=100" \
+            --jq "${COMMENTS_JQ}" | wc -l)
 
           if [ "$NOTIFIED" -gt 0 ]; then
             echo "Commit ${SHA} already has a failure notification. Skipping."
@@ -91,7 +106,7 @@ jobs:
             exit 0
           fi
 
-          # Start a new paragraph, so that Markdown gets interpreted properly.
+          # Start a new paragraph so Markdown gets interpreted properly.
           BODY="${MARKER}"$'\n\n'
           BODY+="@${LOGIN}: "
           BODY+="Workflow **${WORKFLOW_NAME}** failed on this commit. "
