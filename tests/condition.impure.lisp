@@ -54,3 +54,15 @@
 
 (with-test (:name :reference-condition-with-sb-manual)
   (check-reference-condition))
+
+(define-condition redefined-super (error) ((a :initarg :a :reader redefined-super-a)))
+(define-condition redefined-sub (redefined-super) ())
+(define-condition redefined-super (error)
+  ((z :initform 'z :reader redefined-super-z)
+   (a :initarg :a :reader redefined-super-a)))
+
+(with-test (:name (define-condition :redefined-superclass))
+  (let ((c (make-condition 'redefined-sub :a 1)))
+    (assert (eql (redefined-super-a c) 1))
+    (assert (eq (redefined-super-z c) 'z))
+    (assert (eq (slot-value c 'z) 'z))))

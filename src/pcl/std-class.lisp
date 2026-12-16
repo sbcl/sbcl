@@ -632,28 +632,29 @@
 (defmethod shared-initialize :after ((class condition-class) slot-names
                                      &key direct-slots direct-superclasses)
   (declare (ignore slot-names))
-  (let ((classoid (find-classoid (slot-value class 'name))))
-    (with-slots (wrapper
-                 %class-precedence-list cpl-available-p finalized-p
-                 prototype (direct-supers direct-superclasses)
-                 plist)
-        class
-      (setf (slot-value class 'direct-slots)
-            (mapcar (lambda (pl) (make-direct-slotd class pl))
-                    direct-slots)
-            finalized-p t
-            (classoid-pcl-class classoid) class
-            direct-supers direct-superclasses
-            wrapper (classoid-layout classoid)
-            %class-precedence-list (compute-class-precedence-list class)
-            cpl-available-p t
-            (getf plist 'direct-default-initargs)
-            (sb-kernel::condition-classoid-direct-default-initargs classoid)
-            (getf plist 'default-initargs) (compute-default-initargs class))
-      (add-direct-subclasses class direct-superclasses)
-      (let ((slots (compute-slots class)))
-        (setf (slot-value class 'slots) slots)
-        (setf (layout-slot-table wrapper) (make-slot-table class slots)))))
+  (setf (slot-value class 'direct-slots)
+        (mapcar (lambda (pl) (make-direct-slotd class pl))
+                direct-slots))
+  (setf (plist-value class 'direct-default-initargs)
+        (sb-kernel::condition-classoid-direct-default-initargs
+         (find-classoid (slot-value class 'name))))
+  (setf (slot-value class 'direct-superclasses) direct-superclasses)
+  (add-direct-subclasses class direct-superclasses)
+  (labels ((inherit (class)
+             (let ((classoid (find-classoid (slot-value class 'name))))
+               (with-slots (wrapper %class-precedence-list cpl-available-p finalized-p)
+                   class
+                 (setf finalized-p t
+                       (classoid-pcl-class classoid) class
+                       wrapper (classoid-layout classoid)
+                       %class-precedence-list (compute-class-precedence-list class)
+                       cpl-available-p t
+                       (plist-value class 'default-initargs) (compute-default-initargs class))
+                 (let ((slots (compute-slots class)))
+                   (setf (slot-value class 'slots) slots)
+                   (setf (layout-slot-table wrapper) (make-slot-table class slots)))))
+             (mapc #'inherit (class-direct-subclasses class))))
+    (inherit class))
   ;; Comment from Gerd's PCL, 2003-05-15:
   ;;
   ;; We don't ADD-SLOT-ACCESSORS here because we don't want to
