@@ -1813,31 +1813,31 @@
                  (setf last-debug-fun nil))
                (setf last-offset fmap-entry))
               (sb-c::compiled-debug-fun
-               (let ((kind (sb-c::compiled-debug-fun-kind fmap-entry)))
-                 #+nil
-                 (format t ";;; SAW ~S ~S ~S,~S ~W,~W~%"
-                         name kind first-block-seen-p nil-block-seen-p
-                         last-offset
-                         (sb-c::compiled-debug-fun-start-pc fmap-entry))
-                 (cond ((and (>= last-offset fun-start)
-                             (null kind)
-                             (not first-block-seen-p))
-                        (setf first-block-seen-p t))
-                       ((eq kind :external)
-                        (when first-block-seen-p
-                          (return)))
-                       ((member kind '(nil :closure))
-                        (let ((name (sb-c::compiled-debug-fun-name fmap-entry)))
-                          (cond ((and (typep name '(cons (eql specialized-xep)))
-                                      (eq (%fun-name function)
-                                          (second name)))
-                                 (setf first-block-seen-p t))
-                                (nil-block-seen-p
-                                 (return))
-                                (first-block-seen-p
-                                 (setf nil-block-seen-p t))))))
-                 (setf last-debug-fun
-                       (sb-di::make-compiled-debug-fun fmap-entry code)))))))
+               #+nil
+               (format t ";;; SAW ~S ~S ~S,~S ~W,~W~%"
+                       name (sb-c::compiled-debug-fun-kind fmap-entry)
+                       first-block-seen-p nil-block-seen-p
+                       last-offset
+                       (sb-c::compiled-debug-fun-start-pc fmap-entry))
+               (case (sb-c::compiled-debug-fun-kind fmap-entry)
+                 ((nil :closure)
+                  (if (and (>= last-offset fun-start)
+                           (not first-block-seen-p))
+                      (setf first-block-seen-p t)
+                      (let ((name (sb-c::compiled-debug-fun-name fmap-entry)))
+                        (cond ((and (typep name '(cons (eql specialized-xep)))
+                                    (eq (%fun-name function)
+                                        (second name)))
+                               (setf first-block-seen-p t))
+                              (nil-block-seen-p
+                               (return))
+                              (first-block-seen-p
+                               (setf nil-block-seen-p t))))))
+                 (:external
+                  (when first-block-seen-p
+                    (return))))
+               (setf last-debug-fun
+                     (sb-di::make-compiled-debug-fun fmap-entry code))))))
         (let ((max-offset (%code-text-size code)))
           (when (and first-block-seen-p last-debug-fun)
             (add-seg last-offset

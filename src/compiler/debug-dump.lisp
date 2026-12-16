@@ -421,7 +421,8 @@
 ;;; (closures will also have closed over vars)
 (defun dfun-initial-live (dfun)
   (let ((args (compiled-debug-fun-arguments dfun)))
-    (when (vectorp args)
+    (when (and (vectorp args)
+               (> (length args) 0))
       (let ((n-arguments (loop for x across args
                                when (fixnump x)
                                maximize (1+ x))))

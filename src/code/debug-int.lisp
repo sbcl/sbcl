@@ -1461,8 +1461,10 @@
   ;; declamation, not just a doc string
   (etypecase debug-fun
     (compiled-debug-fun
-     (sb-c::compiled-debug-fun-kind
-      (compiled-debug-fun-compiler-debug-fun debug-fun)))
+     (let ((kind (sb-c::compiled-debug-fun-kind
+                  (compiled-debug-fun-compiler-debug-fun debug-fun))))
+       (unless (eq kind :closure)
+         kind)))
     (bogus-debug-fun
      nil)))
 
