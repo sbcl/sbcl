@@ -68,7 +68,6 @@
 ;;; more possible representations.
 (defun tn-is-copy-of (tn)
   (declare (type tn tn))
-  (declare (inline subsetp))
   (let ((writes (tn-writes tn)))
     (and (eq (tn-kind tn) :normal)
          (not (tn-sc tn))               ; Not wired or restricted.

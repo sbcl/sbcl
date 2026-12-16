@@ -169,7 +169,6 @@
 
        (setf (svref *backend-sc-numbers* ',number) (sc-or-lose ',name))
        (setf (gethash ',name *backend-sc-names*) (sc-or-lose ',name))
-       (setf (sc-sb (sc-or-lose ',name)) (sb-or-lose ',sb-name))
        ',name)))
 
 ;;;; move/coerce definition

@@ -78,8 +78,8 @@
   ;; a list of the SC numbers for all the SCs that a TN of this type
   ;; can be allocated in
   (scs nil :type list :read-only t)
-  (scs-mask 0 :type (unsigned-byte #.sb-vm:sc-number-limit))
-  (allowed-scs-mask 0 :type (unsigned-byte #.sb-vm:sc-number-limit))
+  (scs-mask 0 :type (unsigned-byte #.sb-vm:sc-number-limit) :read-only t)
+  (allowed-scs-mask 0 :type (unsigned-byte #.sb-vm:sc-number-limit) :read-only t)
   ;; the Lisp type equivalent to this type. If this type could never be
   ;; returned by PRIMITIVE-TYPE, then this is the NIL (or empty) type.
   ;; TYPE-SPECIFIER is too general - this doesn't allow CLASS/CLASSOID.
@@ -913,24 +913,24 @@
 ;;; in and information used to select locations within the SB
 (defstruct (storage-class (:conc-name "SC-") (:copier nil) (:predicate nil))
   ;; name, for printing and reference
-  (name nil :type symbol)
+  (name nil :type symbol :read-only t)
   ;; the number used to index SC cost vectors
-  (number 0 :type sc-number)
+  (number 0 :type sc-number :read-only t)
   ;; the storage base that this SC allocates storage from
-  (sb (missing-arg) :type storage-base)
+  (sb (missing-arg) :type storage-base :read-only t)
   ;; the size of elements in this SC, in units of locations in the SB
-  (element-size 0 :type index)
+  (element-size 0 :type index :read-only t)
   ;; if our SB is finite, a vector of the locations in this SC
   (locations (missing-arg) :type sc-locations :read-only t)
   ;; information for the assembler when moving to/from the locations
   (operand-size nil :type (or null keyword) :read-only t)
   ;; a list of the alternate (save) SCs for this SC
-  (alternate-scs nil :type list)
+  (alternate-scs nil :type list :read-only t)
   ;; a list of the constant SCs that can me moved into this SC
-  (constant-scs nil :type list)
-  (unbounded-alternate-sc nil :type (or null storage-class))
+  (constant-scs nil :type list :read-only t)
+  (unbounded-alternate-sc nil :type (or null storage-class) :read-only t)
   ;; true if the values in this SC needs to be saved across calls
-  (save-p nil :type boolean)
+  (save-p nil :type boolean :read-only t)
   ;; vectors mapping from SC numbers to information about how to load
   ;; from the index SC to this one. MOVE-FUNS holds the names of
   ;; the functions used to do loading, and LOAD-COSTS holds the cost
@@ -938,9 +938,11 @@
   ;; then the entries are NIL. LOAD-COSTS is initialized to have a 0
   ;; for this SC.
   (move-funs (make-array sb-vm:sc-number-limit :initial-element nil)
-             :type sc-vector)
+             :type sc-vector
+             :read-only t)
   (load-costs (make-array sb-vm:sc-number-limit :initial-element nil)
-              :type sc-vector)
+              :type sc-vector
+              :read-only t)
   ;; a vector mapping from SC numbers to possibly
   ;; representation-specific move and coerce VOPs. Each entry is a
   ;; list of VOP-INFOs for VOPs that move/coerce an object in the
@@ -960,24 +962,27 @@
   ;; already be live TNs wired in those locations holding the values
   ;; that we are setting up for unknown-values return.
   (move-vops (make-array sb-vm:sc-number-limit :initial-element nil)
-             :type sc-vector)
+             :type sc-vector
+             :read-only t)
   ;; the costs corresponding to the MOVE-VOPS. Separate because this
   ;; info is needed at meta-compile time, while the MOVE-VOPs don't
   ;; exist till load time. If no move is defined, then the entry is
   ;; NIL.
   (move-costs (make-array sb-vm:sc-number-limit :initial-element nil)
-              :type sc-vector)
+              :type sc-vector
+              :read-only t)
   ;; similar to Move-VOPs, except that we only ever use the entries
   ;; for this SC and its alternates, since we never combine complex
   ;; representation conversion with argument passing.
   (move-arg-vops (make-array sb-vm:sc-number-limit :initial-element nil)
-                 :type sc-vector)
+                 :type sc-vector
+                 :read-only t)
   #-c-stack-is-control-stack
   ;; true if this SC or one of its alternates in in the NUMBER-STACK SB.
-  (number-stack-p nil :type boolean)
+  (number-stack-p nil :type boolean :read-only t)
   ;; alignment restriction. The offset must be an even multiple of this.
   ;; this must be a power of two.
-  (alignment 1 :type (and index (integer 1)))
+  (alignment 1 :type (and index (integer 1)) :read-only t)
   ;; a vector of locations that we avoid packing in during normal
   ;; register allocation to ensure that these locations will be free
   ;; for operand loading. This prevents load-TN packing from thrashing
