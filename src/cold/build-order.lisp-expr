@@ -697,7 +697,6 @@
   "src/pcl/env"
   "src/pcl/documentation"
   "src/pcl/print-object"
-  "src/pcl/precom1"
   "src/pcl/precom2"
   "src/code/ntrace")
 
