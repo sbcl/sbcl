@@ -648,7 +648,8 @@
             %class-precedence-list (compute-class-precedence-list class)
             cpl-available-p t
             (getf plist 'direct-default-initargs)
-            (sb-kernel::condition-classoid-direct-default-initargs classoid))
+            (sb-kernel::condition-classoid-direct-default-initargs classoid)
+            (getf plist 'default-initargs) (compute-default-initargs class))
       (add-direct-subclasses class direct-superclasses)
       (let ((slots (compute-slots class)))
         (setf (slot-value class 'slots) slots)

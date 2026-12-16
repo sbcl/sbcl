@@ -411,6 +411,17 @@
                          (first (sb-mop:class-slots class))))
       (assert (equal (sb-mop:slot-definition-initform slotd) ''x)))))
 
+(define-condition default-initargs-condition ()
+  ((a :initarg :a) (b :initarg :b))
+  (:default-initargs :a 1))
+(define-condition default-initargs-condition-2 (default-initargs-condition)
+  ()
+  (:default-initargs :b 2))
+(with-test (:name (define-condition sb-mop:class-default-initargs))
+  (assert (equal (mapcar #'first (sb-mop:class-default-initargs
+                                  (find-class 'default-initargs-condition-2)))
+                 '(:b :a))))
+
 ;;; bug 331: lazy creation of clos classes for defstructs
 (defstruct bug-331-super)
 (defstruct (bug-331-sub (:include bug-331-super)))
