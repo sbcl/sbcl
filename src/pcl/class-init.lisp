@@ -235,11 +235,11 @@
 
               (setq direct-slots
                     (!bootstrap-make-slot-definitions
-                     name class direct-slots
+                     class direct-slots
                      standard-direct-slot-definition-wrapper nil))
               (setq slots
                     (!bootstrap-make-slot-definitions
-                     name class slots
+                     class slots
                      standard-effective-slot-definition-wrapper t))
 
               (setf (layout-slot-table wrapper) (make-slot-table class slots t))
@@ -454,16 +454,16 @@
        (unless (eq name 't) (set-slot 'prototype proto))))
     class))
 
-(defun !bootstrap-make-slot-definitions (name class slots wrapper effective-p)
+(defun !bootstrap-make-slot-definitions (class slots wrapper effective-p)
   (let ((index -1))
     (mapcar (lambda (slot)
               (incf index)
               (!bootstrap-make-slot-definition
-               name class slot wrapper effective-p index))
+               class slot wrapper effective-p index))
             slots)))
 
 (defun !bootstrap-make-slot-definition
-    (name class slot wrapper effective-p index)
+    (class slot wrapper effective-p index)
   (let* ((slotd-class-name (if effective-p
                                'standard-effective-slot-definition
                                'standard-direct-slot-definition))
@@ -497,12 +497,6 @@
           (make-optimized-std-boundp-method-function nil nil slot-name index)
           :makunbound
           (make-optimized-std-makunbound-method-function nil nil slot-name index))))
-      (when (and (eq name 'standard-class)
-                 (eq slot-name 'slots) effective-p)
-        (setq *the-eslotd-standard-class-slots* slotd))
-      (when (and (eq name 'funcallable-standard-class)
-                 (eq slot-name 'slots) effective-p)
-        (setq *the-eslotd-funcallable-standard-class-slots* slotd))
       slotd)))
 
 ;;;; from slots-boot.lisp

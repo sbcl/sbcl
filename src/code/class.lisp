@@ -44,10 +44,7 @@
                   *the-class-global-makunbound-method*
                   *the-class-standard-generic-function*
                   *the-class-standard-direct-slot-definition*
-                  *the-class-standard-effective-slot-definition*
-
-                  *the-eslotd-standard-class-slots*
-                  *the-eslotd-funcallable-standard-class-slots*))
+                  *the-class-standard-effective-slot-definition*))
 
 (in-package "SB-KERNEL")
 
