@@ -102,6 +102,9 @@
   (if (symbolp x) nil (error "Called CLOSUREP on ~S" x)))
 (defun vector-with-fill-pointer-p (x)
   (if (symbolp x) nil (error "Called VECTOR-WITH-FILL-POINTER-P on ~S" x)))
+(defun sb-impl::ftype-from-definition (name)
+  (declare (ignore name))
+  (specifier-type 'function))
 
 ;; The definition of TYPE-SPECIFIER for the target appears in the file
 ;; 'deftypes-for-target' - it allows CLASSes and CLASOIDs as specifiers.
