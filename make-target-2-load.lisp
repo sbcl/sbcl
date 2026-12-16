@@ -40,10 +40,11 @@
 ;;; :RETAIN NIL.
 (let ((cl-features (retained-features t)))
   (setq sb-impl:+internal-features+
-        (set-difference *features*
-                        #+sb-devel cl-features
-                        #-sb-devel (append cl-features
-                                           (retained-features nil))))
+        (cons :sb-xc
+              (set-difference *features*
+                              #+sb-devel cl-features
+                              #-sb-devel (append cl-features
+                                                 (retained-features nil)))))
   (setf (sb-int:info :variable :kind 'sb-impl:+internal-features+) :constant)
   (setq *features* (remove-if-not (lambda (x) (member x cl-features))
                                   *features*)))

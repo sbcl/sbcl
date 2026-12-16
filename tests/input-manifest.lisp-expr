@@ -103,7 +103,8 @@
  ("sb-introspect.impure.lisp" "contrib/sb-introspect.fasl"
   "../contrib/sb-introspect/xref-test-data.lisp" "../contrib/sb-introspect/xref-test.lisp"
   "../contrib/sb-introspect/test.lisp" "../contrib/sb-introspect/test-driver.lisp"
-  "../contrib/sb-introspect/load-test.lisp")
+  "../contrib/sb-introspect/load-test.lisp"
+  "src/code/macros.lisp" "src/code/target-thread.lisp")
  ("sb-md5.impure.lisp" "contrib/sb-md5.fasl"
   "../contrib/sb-md5/md5-tests.lisp")
  ("sb-mpfr.impure.lisp" "contrib/sb-gmp.fasl" "contrib/sb-mpfr.fasl"

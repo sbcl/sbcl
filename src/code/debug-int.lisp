@@ -3204,7 +3204,6 @@
                  (let ((*read-suppress* t)
                        (*features* (if sbcl-source-p
                                        (append *features*
-                                               '(:sb-xc)
                                                sb-impl:+internal-features+)
                                        *features*)))
                    (loop repeat tlf-offset

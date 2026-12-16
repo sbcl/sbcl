@@ -217,6 +217,23 @@
 (with-test (:name find-source-stuff.33 :skipped-on :no-source-locs)
   (assert (matchp-name :variable 'cl-user::**global** 29)))
 
+(defun definition-source-text (name type)
+  (let* ((source (car (find-definition-sources-by-name name type)))
+         (*features* (append *features* sb-impl:+internal-features+))
+         (*read-suppress* t))
+    (with-open-file (stream (translate-logical-pathname
+                             (definition-source-pathname source)))
+      (loop repeat (first (definition-source-form-path source))
+            do (read stream))
+      (with-output-to-string (text)
+        (read (make-echo-stream stream text))))))
+
+(with-test (:name :sbcl-source-form-path :skipped-on :no-source-locs)
+  (dolist (name '(sb-impl::build-sealed-struct-typecase-map
+                  sb-thread:condition-wait))
+    (assert (search (format nil "(defun ~(~a~) " name)
+                    (definition-source-text name :function)))))
+
 ;;; Check wrt. interplay of generic functions and their methods.
 
 (defgeneric xuuq (gf.a gf.b          &rest gf.rest &key gf.k-X))

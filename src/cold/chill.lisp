@@ -24,7 +24,7 @@
    "STEM-SOURCE-PATH"))
 (in-package "SB-COLD")
 
-(setq *features* (cons :sb-xc (union *features* sb-impl:+internal-features+)))
+(setq *features* (union *features* sb-impl:+internal-features+))
 
 (defun backend-asm-package-name ()
   (package-name sb-assem::*backend-instruction-set-package*))

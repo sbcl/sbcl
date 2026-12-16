@@ -261,7 +261,6 @@
   In fact, threads are mandatory on Windows.")
 
  (:sb-futex :auto
-  :retain nil
   :public t
   :documentation
   "Use `futex`es as our locking primitive for lower-overhead
@@ -329,7 +328,6 @@
   ;; Silly feature we add in because additive features are more
   ;; sensible than subtractive ones. So you opt out, not in, to having
   ;; *LOAD-TRUENAME* eagerly bound.
-  :retain nil
   :public t
   :documentation
   "*LOAD-TRUENAME* is specified to be bound whenever *LOAD-PATHNAME* is
@@ -512,6 +510,23 @@
  (:sb-devel :auto :retain t)
  (:sb-devel-lock-packages nil :retain t)
 
+ ;; ----------------------------------
+ ;; Non-public, tested in Lisp sources
+ ;; ----------------------------------
+
+ ;; Used by nothing after compiling target-thread.lisp or thread.c
+ (:os-thread-stack :auto)
+ ;; These affect the BREAK instruction emitter.
+ (:ud2-breakpoints nil)
+ (:int4-breakpoints :auto)
+ (:udf-breakpoints :auto)
+ ;; Uses of OS-PROVIDES-DLOPEN and -DLADDR are confined to
+ ;; src/code/foreign.lisp
+ (:os-provides-dlopen :auto)
+ (:os-provides-dladdr :auto)
+ ;; More or less confined to serve-event
+ (:os-provides-poll :auto)
+
  ;; ----------------------------
  ;; Non-public, drop after build
  ;; ----------------------------
@@ -520,21 +535,6 @@
  ;; into the default baseline policy. It has no relevance post-build
  ;; in as much as policy can be changed later arbitrarily.
  (:cons-profiling nil :retain nil)
- ;; Used by nothing after compiling target-thread.lisp or thread.c
- (:os-thread-stack :auto :retain nil)
- ;; These affect the BREAK instruction emitter, but the C code is able
- ;; to handle anything, and post-build we don't care which it is.
- (:ud2-breakpoints nil :retain nil)
- (:int4-breakpoints :auto :retain nil)
- (:udf-breakpoints :auto :retain nil)
- ;; Uses of OS-PROVIDES-DLOPEN and -DLADDR are confined to
- ;; src/code/foreign.lisp
- (:os-provides-dlopen :auto :retain nil)
- (:os-provides-dladdr :auto :retain nil)
- ;; More or less confined to serve-event, except for a test which now
- ;; detects whether COMPUTE-POLLFDS is defined and therefore
- ;; testable.
- (:os-provides-poll :auto :retain nil)
  ;; The final batch of symbols is strictly for C. The LISP_FEATURE_
  ;; prefix on the corresponding #define is unfortunate.
  (:gcc-tls :auto :retain nil)
