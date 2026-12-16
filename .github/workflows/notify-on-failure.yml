@@ -1,0 +1,101 @@
+name: Notify committer on CI failure
+
+# Normally GitHub sends an email to the _pusher_ for each failing
+# workflow separately. Due to https://github.com/sbcl/sbcl being
+# synced from sourceforge, the pusher is the sync bot.
+#
+# Since we don't know the pusher, this workflow adds a comment
+# mentioning the GitHub user id of the _committer_ if it can be
+# determined from the committer email (see also "Fallback map" below).
+# The mention triggers an email notification to the user with the
+# default notification settings.
+#
+# This is done on the master branch only. I found no way to stop
+# GitHub from sending one email per failed workflow when someone
+# pushes directly to an SBCL fork. -- MG, 2026-12-16
+#
+# The alternative approach of sending an email directly would require
+# maintaining the secrets to an SMTP server.
+
+on:
+  # Note that GitHub only reads workflow_run definitions from the
+  # default branch (master) and triggers them for pushes to any branch
+  # unless filtered.
+  workflow_run:
+    workflows:
+      - "CL-host"
+      - "Linux arm64"
+      - "Linux arm"
+      - "Linux qemu"
+      - "Linux"
+      - "Mac"
+      - "Windows arm64"
+      - "Windows"
+    # But don't run this for other branches.
+    branches:
+      - master
+    # Each workflow above triggers this workflow when it's completed.
+    types:
+      - completed
+
+permissions:
+  contents: write
+
+concurrency:
+  # Multiple workflows can race to trigger us; have at most one
+  # running concurrently for a given commit.
+  group: notify-failure-${{ github.event.workflow_run.head_sha }}
+  # New triggers should not cancel already running ones.
+  cancel-in-progress: false
+
+jobs:
+  notify:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Notify committer once per failing commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+        run: |
+          # Skip if a failure notification comment already exists.
+          MARKER="<!-- ci-failure-notified -->"
+          COMMENTS_API="repos/${GITHUB_REPOSITORY}/commits/${SHA}/comments"
+          NOTIFIED=$(gh api "${COMMENTS_API}" \
+            --jq "[.[] | select(.body | contains(\"${MARKER}\"))] | length")
+
+          if [ "$NOTIFIED" -gt 0 ]; then
+            echo "Commit ${SHA} already has a failure notification. Skipping."
+            exit 0
+          fi
+
+          # Resolve GitHub username from committer metadata.
+          COMMIT_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}")
+          LOGIN=$(echo "$COMMIT_JSON" | jq -r '.committer.login // empty')
+          EMAIL=$(echo "$COMMIT_JSON" | jq -r '.commit.committer.email')
+
+          # Fallback map for committers whose Git email isn't linked
+          # to their GitHub account.
+          # if [ -z "$LOGIN" ]; then
+          #   case "$EMAIL" in
+          #     mega@retes.hu) LOGIN="melisgl" ;;
+          #   esac
+          # fi
+
+          if [ -z "$LOGIN" ]; then
+            echo "No GitHub user found for ${EMAIL}. Skipping."
+            exit 0
+          fi
+
+          # Start a new paragraph, so that Markdown gets interpreted properly.
+          BODY="${MARKER}"$'\n\n'
+          BODY+="@${LOGIN}: "
+          BODY+="Workflow **${WORKFLOW_NAME}** failed on this commit. "
+          BODY+="See [${RUN_URL}](${RUN_URL}) "
+          BODY+="(subsequent failures for this commit will not notify again)."
+
+          gh api "${COMMENTS_API}" -f body="${BODY}"
