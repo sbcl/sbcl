@@ -739,7 +739,8 @@
 (defoptimizer (vector-length equality-constraint) ((vector) node gen)
   (let ((type (vector-constraint-length vector gen)))
     (when type
-      (derive-node-type node type)))
+      (when (eq (derive-node-type node type) *empty-type*)
+        (pushnew node *blocks-to-terminate*))))
   :give-up)
 
 (deftransform %in-bounds-constraint ((vector length) * * :node node)

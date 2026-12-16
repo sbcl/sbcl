@@ -415,8 +415,8 @@
                          (not (preserve-single-use-debug-var-p node (ref-leaf node))))
                 (change-ref-leaf node (find-constant
                                        (first (member-type-members type)))))))
-          (reoptimize-lvar lvar)))))
-  (values))
+          (reoptimize-lvar lvar)
+          int)))))
 
 (defun type-asserted-p (lvar type)
   (or (values-subtypep (lvar-derived-type lvar) type)

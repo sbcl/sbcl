@@ -1517,20 +1517,19 @@
         (cond ((logtest sb-kernel::ctype-contains-class
                         (sb-kernel::type-flags type)))
               (t
-               (let ((derived (node-derived-type ref)))
-                 (when (ref-constraint-narrowed-p ref)
-                   (setq type (widen-numeric-type old-type type
-                                                  (node-component ref))))
-                 (derive-node-type ref (make-single-value-type type))
-                 (unless (eq derived (node-derived-type ref))
-                   (setf (ref-constraint-narrowed-p ref) t)))
-               (when (eq (node-derived-type ref) *empty-type*)
-                 ;; Terminating blocks early may leave loops with
-                 ;; just one entry point, resulting in
-                 ;; monotonically growing variables without a
-                 ;; starting point which will propagate new
-                 ;; constraints for each increment.
-                 (pushnew ref *blocks-to-terminate*)))))
+               (when (ref-constraint-narrowed-p ref)
+                 (setq type (widen-numeric-type old-type type
+                                                (node-component ref))))
+               (let ((new (derive-node-type ref (make-single-value-type type))))
+                 (when new
+                   (setf (ref-constraint-narrowed-p ref) t)
+                   (when (eq new *empty-type*)
+                     ;; Terminating blocks early may leave loops with
+                     ;; just one entry point, resulting in
+                     ;; monotonically growing variables without a
+                     ;; starting point which will propagate new
+                     ;; constraints for each increment.
+                     (pushnew ref *blocks-to-terminate*)))))))
       ;; Find unchanged eql refs to a set variable.
       (when (lambda-var-sets leaf)
         (let (mark

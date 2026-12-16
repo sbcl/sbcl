@@ -421,12 +421,12 @@
 ;;; (closures will also have closed over vars)
 (defun dfun-initial-live (dfun)
   (let ((args (compiled-debug-fun-arguments dfun)))
-    (when (and (vectorp args)
-               (> (length args) 0))
+    (when (vectorp args)
       (let ((n-arguments (loop for x across args
                                when (fixnump x)
                                maximize (1+ x))))
-        (when (plusp n-arguments)
+        (when (and n-arguments ;; LOOP is not guaranteed to return 0
+                   (plusp n-arguments))
           (let ((live (make-array (align-up n-arguments 8) :element-type 'bit
                                                            :initial-element 0)))
             (loop for x across args
