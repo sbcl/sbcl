@@ -30,24 +30,26 @@
     (>= '<)
     (<= '>)))
 
-(defmacro do-equality-constraints ((con op not-p &optional amount) var constraints &body body)
+(defmacro do-equality-constraints ((con op not-p &optional amount constraint) var constraints &body body)
   (once-only ((var var)
               (constraints constraints))
-    `(do-conset-constraints-intersection
-         (,con (,constraints (lambda-var-equality-constraints (constraint-var ,var))))
-       (flet ((body (,con ,op ,@(and amount (list amount)) ,not-p) ,@body))
-         (cond ((eq (constraint-x ,con) ,var)
-                (body (constraint-y ,con)
-                      (equality-constraint-operator ,con)
-                      ,@(and amount
-                             `((equality-constraint-amount ,con)))
-                      (equality-constraint-not-p ,con)))
-               ((eq (constraint-y ,con) ,var)
-                (body (constraint-x ,con)
-                      (invert-operator (equality-constraint-operator ,con))
-                      ,@(and amount
-                             `((equality-constraint-amount ,con)))
-                      (equality-constraint-not-p ,con))))))))
+    (let ((constraint (or constraint con)))
+      `(do-conset-constraints-intersection
+           (,constraint
+            (,constraints (lambda-var-equality-constraints (constraint-var ,var))))
+         (flet ((body (,con ,op ,@(and amount (list amount)) ,not-p) ,@body))
+           (cond ((eq (constraint-x ,constraint) ,var)
+                  (body (constraint-y ,constraint)
+                        (equality-constraint-operator ,constraint)
+                        ,@(and amount
+                               `((equality-constraint-amount ,constraint)))
+                        (equality-constraint-not-p ,constraint)))
+                 ((eq (constraint-y ,constraint) ,var)
+                  (body (constraint-x ,constraint)
+                        (invert-operator (equality-constraint-operator ,constraint))
+                        ,@(and amount
+                               `((equality-constraint-amount ,constraint)))
+                        (equality-constraint-not-p ,constraint)))))))))
 
 (defun find-equality-constraint (operator amount x x-var y not-p)
   (let ((constraints (lambda-var-equality-constraints-hash x-var)))
@@ -474,10 +476,16 @@
       ;; In the order they were found in the first predecessor.
       (dolist (j (nreverse joined))
         (when (= (joined-equality-index j) last-index)
-          (conset-add-equality-constraint in (joined-equality-op j) var
-                                          (joined-equality-y j)
-                                          (joined-equality-not-p j)
-                                          (joined-equality-amount j)))))))
+          (let ((j-op (joined-equality-op j))
+                (j-y (joined-equality-y j))
+                (j-not-p (joined-equality-not-p j))
+                (j-amount (joined-equality-amount j)))
+            (do-equality-constraints (y op not-p nil constraint) var in
+              (when (and (eql y j-y)
+                         (eql op j-op)
+                         (eql not-p j-not-p))
+                (conset-delete constraint in)))
+           (conset-add-equality-constraint in j-op var j-y j-not-p j-amount)))))))
 
 (defun try-equality-constraint (call gen)
   (let ((constraint (fun-info-equality-constraint (basic-combination-fun-info call)))

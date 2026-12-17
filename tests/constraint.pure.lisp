@@ -2981,3 +2981,17 @@
                (setq a w)))
            r))
     ((#(1 2 3) #(9) 3) '(1 1) :test #'equal)))
+
+(with-test (:name :loop-de-loop)
+  (checked-compile
+   `(lambda (c)
+      (declare (optimize (debug 2)))
+      (let ((n 2))
+        (print (1+ n))
+        (loop
+         (tagbody
+            (flet ((out () (go end)))
+              (when c (out))
+              (incf n))
+          end)
+         (print c))))))
