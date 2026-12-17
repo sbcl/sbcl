@@ -3096,3 +3096,11 @@
             (error "")
             (rationalize f)))
     ((0.5) 1/2)))
+
+(with-test (:name :remove-paired-negate-minus-zero)
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x)
+         (declare (single-float x))
+         (* (- x) (+ x 1)))
+    ((-1.0) 0.0)))

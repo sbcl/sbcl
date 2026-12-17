@@ -4859,18 +4859,28 @@
 
 ;; (* (- x) (- y)) => (* x y)
 (defun remove-paired-negate (x y node &optional minus-zero-ignored float-result)
-  (let ((nx (negate-lvar x node :test t :minus-zero-ignored t)))
+  (multiple-value-bind (nx x-float-unsafe)
+      (negate-lvar x node :test t :minus-zero-ignored t)
     (when nx
-      (let ((ny (negate-lvar y node :test t :minus-zero-ignored t)))
+      (multiple-value-bind (ny y-float-unsafe)
+          (negate-lvar y node :test t :minus-zero-ignored t)
         (when (and ny
                    (or (eq nx '%negate)
-                       (eq ny '%negate))
-                   (or minus-zero-ignored
-                       (eq (float-contagion-for-negate x y float-result) t)
-                       (minus-zero-ignored-p node)))
-          (aver (and (negate-lvar x node :minus-zero-ignored t)
-                     (negate-lvar y node :minus-zero-ignored t)))
-          t)))))
+                       (eq ny '%negate)))
+          (let ((mzi (cond (minus-zero-ignored)
+                           ((and (not x-float-unsafe)
+                                 (not y-float-unsafe)
+                                 (eq (float-contagion-for-negate x y float-result) t))
+                            nil)
+                           ((and (not float-result)
+                                 (lvar-subtypep x (or rational (complex rational)))
+                                 (lvar-subtypep y (or rational (complex rational)))))
+                           ((minus-zero-ignored-p node))
+                           (t
+                            (return-from remove-paired-negate nil)))))
+            (aver (and (negate-lvar x node :minus-zero-ignored mzi)
+                       (negate-lvar y node :minus-zero-ignored mzi)))
+            t))))))
 
 ;;; Remove negate and abs
 (make-defs (($fun / * truncate ftruncate fround round
@@ -6565,7 +6575,8 @@
                                       (lvar-subtypep (first args)
                                                       (and number (not (or (eql 0) (complex rational))))))
                               (negate-lvar (first args) test any-branch)))))))))
-        (negate-lvar x test any-branch)))))
+        (values (negate-lvar x test any-branch)
+                float-safe-computed)))))
 
 (deftransform %negate ((x) * * :node node)
   "Combine - with +, -, *"
