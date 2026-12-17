@@ -229,13 +229,24 @@
         (read (make-echo-stream stream text))))))
 
 (with-test (:name :sbcl-source-form-path :skipped-on :no-source-locs)
-  ;; If the SB-C:JUMP-TABLE vop does not exist then CASE-BODY will never call
-  ;; EXPAND-STRUCT-TYPECASE so tree-shaker drops %TYPECASE-INDEX
-  ;; and OPTIMIZE-%TYPECASE-INDEX and BUILD-SEALED-STRUCT-TYPECASE-MAP.
-  (dolist (name (remove nil `(,(find-symbol "BUILD-SEALED-STRUCT-TYPECASE-MAP" "SB-IMPL")
-                              sb-thread:condition-wait)))
-    (assert (search (format nil "(defun ~(~a~) " name)
-                    (definition-source-text name :function)))))
+  ;; This test has to be skipped if LPN translations don't exist.
+  ;; They don't if you build on a host that purposely randomizes its namestrings.
+  ;; Well, to be precise: they would exist, but if you want repeatable builds,
+  ;; you have to _remove_ all translations, otherwise you might see:
+  ;; (logical-pathname-translations "SYS") =>
+  ;; (("SYS:SRC;**;*.*.*" #P"/build/work/{arbitrary-string}/{blahblah}/src/**/*.*")
+  ;;  ...)
+  ;; and not only is that string completely opaque and unhelpful, it is different for
+  ;; each build machine and build step, and can not be accessed by developers.
+  ;; It is better to have _no_ translations than incorrect translations.
+  (when (logical-pathname-translations "SYS")
+    ;; If the SB-C:JUMP-TABLE vop does not exist then CASE-BODY will never call
+    ;; EXPAND-STRUCT-TYPECASE so tree-shaker drops %TYPECASE-INDEX
+    ;; and OPTIMIZE-%TYPECASE-INDEX and BUILD-SEALED-STRUCT-TYPECASE-MAP.
+    (dolist (name (remove nil `(,(find-symbol "BUILD-SEALED-STRUCT-TYPECASE-MAP" "SB-IMPL")
+                                sb-thread:condition-wait)))
+      (assert (search (format nil "(defun ~(~a~) " name)
+                      (definition-source-text name :function))))))
 
 ;;; Check wrt. interplay of generic functions and their methods.
 
