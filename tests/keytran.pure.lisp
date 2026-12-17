@@ -129,24 +129,23 @@
         (assert (equal parsed `((,(first keys) . 1) (,(second keys) . 2))))
         (assert (equal rest `(,(second keys) 2 ,(first keys) 1 ,(second keys) 99)))))))
 
-(with-test (:name (:with-parsed-keywords :no-listify-rest-arg)
-            :skipped-on (:not (:or :x86-64 :x86 :arm64)))
+(with-test (:name (:with-parsed-keywords :no-listify-rest-arg))
+  ;; Sanity check that an escaping &REST actually emits %LISTIFY-REST-ARGS.
+  (assert (member 'sb-c:%listify-rest-args (ctu:ir2-vops '(lambda (&rest r) r))))
   (dolist (count '(4 10))
     (let* ((keys (loop for i below count collect (intern (format nil "N~D" i) "KEYWORD")))
-           (fn (compile nil
-                        (let ((vars (loop for i below count
-                                          collect (make-symbol (format nil "V~D" i))))
-                              (m (make-symbol "M"))
-                              (r (make-symbol "R")))
-                          `(lambda (&rest ,r)
-                             (sb-c:with-parsed-keywords
-                                 ((,m) ,vars ,(coerce keys 'simple-vector) ,r nil)
-                               (progn ,@vars) ; "use" them
-                               (if (logbitp 0 ,m) :absent ,(first vars)))))))
-           (dis (with-output-to-string (*standard-output*) (disassemble fn))))
+           (vars (loop for i below count collect (make-symbol (format nil "V~D" i))))
+           (m (make-symbol "M"))
+           (r (make-symbol "R"))
+           (form `(lambda (&rest ,r)
+                    (sb-c:with-parsed-keywords
+                        ((,m) ,vars ,(coerce keys 'simple-vector) ,r nil)
+                      (progn ,@vars) ; "use" them
+                      (if (logbitp 0 ,m) :absent ,(first vars)))))
+           (fn (compile nil form)))
       (assert (eq (funcall fn) :absent))
       (assert (eql (funcall fn (first keys) 123 (second keys) 456) 123))
-      (assert (not (search "LISTIFY-REST-ARG" dis))))))
+      (assert (not (member 'sb-c:%listify-rest-args (ctu:ir2-vops form)))))))
 
 #+(or interpreter (not (or arm64 x86-64)))
 (invoke-restart 'run-tests::skip-file)
