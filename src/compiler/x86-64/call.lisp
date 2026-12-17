@@ -1135,6 +1135,7 @@
                `(call-unnamed rax fun-ref vop)))
        ,@(if (eq direct :return)
              `((assemble ()
+                 (note-this-location vop :unknown-return)
                  (inst jmp :c multiple)
                  (inst mov rcx-tn (fixnumize 1))
                  multiple))

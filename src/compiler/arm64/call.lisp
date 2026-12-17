@@ -1358,6 +1358,7 @@
 
          ,@(if (eq direct :return)
                `((assemble ()
+                   (note-this-location vop :unknown-return)
                    (inst mov tmp-tn (fixnumize 1))
                    (inst csel nargs-tn tmp-tn nargs-tn :ne)))
                (ecase return
