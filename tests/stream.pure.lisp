@@ -577,3 +577,27 @@
       (test 2 1)
       (test 4 nil)
       (test 0 4))))
+
+;;; Another thread or an interrupt can leave the pointer beyond the end of the
+;;; buffer. With these sizes, a wrong store only hits the padding of the string.
+(with-test (:name (write-char make-string-output-stream :pointer-beyond-buffer))
+  (dolist (type '(base-char character))
+    (let ((stream (make-string-output-stream :element-type type))
+          (buffer (make-string 2 :element-type type)))
+      (setf (slot-value stream 'sb-impl::buffer) buffer
+            (slot-value stream 'sb-impl::pointer) 3
+            (slot-value stream 'sb-impl::index) 3)
+      (write-char #\a stream)
+      (assert (not (eq (slot-value stream 'sb-impl::buffer) buffer)))
+      (assert (eql (slot-value stream 'sb-impl::pointer) 1)))))
+
+;;; WRITE-STRING signals an error after it has replaced the buffer.
+;;; With these sizes, too, a wrong store only hits the padding.
+(with-test (:name (write-string make-string-output-stream :error-in-second-buffer)
+            :skipped-on (:not :sb-unicode))
+  (let ((stream (make-string-output-stream :element-type 'base-char))
+        (string (make-string 125 :initial-element #\a)))
+    (setf (char string 124) (code-char 955))
+    (assert-error (write-string string stream) type-error)
+    (write-char #\b stream)
+    (assert (string= (remove #\a (get-output-stream-string stream)) "b"))))

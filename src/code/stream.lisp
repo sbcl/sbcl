@@ -1519,7 +1519,9 @@
                                          (string-output-stream-buffer stream)))
                       (index (string-output-stream-index stream)))
                   (declare (optimize (sb-c:insert-array-bounds-checks 0)))
-                  (when (= pointer (length buffer))
+                  ;; POINTER can be beyond the end if another thread or an interrupt
+                  ;; has written to the stream.
+                  (when (>= pointer (length buffer))
                     ;; The usual doubling technique: the new buffer shall hold as many
                     ;; characters as were already emplaced.
                     (setf buffer (string-output-stream-new-buffer stream index)
@@ -1710,22 +1712,25 @@ benefit of the function GET-OUTPUT-STREAM-STRING."
   ;; exceed the max number of allowed characters, and then not do any further tests.
   ;; Also, the SOUT-AUX method contains 4 calls to SB-INT:SEQUENCE-BOUNDING-INDICES-BAD-ERROR
   ;; which may be redundant.
-  (let* ((full-length (- end start))
-         (length full-length)
+  (let* ((length (- end start))
          (buffer (string-output-stream-buffer stream))
          (pointer (string-output-stream-pointer stream))
+         (index (string-output-stream-index stream))
          (space (- (length buffer) pointer))
          (here (min space length))
          (stop (+ start here))
          (overflow (- length space)))
-    (declare (index length space here stop full-length)
+    (declare (index length space here stop index)
              (fixnum overflow))
     (tagbody
      :more
        (when (plusp here)
          (funcall (string-output-stream-sout-aux stream)
                   stream buffer string pointer start stop)
-         (setf (string-output-stream-pointer stream) (+ here pointer)))
+         ;; Count each piece when it is copied. Copying the next one can signal
+         ;; an error, and the stream has to be consistent then.
+         (setf (string-output-stream-pointer stream) (+ here pointer))
+         (incf (string-output-stream-index stream) here))
        (when (plusp overflow)
          (setf start stop
                length (- end start)
@@ -1734,8 +1739,7 @@ benefit of the function GET-OUTPUT-STREAM-STRING."
                ;;  - WRITE-STRING with 2 characters setting INDEX=2, SPACE=61
                ;;  - another WRITE-STRING with 62 characters. 61 copied, 1 overflow.
                ;;  - then new BUFFER length is (MAX OVERFLOW INDEX) = 2
-               buffer (string-output-stream-new-buffer
-                       stream (max overflow (string-output-stream-index stream)))
+               buffer (string-output-stream-new-buffer stream (max overflow index))
                pointer 0
                space (length buffer)
                here (min space length)
@@ -1743,8 +1747,9 @@ benefit of the function GET-OUTPUT-STREAM-STRING."
                ;; there may be more overflow if we used a buffer
                ;; already allocated to the stream
                overflow (- length space))
-         (go :more)))
-    (incf (string-output-stream-index stream) full-length)))
+         ;; So far it is the pointer of the old buffer.
+         (setf (string-output-stream-pointer stream) 0)
+         (go :more)))))
 
 ;;; Factored out of the -misc method due to size.
 (defun set-string-output-stream-file-position (stream pos)
