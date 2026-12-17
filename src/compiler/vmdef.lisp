@@ -66,6 +66,11 @@
   (setf (info :variable :kind '+keyword-absent+) :constant
         (info :variable :kind '+keyword-poison+) :constant))
 
+(defun immediate-structure-object-p (x)
+  (or (eq x sb-lockless:+tail+)
+      (keyword-absent-p x)
+      (keyword-poison-p x)))
+
 ;;; Compute at compiler load time the costs for moving between all SCs that
 ;;; can be loaded from FROM-SC and to TO-SC given a base move cost Cost.
 (defun compute-move-costs (from-sc to-sc cost)

@@ -2837,6 +2837,7 @@ is a good idea, but see SB-SYS re. blurring of boundaries.")
            "VOP-NAME" "VOP-CODEGEN-INFO"
            "CHANGE-VOP-FLAGS" "CONDITIONAL-FLAGS-FLAGS"
            "IMMEDIATE-CONSTANT-SC"
+           "BACKEND-IMMEDIATE-CONSTANT-SC"
            "BOXED-IMMEDIATE-SC-P"
            "CONVERT-CONDITIONAL-MOVE-P"
            "LOCATION-PRINT-NAME"

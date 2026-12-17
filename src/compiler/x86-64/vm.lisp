@@ -504,13 +504,11 @@
 
 ;;; If value can be represented as an immediate constant, then return
 ;;; the appropriate SC number, otherwise return NIL.
-(defun immediate-constant-sc (value)
+(defun backend-immediate-constant-sc (value)
   (declare (notinline sb-c::producing-fasl-file))
   (typecase value
     ((or (integer #.most-negative-fixnum #.most-positive-fixnum)
-         character
-         sb-c::keyword-absent
-         sb-c::keyword-poison)
+         character)
      immediate-sc-number)
     (symbol ; Symbols in static and immobile space are immediate
      (when (or (static-symbol-p value)
@@ -532,11 +530,6 @@
          #+(and sb-simd-pack-512 (not sb-xc-host)) simd-pack-512
          #+(and sb-simd-pack-512 (not sb-xc-host)) simd-pack-512-mask)
      fp-immediate-sc-number)
-    ;; This case has to follow the numeric cases because proxy floating-point numbers
-    ;; are host structs. Or we could implement and use something like SB-XC:TYPECASE
-    (structure-object
-     (when (eq value sb-lockless:+tail+)
-       immediate-sc-number))
     ((simple-string 0) ; Reference static empty string only when compiling to file
      ;; or, if compiling to memory, the string is EQ to a baked-in static string,
      ;; otherwise CLHS 3.2.4 is potentially violated

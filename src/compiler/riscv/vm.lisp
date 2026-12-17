@@ -214,7 +214,7 @@
 
 ;;; If VALUE can be represented as an immediate constant, then return the
 ;;; appropriate SC number, otherwise return NIL.
-(defun immediate-constant-sc (value)
+(defun backend-immediate-constant-sc (value)
   (typecase value
     ((integer 0 0)
      zero-sc-number)
@@ -235,10 +235,7 @@
        ((integer #x-80000800 #x7ffff7ff)
         immediate-sc-number)))
     (character
-     immediate-sc-number)
-    (structure-object
-     (when (eq value sb-lockless:+tail+)
-       immediate-sc-number))))
+     immediate-sc-number)))
 
 (defun boxed-immediate-sc-p (sc)
   (or (eql sc zero-sc-number)

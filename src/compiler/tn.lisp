@@ -212,9 +212,15 @@
   (setf (tn-save-tn save) tn)
   tn)
 
+(defun immediate-constant-sc (value)
+  (if (immediate-structure-object-p value)
+      sb-vm:immediate-sc-number
+      (backend-immediate-constant-sc value)))
+
 ;;; Create a constant TN. The backend dependent
-;;; IMMEDIATE-CONSTANT-SC function is used to determine whether the
-;;; constant has an immediate representation.
+;;; BACKEND-IMMEDIATE-CONSTANT-SC function is used via
+;;; IMMEDIATE-CONSTANT-SC to determine whether the constant has an
+;;; immediate representation.
 ;;; FIXME: this can create multiple boxed TNs (consuming more than one
 ;;; slot in the boxed constant vector) for a given leaf when called by
 ;;; EMIT-MOVES-AND-COERCIONS. That's wasteful.

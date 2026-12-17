@@ -277,7 +277,7 @@
 
 ;;; If VALUE can be represented as an immediate constant, then return the
 ;;; appropriate SC number, otherwise return NIL.
-(defun immediate-constant-sc (value)
+(defun backend-immediate-constant-sc (value)
   (typecase value
     ((integer 0 0)
      zero-sc-number)
@@ -289,10 +289,7 @@
     (symbol
      (if (static-symbol-p value)
          immediate-sc-number
-         nil))
-    (structure-object
-     (when (eq value sb-lockless:+tail+)
-       immediate-sc-number))))
+         nil))))
 
 (defun boxed-immediate-sc-p (sc)
   (or (eql sc zero-sc-number)

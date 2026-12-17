@@ -210,7 +210,7 @@
 
 (defregtn ra any-reg))
 
-(defun immediate-constant-sc (value)
+(defun backend-immediate-constant-sc (value)
   (typecase value
     ((integer 0 0)
      zero-sc-number)
@@ -223,10 +223,7 @@
     ((integer #.most-negative-fixnum #.most-positive-fixnum)
      immediate-sc-number)
     (character
-     immediate-sc-number)
-    (structure-object
-     (when (eq value sb-lockless:+tail+)
-       immediate-sc-number))))
+     immediate-sc-number)))
 
 (defun boxed-immediate-sc-p (sc)
   (or (eql sc zero-sc-number)

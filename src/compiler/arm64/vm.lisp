@@ -284,7 +284,7 @@
 
 ;;; If VALUE can be represented as an immediate constant, then return the
 ;;; appropriate SC number, otherwise return NIL.
-(defun immediate-constant-sc (value)
+(defun backend-immediate-constant-sc (value)
   (typecase value
     (null
      (values descriptor-reg-sc-number null-offset))
@@ -297,11 +297,6 @@
          nil))
     ((or float (complex float))
      fp-immediate-sc-number)
-    (structure-object
-     (when (or (eq value sb-lockless:+tail+)
-               (sb-c::keyword-absent-p value)
-               (sb-c::keyword-poison-p value))
-       immediate-sc-number))
     #+(and sb-simd-pack (not sb-xc-host))
     (simd-pack
      fp-immediate-sc-number)))

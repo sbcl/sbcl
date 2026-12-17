@@ -91,7 +91,7 @@
 ;;;; VM support routines which backends need to implement
 
 ;;; from vm.lisp
-;;; immediate-constant-sc
+;;; backend-immediate-constant-sc
 ;;; location-print-name
 ;;; convert-conditional-move-p
 ;;; boxed-immediate-sc-p

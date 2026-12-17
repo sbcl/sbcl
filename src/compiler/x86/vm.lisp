@@ -326,7 +326,7 @@
 
 ;;; If value can be represented as an immediate constant, then return
 ;;; the appropriate SC number, otherwise return NIL.
-(defun immediate-constant-sc (value)
+(defun backend-immediate-constant-sc (value)
   (typecase value
     ((or (integer #.most-negative-fixnum #.most-positive-fixnum)
          character)
@@ -350,10 +350,7 @@
                  (eql value (log 2.718281828459045235360287471352662L0 2l0))
                  (eql value (log 2l0 10l0))
                  (eql value (log 2l0 2.718281828459045235360287471352662L0)))
-         fp-constant-sc-number))
-    (structure-object
-     (when (eq value sb-lockless:+tail+)
-       immediate-sc-number))))
+         fp-constant-sc-number))))
 
 (defun boxed-immediate-sc-p (sc)
   (eql sc immediate-sc-number))
