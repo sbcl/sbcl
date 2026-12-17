@@ -307,16 +307,38 @@ package @code{"FOO"}, and the local nickname @code{"B"} is added to be
 able to refer to the thus hidden @code{"BAR"} package:
 
 @example
-(defpackage :bar (:intern "X"))
-(defpackage :foo (:intern "X"))
-(defpackage :quux (:use :cl) (:local-nicknames (:bar :foo) (:b :bar)))
-(find-symbol "X" :foo) ; => FOO::X
-(find-symbol "X" :bar) ; => BAR::X
+(defpackage "BAR" (:intern "X"))
+(defpackage "FOO" (:intern "X"))
+(defpackage "QUUX"
+  (:use "CL")
+  (:local-nicknames ("BAR" "FOO") ("B" "BAR")))
+(find-symbol "X" "FOO")                 ; => FOO::X
+(find-symbol "X" "FOO")                 ; => BAR::X
 (let ((*package* (find-package :quux)))
   (find-symbol "X" :bar))               ; => FOO::X
 (let ((*package* (find-package :quux)))
   (find-symbol "X" :b))                 ; => BAR::X
 @end example
+
+@quotation
+@strong{Warning:} When a package is hidden behind a local nickname, its
+symbols print the same as symbols of the nicknamed package:
+
+@example
+(defpackage "A")
+(defpackage "B")
+(defvar b::*bar* 'a::foo)
+(defpackage "C")
+(defpackage "D" (:local-nicknames ("A" "C")))
+(in-package "D")
+(eq b::*bar* 'a::foo)      ; => NIL
+(write-to-string b::*bar*) ; => "A::FOO"
+(write-to-string 'a::foo)  ; => "A::FOO"
+@end example
+
+Thus, you may want to use @code{with-standard-io-syntax} to ensure
+print-read consistency.
+@end quotation
 
 @anchor{Function sb-ext package-local-nicknames}
 @ffindex @sortas{package-local-nicknames sb-ext} package-local-nicknames [sb-ext]

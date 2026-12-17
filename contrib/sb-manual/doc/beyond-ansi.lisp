@@ -235,15 +235,34 @@
   package `\"FOO\"`, and the local nickname `\"B\"` is added to be
   able to refer to the thus hidden `\"BAR\"` package:
 
-      (defpackage :bar (:intern \"X\"))
-      (defpackage :foo (:intern \"X\"))
-      (defpackage :quux (:use :cl) (:local-nicknames (:bar :foo) (:b :bar)))
-      (find-symbol \"X\" :foo) ; => FOO::X
-      (find-symbol \"X\" :bar) ; => BAR::X
+      (defpackage \"BAR\" (:intern \"X\"))
+      (defpackage \"FOO\" (:intern \"X\"))
+      (defpackage \"QUUX\"
+        (:use \"CL\")
+        (:local-nicknames (\"BAR\" \"FOO\") (\"B\" \"BAR\")))
+      (find-symbol \"X\" \"FOO\")                 ; => FOO::X
+      (find-symbol \"X\" \"FOO\")                 ; => BAR::X
       (let ((*package* (find-package :quux)))
-        (find-symbol \"X\" :bar))               ; => FOO::X
+        (find-symbol \"X\" \"BAR\"))              ; => FOO::X
       (let ((*package* (find-package :quux)))
-        (find-symbol \"X\" :b))                 ; => BAR::X"
+        (find-symbol \"X\" \"B\"))                ; => BAR::X
+
+  > __Warning:__ When a package is hidden behind a local nickname, its
+  > symbols print the same as symbols of the nicknamed package:
+  >
+  >     (defpackage \"A\")
+  >     (defpackage \"B\")
+  >     (defvar b::*bar* 'a::foo)
+  >     (defpackage \"C\")
+  >     (defpackage \"D\" (:use \"CL\") (:local-nicknames (\"A\" \"C\")))
+  >     (in-package \"D\")
+  >     (eq b::*bar* 'a::foo)      ; => NIL
+  >     (write-to-string b::*bar*) ; => \"A::FOO\"
+  >     (write-to-string 'a::foo)  ; => \"A::FOO\"
+  >
+  > Thus, for I/O, you may want to bind *PACKAGE* to a package with no
+  > package-local nicknames; WITH-STANDARD-IO-SYNTAX is not enough, as
+  > it binds *PACKAGE* to `CL-USER`."
   (sb-ext:package-local-nicknames function)
   (sb-ext:package-locally-nicknamed-by-list function)
   (sb-ext:add-package-local-nickname function)
