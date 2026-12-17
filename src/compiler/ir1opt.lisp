@@ -2139,8 +2139,8 @@ not inlined.")
                                                             ((eq var '&key)
                                                              (loop named inner
                                                                    for (key value) on args by #'cddr
-                                                                   when (eq (lvar-value key) new-form)
-                                                                   return value))
+                                                                   when (string= (lvar-value key) new-form)
+                                                                   do (return value)))
                                                             (t
                                                              (pop args))))))
                                          erase)
