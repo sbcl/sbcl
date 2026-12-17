@@ -660,6 +660,16 @@
            (param-map (pairlis kwd-vars kwd-params)))
       (dolist (a aux)
         (push (if (consp a) (car a) a) bound-vars))
+      ;; Free SPECIAL declarations must not apply to &KEY/&AUX initforms
+      ;; (CLHS 3.3.4), so move any SPECIAL symbol not in REQ into VAR-DECLS
+      ;; inside the LET*/BINDING* rather than LAMBDA-DECLS outside it.
+      (dolist (decl decls)
+        (dolist (spec (cdr decl))
+          (when (and (typep spec '(cons (eql special)))
+                     (proper-list-p (cdr spec)))
+            (dolist (sym (cdr spec))
+              (when (and (symbolp sym) (not (memq sym req)))
+                (pushnew sym bound-vars))))))
       (multiple-value-bind (var-decls lambda-decls)
           (extract-var-decls decls bound-vars)
         (setq lambda-decls

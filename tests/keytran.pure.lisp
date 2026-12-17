@@ -584,3 +584,51 @@
                                       (apply #'bt-70k-d2
                                              (opaque-identity '(:k1 1 :k63 63 :k64 64 :k70 70))))))))
     (assert (equal r70 '(bt-70k-d2 (:k1 1 :k63 63 :k64 64 :k70 70))))))
+
+(with-test (:name :keyword-xep-free-special-decl)
+  ;; ANSI DEFUN.7: a free SPECIAL declaration applies to the body, not &KEY/&AUX initforms.
+  (assert (equal (multiple-value-list
+                  (funcall (compile nil '(lambda ()
+                    (let ((x 1))
+                      (declare (special x))
+                      (let ((x 2))
+                        (defun free-spec-1k (&key (y x))
+                          (declare (special x))
+                          (values y x))
+                        (free-spec-1k)))))))
+                 '(2 1)))
+  (assert (sb-int:fname-has-specialized-xep-p 'free-spec-1k))
+  ;; BINDING* path (with supplied-p on first and last keyword) and &AUX
+  (assert (equal (multiple-value-list
+                  (funcall (compile nil '(lambda ()
+                    (let ((x 1))
+                      (declare (special x))
+                      (let ((x 2))
+                        (defun free-spec-supp (&key (y x yp) (z x zp) &aux (a x))
+                          (declare (special x))
+                          (values y yp z zp a x))
+                        (free-spec-supp)))))))
+                 '(2 nil 2 nil 2 1)))
+  ;; Masked (>= 4 keywords) via both specialized XEP and untransformed APPLY
+  (assert (equal (multiple-value-list
+                  (funcall (compile nil '(lambda ()
+                    (let ((x 1))
+                      (declare (special x))
+                      (let ((x 2))
+                        (defun free-spec-4k (&key (a x) (b 20) (c 30) (d x))
+                          (declare (special x))
+                          (values a b c d x))
+                        (values (multiple-value-list (free-spec-4k))
+                                (multiple-value-list (apply #'free-spec-4k (opaque-identity nil))))))))))
+                 '((2 20 30 2 1) (2 20 30 2 1))))
+  ;; Mixed bound SPECIAL on required parameter R and free SPECIAL on X
+  (assert (equal (multiple-value-list
+                  (funcall (compile nil '(lambda ()
+                    (let ((x 1))
+                      (declare (special x))
+                      (let ((x 2))
+                        (defun free-spec-mixed (r &key (y (list (symbol-value 'r) x)))
+                          (declare (special r x))
+                          (values r y x))
+                        (free-spec-mixed 99)))))))
+                 '(99 (99 2) 1))))
