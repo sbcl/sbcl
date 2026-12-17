@@ -23,9 +23,7 @@
 ;;;; debug blocks
 
 (deftype location-kind ()
-  '(member :unknown-return :known-return :internal-error :non-local-exit
-           :block-start :call-site :single-value-return :non-local-entry
-           :tail-call-site :local-call-site :assembly-call-site :elsewhere))
+  `(member ,@(coerce +compiled-code-location-kinds+ 'list)))
 
 ;;; The LOCATION-INFO structure holds the information what we need
 ;;; about locations which code generation decided were "interesting".
@@ -249,76 +247,89 @@
            (type (or label index) label)
            (type location-kind kind) (type (or index null) tlf-num)
            (type hash-table var-locs) (type (or vop null) vop))
-  (let* ((byte-buffer *byte-buffer*)
-         (stepping (and (combination-p node)
-                        (combination-step-info node)))
-         (*local-call-context*
-           (if (local-call-context-p context)
-               (local-call-context-fun context)))
-         (context (if (local-call-context-p context)
-                      (local-call-context-var context)
-                      context))
-         (live (and live
-                    (compute-live-vars live node block var-locs vop)))
-         (anything-alive (and live
-                              (find 1 live)))
-         (equal-live (or (and first
-                              (not live))
-                         (and anything-alive
-                              (equal live *previous-live*))))
-         (delta-live (and anything-alive
-                          (not equal-live)
-                          *previous-live*
-                          (> (length live) 8)
-                          (= (length live) (length *previous-live*))
-                          (single-bit-diff-index live *previous-live*)))
-         (path (node-source-path node))
-         (loc (if (fixnump label) label (label-position label)))
-         (form-number (source-path-form-number path))
-         (same-form-number (eql form-number *previous-form-number*)))
-    (when stepping
-      (vector-push-extend compiled-code-location-stepping-mark byte-buffer))
-    (vector-push-extend
-     (logior
-      (if context
-          compiled-code-location-context
-          0)
-      (if same-form-number
-          compiled-code-location-same-form-number
-          0)
-      (cond (equal-live
-             compiled-code-location-equal-live)
-            (delta-live
-             compiled-code-location-live-delta)
-            (anything-alive
-             compiled-code-location-live)
-            (t
-             0))
-      (position-or-lose kind +compiled-code-location-kinds+))
-     byte-buffer)
-    (unless first
-      (write-var-integer (- loc *previous-location*) byte-buffer)
-      (setq *previous-location* loc))
+  (let ((byte-buffer *byte-buffer*)
+        (loc (if (fixnump label) label (label-position label))))
+    ;; These follow a call location and have everything the same, only need to encode kind and
+    ;; offset
+    (when (member kind #+(or arm64 x86-64)
+                       '(:single-value-return :unknown-return :known-return)
+                       #-(or arm64 x86-64) nil)  ;; needs validation
+      (let ((offset (the (unsigned-byte 4) (- loc *previous-location*)))) ;; could subtract 2
+        (setf *previous-location* loc)
+        (vector-push-extend
+         (dpb offset
+              (byte 4 4)
+              (position-or-lose kind +compiled-code-location-kinds+))
+         byte-buffer))
+      (return-from dump-1-location))
+    (let* ((stepping (and (combination-p node)
+                          (combination-step-info node)))
+           (*local-call-context*
+             (if (local-call-context-p context)
+                 (local-call-context-fun context)))
+           (context (if (local-call-context-p context)
+                        (local-call-context-var context)
+                        context))
+           (live (and live
+                      (compute-live-vars live node block var-locs vop)))
+           (anything-alive (and live
+                                (find 1 live)))
+           (equal-live (or (and first
+                                (not live))
+                           (and anything-alive
+                                (equal live *previous-live*))))
+           (delta-live (and anything-alive
+                            (not equal-live)
+                            *previous-live*
+                            (> (length live) 8)
+                            (= (length live) (length *previous-live*))
+                            (single-bit-diff-index live *previous-live*)))
+           (path (node-source-path node))
+           (form-number (source-path-form-number path))
+           (same-form-number (eql form-number *previous-form-number*)))
+      (when stepping
+        (vector-push-extend compiled-code-location-stepping-mark byte-buffer))
+      (vector-push-extend
+       (logior
+        (if context
+            compiled-code-location-context
+            0)
+        (if same-form-number
+            compiled-code-location-same-form-number
+            0)
+        (cond (equal-live
+               compiled-code-location-equal-live)
+              (delta-live
+               compiled-code-location-live-delta)
+              (anything-alive
+               compiled-code-location-live)
+              (t
+               0))
+        (position-or-lose kind +compiled-code-location-kinds+))
+       byte-buffer)
+      (unless first
+        (write-var-integer (- loc *previous-location*) byte-buffer)
+        (setq *previous-location* loc))
 
-    (unless tlf-num
-      (write-var-integer (source-path-tlf-number path) byte-buffer))
-    (unless same-form-number
-      (setf *previous-form-number* form-number)
-      (write-var-integer form-number byte-buffer))
+      (unless tlf-num
+        (write-var-integer (source-path-tlf-number path) byte-buffer))
+      (unless same-form-number
+        (setf *previous-form-number* form-number)
+        (write-var-integer form-number byte-buffer))
 
-    (cond (delta-live
-           (setf *previous-live* live)
-           (write-var-integer delta-live byte-buffer))
-          ((and anything-alive (not equal-live))
-           (setf *previous-live* live)
-           (write-packed-bit-vector live byte-buffer)))
-    (when stepping
-      (write-var-string stepping byte-buffer))
-    (when context
-      (let ((context (encode-restart-location loc context)))
-        (write-var-integer (or (position context *contexts* :test #'equal)
-                               (vector-push-extend context *contexts*))
-                           byte-buffer))))
+      (cond (delta-live
+             (setf *previous-live* live)
+             (write-var-integer delta-live byte-buffer))
+            ((and anything-alive (not equal-live))
+             (setf *previous-live* live)
+             (write-packed-bit-vector live byte-buffer)))
+      (when stepping
+        (write-var-string stepping byte-buffer))
+      (when context
+        (let ((context (encode-restart-location loc context)))
+          (write-var-integer (or (position context *contexts* :test #'equal)
+                                 (vector-push-extend context *contexts*))
+                             byte-buffer)))))
   (values))
 
 ;;; Extract context info from a Location-Info structure and use it to

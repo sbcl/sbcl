@@ -38,7 +38,7 @@
             (inst mtlr ,jump)
             (inst blrl)
             (emit-label lra-label)
-            (note-this-location ,vop :single-value-return)
+            (note-this-location ,vop :assembly-return)
             (inst compute-code-from-lip code-tn ,lra lra-label ,temp)
             (inst isel csp-tn csp-tn ocfp-tn :eq)
             (when cur-nfp

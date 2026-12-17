@@ -30,7 +30,7 @@
      (values
       `((note-this-location ,vop :assembly-call-site)
         (inst call (make-fixup ',name :assembly-routine))
-        (note-this-location ,vop :single-value-return))
+        (note-this-location ,vop :assembly-return))
       (if (eql style :raw) nil '((:save-p :compute-only)))))
     (:none
      (values

@@ -1447,6 +1447,7 @@
   (let ((type (fun-tn-type fun-ref)))
     (case type
       (:symbol
+       (note-this-location vop :tail-call-site)
        (invoke-asm-routine 'tail-call-symbol tmp-tn :tail t))
       (t
        (assemble ()
@@ -1463,6 +1464,7 @@
   (let ((type (fun-tn-type fun-ref)))
     (case type
       (:symbol
+       (note-this-location vop :call-site)
        (invoke-asm-routine 'call-symbol lr :load-cfp new-fp-tn))
       (t
        (assemble ()

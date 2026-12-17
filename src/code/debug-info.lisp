@@ -68,7 +68,7 @@
 (defconstant-eqx +compiled-code-location-kinds+
     #(:unknown-return :tail-call-site :internal-error :non-local-exit
       :block-start :call-site :single-value-return :non-local-entry
-      :known-return :local-call-site :assembly-call-site
+      :known-return :local-call-site :assembly-call-site :assembly-return
       :elsewhere) ;; first elsewhere location, which is also :internal-error
   #'equalp)
 

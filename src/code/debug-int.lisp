@@ -1761,59 +1761,79 @@
                                      t))
                     (kind (svref sb-c::+compiled-code-location-kinds+
                                  (ldb sb-c::compiled-code-location-kind-byte flags)))
-                    (kind (case kind
-                            (:elsewhere
-                             (setf elsewhere-p k)
-                             :internal-error)
-                            (t
-                             kind)))
-                    (pc (cond (first
-                               (setf first nil)
-                               last-pc)
-                              (t
-                               (+ last-pc
-                                  (sb-c:read-var-integerf blocks i)))))
-                    (tlf-offset (or tlf-number
-                                    (sb-c:read-var-integerf blocks i)))
-                    (equal-live (logtest sb-c::compiled-code-location-equal-live flags))
-                    (live (logtest sb-c::compiled-code-location-live flags))
-                    (form-number
-                      (cond ((logtest sb-c::compiled-code-location-same-form-number flags)
-                             prev-form-number)
-                            (t
-                             (setf prev-form-number
-                                   (sb-c:read-var-integerf blocks i)))))
-                    (live-set
-                      (cond ((and equal-live live)
-                             ;; Single bit difference
-                             (let ((copy (copy-seq prev-live))
-                                   (bit (sb-c:read-var-integerf blocks i)))
-                               (setf (sbit copy bit) (logxor (sbit copy bit) 1)
-                                     prev-live copy)))
-                            (equal-live
-                             prev-live)
-                            (live
-                             (setf prev-live
-                                   (sb-c:read-packed-bit-vector live-set-len blocks i)))
-                            (t
-                             (make-array (* live-set-len 8) :element-type 'bit))))
-                    (step-info
-                      (if stepping-p
-                          (sb-c:read-var-string blocks i)
-                          ""))
-                    (context
-                      (and (logtest sb-c::compiled-code-location-context flags)
-                           (compact-vector-ref (sb-c::compiled-debug-info-contexts
-                                                (%code-debug-info (compiled-debug-fun-component debug-fun)))
-                                               (sb-c:read-var-integerf blocks i))))
-                    (loc (make-known-code-location
-                          pc debug-fun tlf-offset
-                          form-number live-set kind
-                          step-info context)))
+                    (loc
+                      (if (member kind #+(or arm64 x86-64)
+                                       '(:single-value-return :unknown-return :known-return)
+                                       #-(or arm64 x86-64) nil)
+                          (let ((prev-loc (car (if elsewhere-p
+                                                   elsewhere
+                                                   locations)))
+                                (pc (+ last-pc (ldb (byte 4 4) flags))))
+                            (setf last-pc pc)
+                            ;; Return locations share everything with
+                            ;; the preceding call site, except for PC and
+                            ;; kind
+                            (make-known-code-location
+                             pc debug-fun
+                             (compiled-code-location-%tlf-offset prev-loc)
+                             (compiled-code-location-%form-number prev-loc)
+                             (compiled-code-location-%live-set prev-loc)
+                             kind
+                             (compiled-code-location-step-info prev-loc)
+                             (compiled-code-location-context prev-loc)))
+                          (let* ((kind (case kind
+                                         (:elsewhere
+                                          (setf elsewhere-p k)
+                                          :internal-error)
+                                         (t
+                                          kind)))
+                                 (pc (cond (first
+                                            (setf first nil)
+                                            last-pc)
+                                           (t
+                                            (+ last-pc
+                                               (sb-c:read-var-integerf blocks i)))))
+                                 (tlf-offset (or tlf-number
+                                                 (sb-c:read-var-integerf blocks i)))
+                                 (equal-live (logtest sb-c::compiled-code-location-equal-live flags))
+                                 (live (logtest sb-c::compiled-code-location-live flags))
+                                 (form-number
+                                   (cond ((logtest sb-c::compiled-code-location-same-form-number flags)
+                                          prev-form-number)
+                                         (t
+                                          (setf prev-form-number
+                                                (sb-c:read-var-integerf blocks i)))))
+                                 (live-set
+                                   (cond ((and equal-live live)
+                                          ;; Single bit difference
+                                          (let ((copy (copy-seq prev-live))
+                                                (bit (sb-c:read-var-integerf blocks i)))
+                                            (setf (sbit copy bit) (logxor (sbit copy bit) 1)
+                                                  prev-live copy)))
+                                         (equal-live
+                                          prev-live)
+                                         (live
+                                          (setf prev-live
+                                                (sb-c:read-packed-bit-vector live-set-len blocks i)))
+                                         (t
+                                          (make-array (* live-set-len 8) :element-type 'bit))))
+                                 (step-info
+                                   (if stepping-p
+                                       (sb-c:read-var-string blocks i)
+                                       ""))
+                                 (context
+                                   (and (logtest sb-c::compiled-code-location-context flags)
+                                        (compact-vector-ref (sb-c::compiled-debug-info-contexts
+                                                             (%code-debug-info (compiled-debug-fun-component debug-fun)))
+                                                            (sb-c:read-var-integerf blocks i)))))
+                            (setf last-pc pc)
+                            (make-known-code-location
+                             pc debug-fun tlf-offset
+                             form-number live-set kind
+                             step-info context)))))
                (if elsewhere-p
                    (push loc elsewhere)
-                   (push loc locations))
-               (setf last-pc pc)))
+                   (push loc locations))))
            (let* ((locations (coerce (nreverse locations) 'simple-vector))
                   (block (make-compiled-debug-block locations successors nil)))
              (push block result-blocks)
@@ -2478,7 +2498,8 @@
             ;; directly from the save location.
             (or (let ((loc (frame-code-location frame)))
                   (and (not (code-location-unknown-p loc))
-                       (memq (code-location-kind loc) '(:single-value-return :unknown-return :known-return))
+                       (memq (code-location-kind loc) '(:single-value-return :unknown-return :known-return
+                                                        :assembly-return))
                        (compiled-debug-var-save-sc+offset debug-var)))
                 (compiled-debug-var-sc+offset debug-var))
             escaped))

@@ -69,7 +69,7 @@
                   `((invoke-asm-routine ',name tmp-tn :tail t))
                   `((invoke-asm-routine ',name ,lr)))
             ,@(when (assoc :save-p options)
-                `((note-this-location ,vop :single-value-return)))))
+                `((note-this-location ,vop :assembly-return)))))
         `((:temporary (:sc non-descriptor-reg :from (:eval 0) :to (:eval 1) :offset lr-offset)
                       ,lr)))))))
 

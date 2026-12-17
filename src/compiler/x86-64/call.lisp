@@ -1183,8 +1183,7 @@
 (defun emit-direct-call (name instruction node vop rax note-kind)
   (declare (ignorable rax))
   (flet ((note ()
-           (when note-kind
-             (note-this-location vop note-kind))))
+           (note-this-location vop note-kind)))
     (cond ((code-immobile-p node)
            (note)
            (inst* instruction (rip-relative-ea (linkage-cell-fixup name node))))
@@ -1230,6 +1229,7 @@
   (let ((type (fun-tn-type fun-ref)))
     (case type
       (:symbol
+       (note-this-location vop :call-site)
        (invoke-asm-routine 'call 'call-symbol vop))
       (t
        (assemble ()

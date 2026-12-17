@@ -25,7 +25,7 @@
        (values
         `((inst jal ,ra (make-fixup ',name :assembly-routine))
           ,@(when (and vop (assoc :save-p options))
-              `((note-this-location ,vop :single-value-return))))
+              `((note-this-location ,vop :assembly-return))))
         `((:temporary (:sc descriptor-reg :from (:eval 0) :to (:eval 1)
                         :offset ra-offset)
                       ,ra)))))

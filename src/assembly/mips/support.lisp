@@ -35,7 +35,7 @@
             (inst nop)
             (without-scheduling ()
               (emit-label lra-label)
-              (note-this-location ,vop :single-value-return)
+              (note-this-location ,vop :assembly-return)
               (inst move csp-tn ocfp-tn)
               (inst nop))
             (inst compute-code-from-lra code-tn ,lra lra-label ,temp)

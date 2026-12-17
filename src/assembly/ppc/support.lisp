@@ -37,7 +37,7 @@
             (inst mtlr ,jump)
             (inst blrl)
             (emit-label lra-label)
-            (note-this-location ,vop :single-value-return)
+            (note-this-location ,vop :assembly-return)
             (without-scheduling ()
               (move csp-tn ocfp-tn)
               (inst nop))
