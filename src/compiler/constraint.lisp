@@ -1133,16 +1133,16 @@
                     (sb-xc:> (type-bound-number ref) (type-bound-number x))))))
     (let* ((x-bound (bound x))
            (y-bound (exclude (bound y)))
-           (new-bound (coerce-for-bound
-                       (cond ((not x-bound)
-                              y-bound)
-                             ((not y-bound)
-                              x-bound)
-                             ((tighter-p y-bound x-bound)
-                              y-bound)
-                             (t
-                              x-bound))
-                       (numeric-type-format x))))
+           (format (numeric-type-format x))
+           (new-bound (cond ((not x-bound)
+                             (coerce-for-bound y-bound format))
+                            ((not y-bound)
+                             x-bound)
+                            ((let ((y-bound (coerce-for-bound y-bound format)))
+                               (and (tighter-p y-bound x-bound)
+                                    y-bound)))
+                            (t
+                             x-bound))))
       (if greater
           (modified-numeric-type x :low new-bound :normalize-zeros nil)
           (modified-numeric-type x :high new-bound :normalize-zeros nil)))))
