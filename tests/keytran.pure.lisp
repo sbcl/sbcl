@@ -171,7 +171,7 @@
   (let ((c (ctu:find-code-constants #'testfold3)))
     (assert (equalp c '(#(A B "blahblah"))))))
 
-(defconstant n-keywords 130)
+(defconstant n-keywords (+ 30 #+slow 100))
 
 (eval-when (:compile-toplevel :execute)
 (defparameter *keyword-args*
@@ -202,7 +202,8 @@
                  (assert (equal result (list i 'i)))))))))
 
 ;; This is slow but tolerable. About 12 seconds
-(time (try-all-combinations-of-2-keywords))
+(with-test (:name :try-all-combinations-of-2-keywords)
+  (try-all-combinations-of-2-keywords))
 
 (defun dirty-stack-with-bogus-pointers ()
   (declare (optimize (speed 3) (safety 0) (debug 0)))
