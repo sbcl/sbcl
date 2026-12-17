@@ -4357,23 +4357,23 @@ is :ANY, the function name is not checked."
            (let ((lspecifier (if (atom specifier) (list specifier) specifier)))
              (cond
                ((eq (car lspecifier) 'string)
-                (destructuring-bind (string &rest size)
-                    lspecifier
-                  (declare (ignore string))
-                  (careful-specifier-type
-                   `(vector character ,@(when size size)))))
+                (let ((size (cdr lspecifier)))
+                  (when (typep size '(or null (cons integer null)))
+                    (careful-specifier-type
+                     `(vector character ,@size)))))
                ((eq (car lspecifier) 'simple-string)
-                (destructuring-bind (simple-string &rest size)
-                    lspecifier
-                  (declare (ignore simple-string))
-                  (careful-specifier-type
-                   `(simple-array character ,@(if size (list size) '((*)))))))
+                (let ((size (cdr lspecifier)))
+                  (when (typep size '(or null (cons integer null)))
+                    (careful-specifier-type
+                     `(simple-array character ,@(if size (list size) '((*))))))))
                ((and nil-nil
                      (eq specifier 'nil))
                 (specifier-type 'null))
                (t
                 (let ((ctype (careful-specifier-type specifier)))
-                  (cond ((and strip-list-dimensions
+                  (cond ((not ctype)
+                         nil)
+                        ((and strip-list-dimensions
                               (csubtypep ctype (specifier-type 'list)))
                          (specifier-type 'list))
                         ((not (array-type-p ctype))
