@@ -315,9 +315,9 @@ able to refer to the thus hidden @code{"BAR"} package:
 (find-symbol "X" "FOO")                 ; => FOO::X
 (find-symbol "X" "FOO")                 ; => BAR::X
 (let ((*package* (find-package :quux)))
-  (find-symbol "X" :bar))               ; => FOO::X
+  (find-symbol "X" "BAR"))              ; => FOO::X
 (let ((*package* (find-package :quux)))
-  (find-symbol "X" :b))                 ; => BAR::X
+  (find-symbol "X" "B"))                ; => BAR::X
 @end example
 
 @quotation
@@ -329,15 +329,16 @@ symbols print the same as symbols of the nicknamed package:
 (defpackage "B")
 (defvar b::*bar* 'a::foo)
 (defpackage "C")
-(defpackage "D" (:local-nicknames ("A" "C")))
+(defpackage "D" (:use "CL") (:local-nicknames ("A" "C")))
 (in-package "D")
 (eq b::*bar* 'a::foo)      ; => NIL
 (write-to-string b::*bar*) ; => "A::FOO"
 (write-to-string 'a::foo)  ; => "A::FOO"
 @end example
 
-Thus, you may want to use @code{with-standard-io-syntax} to ensure
-print-read consistency.
+Thus, for I/O, you may want to bind @code{*package*} to a package with no
+package-local nicknames; @code{with-standard-io-syntax} is not enough, as
+it binds @code{*package*} to @code{cl-user}.
 @end quotation
 
 @anchor{Function sb-ext package-local-nicknames}
