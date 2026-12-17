@@ -392,6 +392,26 @@ and no value was provided for it." name)))))))))))
 (defun definition-type (functional)
   (declare (type functional functional)
            (values fun-type &optional))
+  (let ((arg-types (getf (functional-plist functional) 'defined-arg-types)))
+    (when arg-types
+      (let* ((main (if (lambda-p functional)
+                       functional
+                       (optional-dispatch-main-entry functional)))
+             (returns (if (functional-kind-eq functional deleted)
+                          *empty-type*
+                          (let ((tail-set (lambda-tail-set main)))
+                            (if tail-set
+                                (tail-set-type tail-set)
+                                *wild-type*)))))
+        (return-from definition-type
+          (make-fun-type
+           :required (fun-type-required arg-types)
+           :optional (fun-type-optional arg-types)
+           :rest (fun-type-rest arg-types)
+           :keywords (fun-type-keywords arg-types)
+           :keyp (fun-type-keyp arg-types)
+           :allowp (fun-type-allowp arg-types)
+           :returns returns)))))
   (if (lambda-p functional)
       (make-fun-type
        :required (loop for var in (lambda-vars functional)

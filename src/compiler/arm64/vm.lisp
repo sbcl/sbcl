@@ -298,7 +298,9 @@
     ((or float (complex float))
      fp-immediate-sc-number)
     (structure-object
-     (when (eq value sb-lockless:+tail+)
+     (when (or (eq value sb-lockless:+tail+)
+               (sb-c::keyword-absent-p value)
+               (sb-c::keyword-poison-p value))
        immediate-sc-number))
     #+(and sb-simd-pack (not sb-xc-host))
     (simd-pack

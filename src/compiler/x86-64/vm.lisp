@@ -508,7 +508,9 @@
   (declare (notinline sb-c::producing-fasl-file))
   (typecase value
     ((or (integer #.most-negative-fixnum #.most-positive-fixnum)
-         character)
+         character
+         sb-c::keyword-absent
+         sb-c::keyword-poison)
      immediate-sc-number)
     (symbol ; Symbols in static and immobile space are immediate
      (when (or (static-symbol-p value)
@@ -596,9 +598,10 @@
            (nil-relative offset-of-static-simple-base-string-0)
            (nil-relative offset-of-static-simple-ucs4-string-0)))
       (structure-object
-       (if (eq val sb-lockless:+tail+)
-           (progn (aver tag) (nil-relative lflist-tail-value-nil-offset))
-           (bug "immediate structure-object ~S" val))))))
+       (aver tag)
+       (cond ((sb-c::keyword-absent-p val) unbound-marker-widetag)
+             ((eq val sb-lockless:+tail+) (nil-relative lflist-tail-value-nil-offset))
+             (t (bug "immediate structure-object ~S" val)))))))
 
 ;;; Return the bits of TN's representation if it has immediate SC,
 ;;; otherwise return TN exactly as-is.

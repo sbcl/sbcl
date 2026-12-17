@@ -314,6 +314,9 @@
               ,@body))))
      :allow-style-warnings t)))
 
+;; Disable keyword-specialized XEP so (:BACKTRACE :MORE-PROCESSOR) exercises
+;; the :MORE processor entry point.
+(declaim (notinline bt.1.1 bt.1.2 bt.1.3))
 (defbt 1 (&key key)
   (list key))
 
@@ -334,9 +337,21 @@
   (declare (ignore opt))
   (list (error "error ~A" opt-p))) ; use OPT-P
 
+;; Disable keyword-specialized XEP so (:BACKTRACE :UNUSED-KEY-WITH-SUPPLIED-P)
+;; continues to exercise lp#1498644 (OPTIONAL-DISPATCH compiled-debug-fun-arguments).
+(declaim (notinline bt.7.1 bt.7.2 bt.7.3))
 (defbt 7 (&key (key nil key-p))
   (declare (ignore key))
   (list (error "error ~A" key-p))) ; use KEY-P
+
+;; Same as BT.7, plus a 4-keyword mask-based variant, with keyword-specialized XEPs.
+(defbt 8 (&key (key nil key-p))
+  (declare (ignore key))
+  (list (error "error ~A" key-p)))
+
+(defbt 9 (&key (k1 nil k1-p) k2 k3 k4)
+  (declare (ignore k1))
+  (list (error "error ~A ~A ~A ~A" k1-p k2 k3 k4)))
 
 (defun bug-354 (x)
   (error "XEPs in backtraces: ~S" x))
@@ -386,12 +401,15 @@
 ;;; naming these functions used to have sb-c::varargs-entry debug
 ;;; names for their main lambda.
 (with-test (:name (:backtrace :varargs-entry))
-  (assert-backtrace #'bt.3.1 '((bt.3.1 :key nil)))
-  (assert-backtrace #'bt.3.2 '((bt.3.2 :key ?)))
-  (assert-backtrace #'bt.3.3 `((bt.3.3 :key ,*unavailable-argument*)))
-  (assert-backtrace #'bt.3.1 '((bt.3.1 :key nil)))
-  (assert-backtrace #'bt.3.2 '((bt.3.2 :key ?)))
-  (assert-backtrace #'bt.3.3 `((bt.3.3 :key ,*unavailable-argument*))))
+  (let ((bt.3.1-expected (if (sb-int:fname-has-specialized-xep-p 'bt.3.1)
+                             '((bt.3.1))
+                             '((bt.3.1 :key nil)))))
+    (assert-backtrace #'bt.3.1 bt.3.1-expected)
+    (assert-backtrace #'bt.3.2 '((bt.3.2 :key ?)))
+    (assert-backtrace #'bt.3.3 `((bt.3.3 :key ,*unavailable-argument*)))
+    (assert-backtrace #'bt.3.1 bt.3.1-expected)
+    (assert-backtrace #'bt.3.2 '((bt.3.2 :key ?)))
+    (assert-backtrace #'bt.3.3 `((bt.3.3 :key ,*unavailable-argument*)))))
 
 ;;; This test is somewhat deceptively named. Due to confusion in debug naming
 ;;; these functions used to have sb-c::hairy-args-processor debug names for
@@ -446,6 +464,31 @@
                     `((bt.7.2 :key ,*unused-argument*)))
   (assert-backtrace (lambda () (bt.7.3 :key :value))
                     `((bt.7.3 :key ,*unused-argument*))))
+
+(with-test (:name (:backtrace :unused-key-with-supplied-p :specialized-xep)
+            :skipped-on (:not (:or :arm64 :x86-64)))
+  ;; With < 4 keywords, the incoming param is tested for UNBOUND-MARKER so at
+  ;; default debug the real supplied value is still live and shown in backtraces.
+  (assert-backtrace (lambda () (bt.8.1 :key :value))
+                    '(((bt.8.1 :key :value) ()))
+                    :details t)
+  (assert-backtrace (lambda () (bt.8.1))
+                    '(((bt.8.1) ()))
+                    :details t)
+  (assert-backtrace (lambda () (bt.8.2 :key :value))
+                    `(((bt.8.2 :key ,*unavailable-argument*) ()))
+                    :details t)
+  (assert-backtrace (lambda () (bt.8.3 :key :value))
+                    `(((bt.8.3 :key ,*unavailable-argument*) ()))
+                    :details t)
+  ;; With >= 4 keywords, supplied-p is carried in the unsupplied bitmask so an
+  ;; ignored keyword parameter is deleted (:deleted -> #<unused argument>).
+  (assert-backtrace (lambda () (bt.9.1 :k1 :value :k3 3))
+                    `(((bt.9.1 :k1 ,*unused-argument* :k3 3) ()))
+                    :details t)
+  (assert-backtrace (lambda () (bt.9.1 :k3 3))
+                    '(((bt.9.1 :k3 3) ()))
+                    :details t))
 
 (defvar *compile-nil-error*
   (checked-compile '(lambda (x)

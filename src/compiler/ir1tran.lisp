@@ -176,7 +176,10 @@
 (defun maybe-defined-here (name where)
   (if (and (eq :defined where)
            (boundp '*compilation*)
-           (hashset-find (fun-names-in-this-file *compilation*) name))
+           (hashset-find (fun-names-in-this-file *compilation*)
+                         (if (typep name '(cons (eql specialized-xep)))
+                             (second name)
+                             name)))
       :defined-here
       where))
 
@@ -360,6 +363,8 @@
       ;; The cross-compiler wants to dump CTYPE instances as leaves,
       ;; but CLASSOIDs are excluded since they have a MAKE-LOAD-FORM method.
       #+sb-xc-host (cl:typep obj '(and ctype (not classoid)))
+      (keyword-absent-p obj)
+      (keyword-poison-p obj)
       (eq obj sb-lockless:+tail+)
       ;; Compiler structures that shouldn't end up in fasls
       (typep obj '(or lvar leaf nlx-info
@@ -1129,12 +1134,18 @@
                    (defined-fun-inlinep var))))
     (if (eq inlinep 'notinline)
         (ir1-convert-combination start next result form var)
-        (let ((transform (info :function :source-transform name)))
+        (let ((transform (or (info :function :source-transform name)
+                             #-sb-xc-host (keyword-to-boa-transform-p name)))
+              (env *lexenv*))
           (if transform
               (multiple-value-bind (transformed give-up)
-                  (if (functionp transform)
-                      (funcall transform form *lexenv*)
-                      (struct-fun-transform transform form name))
+                  (cond ((functionp transform)
+                         (funcall transform form env))
+                        #-sb-xc-host
+                        ((typep transform '(cons (eql &key)))
+                         (keyword-to-boa-call transform form name env))
+                        (t
+                         (struct-fun-transform transform form name)))
                 ;; This convention for declining to transform could have been
                 ;; exactly the same as for compiler macros: return the form unchanged.
                 ;; The counterargument is that it often requires threading a whole form
@@ -1146,7 +1157,7 @@
                                                     (proper-list form)
                                                     var))
                       (t
-                       (unless (policy *lexenv* (zerop store-xref-data))
+                       (unless (policy env (zerop store-xref-data))
                          (record-call name (ctran-block start) *current-path*))
                        (when (show-transform-p *show-transforms-p* name)
                          (show-transform "src" name transformed))
@@ -1830,6 +1841,7 @@ See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
         (explicit-check)
         (allow-explicit-check allow-lambda-list)
         (lambda-list (if allow-lambda-list :unspecified nil))
+        (defined-arg-types nil)
         (optimize-qualities)
         (local-optimize)
         source-form
@@ -1841,6 +1853,27 @@ See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
                    ((and (eq allow-lambda-list t)
                          (typep spec '(cons (eql lambda-list) (cons t null))))
                     (setq lambda-list (cadr spec) allow-lambda-list nil))
+                   ((and allow-values-decl
+                         (typep spec '(cons (eql defined-arg-types) (cons t null))))
+                    (destructuring-bind (req-specs key-alist allow) (cadr spec)
+                      (flet ((parse-arg-type (ts)
+                               (let ((ct (ignore-errors (specifier-type ts))))
+                                 (if (and ct
+                                          (not (values-type-p ct))
+                                          (neq ct *wild-type*))
+                                     ct
+                                     *universal-type*))))
+                        (setq defined-arg-types
+                              (make-fun-type
+                               :required (mapcar #'parse-arg-type req-specs)
+                               :keywords (sb-kernel::intern-key-infos
+                                          (mapcar (lambda (pair)
+                                                    (make-key-info (car pair)
+                                                                   (parse-arg-type (cdr pair))))
+                                                  key-alist))
+                               :keyp t
+                               :allowp allow
+                               :returns *wild-type*)))))
                    ((and allow-values-decl
                          (typep spec '(cons (eql values))))
                     ;; We allow more than one VALUES declaration for
@@ -1896,7 +1929,8 @@ See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
     (values lexenv result-type (cdr post-binding-lexenv)
             lambda-list explicit-check source-form
             (when local-optimize
-              (process-optimize-decl local-optimize (lexenv-policy lexenv))))))
+              (process-optimize-decl local-optimize (lexenv-policy lexenv)))
+            defined-arg-types)))
 
 ;;; Return the SPECVAR for NAME to use when we see a local SPECIAL
 ;;; declaration. If there is a global variable of that name, then

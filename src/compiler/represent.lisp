@@ -616,9 +616,15 @@
       (let* ((val-tn (tn-ref-tn val))
              (pass-tn (first pass))
              (pass-sc (tn-sc pass-tn))
-             (res (find-move-vop val-tn nil pass-sc
+             (poison
+              (and (constant-tn-p val-tn)
+                   (keyword-poison-p (tn-value val-tn))))
+             (res
+              (if poison
+                  (template-or-lose 'poisoning-move)
+                  (find-move-vop val-tn nil pass-sc
                                  (tn-primitive-type pass-tn)
-                                 #'sc-move-arg-vops)))
+                                 #'sc-move-arg-vops))))
         (unless res
           (bad-move-arg-error val-tn pass-tn))
 
@@ -646,8 +652,11 @@
                          nfp-tn vop)
                         (aver (not (sc-number-stack-p (tn-sc nfp-tn))))
                         nfp-tn)))
-               (new (emit-move-arg-template node block res val-tn this-fp
-                                            pass-tn vop))
+               (new
+                (if poison
+                    (emit-context-template node block res pass-tn vop)
+                    (emit-move-arg-template node block res val-tn this-fp
+                                            pass-tn vop)))
                (after
                  (cond ((eq how :local-call)
                         (aver (eq (vop-name prev) 'allocate-frame))

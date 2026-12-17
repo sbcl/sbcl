@@ -40,6 +40,18 @@
   (:arg-types *)
   (:generator 0))
 
+;;; Satisfy lifetime analysis for a +KEYWORD-POISON+ argument without emitting
+;;; any move. Safe on both conservative-GC and precise-GC backends:
+;;; descriptor-reg and control-stack locations already hold valid descriptors
+;;; (or zero) on precise backends. Exclude ANY-REG on precise backends because
+;;; it includes non-descriptor registers that could spill to CONTROL-STACK.
+(define-vop (poisoning-move)
+  (:results (y :scs (#+(or x86 x86-64) sb-vm::any-reg
+                     sb-vm::descriptor-reg sb-vm::control-stack)
+               :load-if nil))
+  (:ignore y)
+  (:generator 1))
+
 ;;; Emit a label for sub-block (or sub-node) reference.
 (define-vop (emit-label)
   (:info the-label)

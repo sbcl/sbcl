@@ -3477,10 +3477,22 @@ is :ANY, the function name is not checked."
 ;;; resulting of the evaluation. If an error is signalled during the
 ;;; application, then return the condition and NIL as the
 ;;; second value.
+;;; If FUNCTION names a keyword-specialized XEP, then:
+;;; 1) APPLY does not take an extended-function-designator, and the specialized
+;;;    XEP fdefn may not have been created yet (e.g., an interpreted FOLDABLE stem),
+;;;    so use (OR (FBOUNDP function) (REKEYWORDIFYING-CLOSURE function)).
+;;; 2) for passing fewer keywords than SUPPLIEDP-MASK-MIN-KEYWORDS, unsupplied keywords
+;;;    need to become the unbound-marker.
 (defun careful-call (function args)
-  (declare (type (or symbol function) function)
-           (type list args))
-  (handler-case (apply (cross function) args)
+  (declare (type list args))
+  (handler-case
+      (cond #-sb-xc-host
+            ((typep function '(cons (eql specialized-xep)))
+             ;; Unboxed specialized XEPs can't get here, because those are stuffed in much later.
+             ;; Therefore FUNCTION has to be (SPECIALIZED-XEP name &KEY N ...)
+             (apply-keyword-specialized-xep function args))
+            (t
+             (apply (cross (the (or function symbol) function)) args)))
     ((or floating-point-overflow floating-point-inexact floating-point-underflow)
         (c)
       (values c nil t))

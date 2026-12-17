@@ -2034,6 +2034,8 @@ core and return a descriptor to it."
   (cold-set 'sb-impl::*setf-fdefinition-hook* *nil-descriptor*)
   (cold-set 'sb-impl::*user-hash-table-tests* *nil-descriptor*)
   (cold-set 'sb-lockless:+tail+ *lflist-tail-atom*)
+  (cold-set 'sb-c:+keyword-absent+ (allocate-struct-of-type 'sb-c::keyword-absent))
+  (cold-set 'sb-c:+keyword-poison+ (allocate-struct-of-type 'sb-c::keyword-poison))
 
   (cold-set '*!xc-covg-instrumented*
             (vector-in-core (mapcar 'vector-in-core *!xc-covg-instrumented*)))

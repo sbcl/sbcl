@@ -1187,7 +1187,8 @@ See PRINT-BACKTRACE for a description of the arguments."
   (declare (ignore d-fun))
   #+(or arm64 x86-64)
   (let* ((name (sb-di:debug-fun-name d-fun))
-         (specialized-xep-p (typep name '(cons (eql specialized-xep))))
+         (specialized-xep-p (and (typep name '(cons (eql specialized-xep)))
+                                 (neq (third name) '&key)))
          (name (if specialized-xep-p (second name) name)))
     (when (legal-fun-name-p name)
       (let ((info (info :function :info name))
@@ -1219,11 +1220,16 @@ See PRINT-BACKTRACE for a description of the arguments."
         ;; The values being passed are in the standard argument
         ;; locations of the frame the frame pointer points at, which at
         ;; a full call site is already the callee's.
-        (early-frame-args frame call-arguments-limit
-                          (call-site-fixed-arg-count d-fun)
-                          (int-sap (sb-vm:context-register
-                                    (sb-di::compiled-frame-escaped frame)
-                                    sb-vm::cfp-offset)))
+        (let ((pointer (int-sap (sb-vm:context-register
+                                 (sb-di::compiled-frame-escaped frame)
+                                 sb-vm::cfp-offset))))
+          (multiple-value-bind (kw-args handled-p)
+              (call-site-keyword-xep-args frame d-fun pointer)
+            (if handled-p
+                kw-args
+                (early-frame-args frame call-arguments-limit
+                                  (call-site-fixed-arg-count d-fun)
+                                  pointer))))
         (let ((form (ignore-errors
                       (code-location-source-form code-location 0))))
           (if (consp form)
@@ -1250,6 +1256,14 @@ See PRINT-BACKTRACE for a description of the arguments."
   ;; entry point, so every incoming value is in its argument-passing location.
   (when (sb-di::all-args-available-p frame)
     (return-from frame-args-as-list (early-frame-args frame limit)))
+  (handler-case
+      (multiple-value-bind (kw-args handled-p)
+          (keyword-xep-frame-args-as-list frame (sb-di:frame-debug-fun frame) limit)
+        (when handled-p
+          (return-from frame-args-as-list kw-args)))
+    (sb-di:lambda-list-unavailable ()
+      (return-from frame-args-as-list
+        (make-unprintable-object "unavailable lambda list"))))
   (handler-case
       (let ((location (sb-di:frame-code-location frame))
             (reversed-result nil))
@@ -2017,7 +2031,8 @@ forms that explicitly control this kind of evaluation.")
   ;; are reported in the elsewhere segment, which is after start-pc saved in the
   ;; debug function, defeating the checks.
   (and (not (sb-di::all-args-available-p frame))
-       (eq (sb-di:debug-var-validity var location) :valid)))
+       (eq (sb-di:debug-var-validity var location) :valid)
+       (not (sb-di::poisoned-keyword-xep-var-p var frame))))
 
 (eval-when (:execute :compile-toplevel)
 
@@ -2171,6 +2186,10 @@ forms that explicitly control this kind of evaluation.")
   (when (sb-di::all-args-available-p *current-frame*)
     (return-from arg
       (early-frame-nth-arg n *current-frame*)))
+  (multiple-value-bind (val handled-p)
+      (keyword-xep-frame-nth-arg *current-frame* n)
+    (when handled-p
+      (return-from arg val)))
   (multiple-value-bind (var lambda-var-p)
       (nth-arg n (handler-case (sb-di:debug-fun-lambda-list
                                 (sb-di:frame-debug-fun *current-frame*))

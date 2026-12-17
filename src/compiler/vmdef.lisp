@@ -54,6 +54,18 @@
 
 ;;;; move/coerce definition
 
+(defstruct (keyword-absent (:copier nil) #-sb-xc-host (:constructor nil)))
+(defstruct (keyword-poison (:copier nil) #-sb-xc-host (:constructor nil)))
+(declaim (freeze-type keyword-absent keyword-poison))
+#+sb-xc-host
+(progn
+  (defvar +keyword-absent+ (make-keyword-absent))
+  (defvar +keyword-poison+ (make-keyword-poison)))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  ;; Assigned by genesis for cold load
+  (setf (info :variable :kind '+keyword-absent+) :constant
+        (info :variable :kind '+keyword-poison+) :constant))
+
 ;;; Compute at compiler load time the costs for moving between all SCs that
 ;;; can be loaded from FROM-SC and to TO-SC given a base move cost Cost.
 (defun compute-move-costs (from-sc to-sc cost)

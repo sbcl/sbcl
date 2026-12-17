@@ -124,10 +124,14 @@
                         :specialized
                         (let* ((holder (ensure-specxep-info-holder name))
                                (list (specxep-info-fdefns holder))
+                               (enforce-fboundp (typep (cddr name) '(cons (eql &key))))
                                new)
                           (loop (let ((found (find name list :key #'fdefn-name :test #'equal)))
                                   (if found (return found)))
-                                (unless new (setq new (new name)))
+                                (unless new
+                                  (setq new (new name))
+                                  (when enforce-fboundp
+                                    (fset new (the function (rekeywordifying-closure name)))))
                                 (let ((old (cas (specxep-info-fdefns holder) list (cons new list))))
                                   (if (eq old list) (return new) (setq list old)))))
                         :hairy (get-fancily-named-fdefn name #'new))))
@@ -149,8 +153,9 @@
 ;;; (We could issue a warning and/or remove the type if incompatible.)
 (defun maybe-clobber-ftype (name new-function)
   (declare (ignore new-function))
-  ;; Ignore PCL-internal function names.
-  (unless (pcl-methodfn-name-p name)
+  ;; Ignore PCL-internal and specialized-xep function names.
+  (unless (or (pcl-methodfn-name-p name)
+              (typep name '(cons (eql specialized-xep))))
     (unless (eq :declared (info :function :where-from name))
       (clear-info :function :type name))))
 
@@ -381,6 +386,9 @@
   (declare (type function new-value) (optimize (safety 1)))
   (declare (explicit-check))
   (setq new-value (unencapsulated-function new-value))
+  (when (and (typep name '(cons (eql specialized-xep)))
+             (typep new-value 'interpreted-function))
+    (setq new-value (compile nil (stub-lexpr-for-specialized-name name))))
   (with-single-package-locked-error (:symbol name "setting fdefinition of ~A")
     (maybe-clobber-ftype name new-value)
 
@@ -436,6 +444,8 @@
   (declare (explicit-check))
   (with-single-package-locked-error
       (:symbol name "removing the function or macro definition of ~A")
+    (when (typep name '(cons (eql specialized-xep)))
+      (error "Cannot FMAKUNBOUND ~S" name))
     #+linkage-space (acond ((symbolp name) (fset name 0))
                            ((find-fdefn name) (fset it 0)))
     #-linkage-space (awhen (find-fdefn name) (fdefn-makunbound it))

@@ -147,3 +147,439 @@
       (assert (eq (funcall fn) :absent))
       (assert (eql (funcall fn (first keys) 123 (second keys) 456) 123))
       (assert (not (search "LISTIFY-REST-ARG" dis))))))
+
+#+(or interpreter (not (or arm64 x86-64)))
+(invoke-restart 'run-tests::skip-file)
+
+(sb-c:defknown foldable-placeholder * * (sb-c:foldable))
+
+;; Can do these SETFs either before or after the DEFUN
+(setf (sb-int:info :function :info '4keys) (sb-int:info :function :info 'foldable-placeholder))
+(setf (sb-int:info :function :info '3keys) (sb-int:info :function :info 'foldable-placeholder))
+
+(defun 4keys (&key (a 'a) (b 'b) (c 'c) (d 'd)) (vector a b c d))
+(defun 3keys (&key (a 'a) (b 'b) (c 'c)) (vector a b c))
+
+(assert (sb-int:info :function :specialized-xep '3keys))
+(assert (sb-int:info :function :specialized-xep '4keys))
+
+(defun testfold4 () (4keys :c "zook"))
+(defun testfold3 () (3keys :c "blahblah"))
+(with-test (:name :folding)
+  (let ((c (ctu:find-code-constants #'testfold4)))
+    (assert (equalp c '(#(A B "zook" D)))))
+  (let ((c (ctu:find-code-constants #'testfold3)))
+    (assert (equalp c '(#(A B "blahblah"))))))
+
+(defconstant n-keywords 130)
+
+(eval-when (:compile-toplevel :execute)
+(defparameter *keyword-args*
+  (loop for i from 1 to n-keywords collect (sb-int:symbolicate "K" i))))
+
+(defun lottakeys (&key . #.(loop for k in *keyword-args*
+                                 collect `(,k nil ,(sb-int:symbolicate k "-SUPPLIEDP"))))
+  (append . #.(loop for k in *keyword-args* and i from 1
+                    collect `(if ,(sb-int:symbolicate k "-SUPPLIEDP") (list ,i ,k)))))
+
+(assert (sb-int:info :function :specialized-xep 'lottakeys))
+
+(defun try-all-combinations-of-2-keywords ()
+  (loop for i from 1 to n-keywords
+        do
+     (loop for j from 1 to n-keywords
+           do
+        (let* ((expr
+                `(lambda (x y) (lottakeys ,(sb-int:keywordicate "K" i) x
+                                          ,(sb-int:keywordicate "K" j) y)))
+               (function (compile nil expr))
+               (result (funcall function 'i 'j)))
+          (cond ((< i j)
+                 (assert (equal result (list i 'i j 'j))))
+                ((< j i)
+                 (assert (equal result (list j 'j i 'i))))
+                (t
+                 (assert (equal result (list i 'i)))))))))
+
+;; This is slow but tolerable. About 12 seconds
+(time (try-all-combinations-of-2-keywords))
+
+(defun dirty-stack-with-bogus-pointers ()
+  (declare (optimize (speed 3) (safety 0) (debug 0)))
+  (let ((buf (make-array 128 :element-type '(unsigned-byte 64)
+                             :initial-element #x5213)))
+    (declare (dynamic-extent buf))
+    ;; Mix invalid instance-pointer (#x3), list-pointer (#x7), and other-pointer (#xf) lowtags
+    (dotimes (i 128)
+      (setf (aref buf i) (ecase (mod i 3) (0 #x5213) (1 #x7a07) (2 #x520f))))
+    (aref buf 0)))
+(declaim (notinline dirty-stack-with-bogus-pointers))
+
+(with-test (:name :interpreted-keyword-xep :skipped-on (:not :sb-fasteval))
+  (let ((sb-ext:*evaluator-mode* :interpret))
+    (eval '(defun interp-1k (req &key (a 10)) (list req a)))
+    (eval '(defun interp-2k (req &key (a 10) (b 20))
+             (declare (fixnum req a b) (values fixnum))
+             (the fixnum (+ req (* a 100) b))))
+    (eval '(defun interp-3k (req &key (a 1) (b 2) (c 3)) (list req a b c)))
+    (eval '(defun interp-5k (req &key (a 1) (b 2) (c 3) (d 4) (e 5))
+             (list req a b c d e)))
+    (eval `(defun interp-70k (req &key ,@(loop for i from 1 to 70
+                                               collect (sb-int:symbolicate "K" i)))
+             (list req k1 k63 k64 k70)))
+    (eval '(defun (setf interp-setf-4k) (val req &key (a 1) (b 2) (c 3) (d 4))
+             (list val req a b c d)))
+    (eval '(defun interp-bt-5k (req &key (a 1) (b 2) (c 3) (d 4) (e 5))
+             (let ((bt (with-output-to-string (s)
+                         (sb-debug:print-backtrace :stream s :count 8))))
+               (assert (not (search "error printing" bt)))
+               (assert (not (search "while printing frame" bt)))
+               (list req a b c d e)))))
+  (assert (typep (fdefinition 'interp-2k) 'sb-kernel:interpreted-function))
+  (assert (typep (fdefinition 'interp-5k) 'sb-kernel:interpreted-function))
+  (assert (equal (sb-int:fname-has-specialized-xep-p 'interp-2k) '(&key 1 :a :b)))
+  (assert (equal (sb-int:fname-has-specialized-xep-p 'interp-5k) '(&key 1 :a :b :c :d :e)))
+  ;; Specialized fdefn is not materialized until referenced
+  (assert (null (sb-int:find-fdefn '(sb-int:specialized-xep interp-2k &key 1 :a :b))))
+  (assert (null (fboundp '(sb-int:specialized-xep interp-2k &key 1 :a :b))))
+  ;; Derived ftype from interpreted stem propagates onto specialized-xep
+  (assert (equal (sb-kernel:type-specifier
+                  (sb-int:global-ftype '(sb-int:specialized-xep interp-2k &key 1 :a :b)))
+                 '(function (fixnum t t) (values fixnum &optional))))
+  ;; Specialized fdefn stays uncreated until a compiled caller references it
+  (assert-error (fdefinition '(sb-int:specialized-xep interp-2k &key 1 :a :b))
+                undefined-function)
+  ;; In-memory compiled caller materializes REKEYWORDIFYING-CLOSURE via FIND-OR-CREATE-FDEFN
+  ;; covering 1, 2, 3, 5 (single-word mask), 70 (multi-word + sign bit), (SETF ...),
+  ;; and backtrace safety through REKEYWORDIFYING-CLOSURE on a dirty stack.
+  (let ((caller (compile nil '(lambda (x)
+                                (dirty-stack-with-bogus-pointers)
+                                (list (interp-1k x)
+                                      (interp-2k x :b 7)
+                                      (interp-3k x :c 30)
+                                      (interp-5k x :d 40 :a 10)
+                                      (interp-70k x :k1 1 :k63 63 :k64 64 :k70 70)
+                                      (setf (interp-setf-4k x :c 30) :v)
+                                      (interp-bt-5k x :e 50))))))
+    (assert (compiled-function-p
+             (fdefinition '(sb-int:specialized-xep interp-5k &key 1 :a :b :c :d :e))))
+    (assert (equal (funcall caller 3)
+                   '((3 10)
+                     1010
+                     (3 1 2 30)
+                     (3 10 2 3 40 5)
+                     (3 1 63 64 70)
+                     (:v 3 1 2 30 4)
+                     (3 1 2 3 4 50))))
+    ;; Redefining in :interpret mode updates behavior seen by already-compiled callers
+    (let ((sb-ext:*evaluator-mode* :interpret))
+      (eval '(defun interp-2k (req &key (a 50) (b 60))
+               (+ req (* a 100) b))))
+    (assert (eql (second (funcall caller 3)) 5010)))
+  ;; Redefining a compiled function in :interpret mode with the same &key signature
+  ;; replaces the old compiled specialized XEP with a stub while keeping specialization
+  (eval '(defun comp-then-interp (req &key (a 1) (b 2))
+           (+ req (* a 10) b)))
+  (let ((caller2 (compile nil '(lambda (x) (comp-then-interp x :b 9)))))
+    (assert (eql (funcall caller2 5) 24))
+    (let ((sb-ext:*evaluator-mode* :interpret))
+      (eval '(defun comp-then-interp (req &key (a 100) (b 200))
+               (+ req (* a 10) b))))
+    (assert (typep (fdefinition 'comp-then-interp) 'sb-kernel:interpreted-function))
+    (assert (equal (sb-int:fname-has-specialized-xep-p 'comp-then-interp) '(&key 1 :a :b)))
+    (assert (eql (funcall caller2 5) 1014)))
+  ;; DXABLE-ARGS (extra-info) propagates to both stem and specialized-xep in :interpret mode
+  (let ((sb-ext:*evaluator-mode* :interpret))
+    (eval '(defun interp-dx (req &key f)
+             (declare (dynamic-extent f))
+             (funcall f req))))
+  (assert (equal (sb-c::fun-name-dx-args 'interp-dx) '(:f)))
+  (assert (equal (sb-c::fun-name-dx-args '(sb-int:specialized-xep interp-dx &key 1 :f)) '(1))))
+
+(with-test (:name :fold-interpreted-keyword-xep :skipped-on (:not :sb-fasteval))
+  ;; Constant-folding a FOLDABLE function defined in :INTERPRET mode whose
+  ;; specialized-XEP fdefn has never been created yet must not fail with
+  ;; UNDEFINED-FUNCTION in CAREFUL-CALL.
+  (setf (sb-int:info :function :info 'interp-fold3)
+        (sb-int:info :function :info 'foldable-placeholder)
+        (sb-int:info :function :info 'interp-fold4)
+        (sb-int:info :function :info 'foldable-placeholder))
+  (let ((sb-ext:*evaluator-mode* :interpret))
+    (eval '(defun interp-fold3 (&key (a 'a) (b 'b) (c 'c)) (vector a b c)))
+    (eval '(defun interp-fold4 (&key (a 'a) (b 'b) (c 'c) (d 'd)) (vector a b c d))))
+  (assert (typep (fdefinition 'interp-fold3) 'sb-kernel:interpreted-function))
+  (assert (typep (fdefinition 'interp-fold4) 'sb-kernel:interpreted-function))
+  (assert (null (fboundp '(sb-int:specialized-xep interp-fold3 &key 0 :a :b :c))))
+  (assert (null (fboundp '(sb-int:specialized-xep interp-fold4 &key 0 :a :b :c :d))))
+  (let ((f3 (checked-compile '(lambda () (interp-fold3 :c "blah"))))
+        (f4 (checked-compile '(lambda () (interp-fold4 :c "zook")))))
+    (assert (equalp (ctu:find-code-constants f3) '(#(a b "blah"))))
+    (assert (equalp (ctu:find-code-constants f4) '(#(a b "zook" d))))
+    (assert (equalp (funcall f3) #(a b "blah")))
+    (assert (equalp (funcall f4) #(a b "zook" d)))
+    ;; Constant-folding should not need to install permanent specialized-XEP fdefns.
+    (assert (null (sb-int:find-fdefn '(sb-int:specialized-xep interp-fold3 &key 0 :a :b :c))))
+    (assert (null (sb-int:find-fdefn '(sb-int:specialized-xep interp-fold4 &key 0 :a :b :c :d))))))
+
+(defun inspect-specialized-xep-frame (&optional (arg-limit sb-debug::*default-argument-limit*))
+  (let ((frame (loop for f = (sb-di:frame-down (sb-di:top-frame)) then (sb-di:frame-down f)
+                     while f
+                     for name = (sb-di:debug-fun-name (sb-di:frame-debug-fun f))
+                     when (and (typep name '(cons (eql sb-int:specialized-xep)))
+                               (not (eq (second name) 'inspect-specialized-xep-frame)))
+                     return f)))
+    (assert frame)
+    (let* ((df (sb-di:frame-debug-fun frame))
+           (loc (sb-di:frame-code-location frame))
+           (bt (with-output-to-string (s)
+                 (sb-debug:print-backtrace :stream s :count 8))))
+      (assert (plusp (length bt)))
+      (assert (not (search "error printing" bt)))
+      (assert (not (search "while printing frame" bt)))
+      ;; Touch every :valid debug-var (like SLIME/LIST-LOCALS) and every poisoned param.
+      (let ((vars (sb-di::debug-fun-debug-vars df)))
+        (when vars
+          (loop for v across vars do
+            (assert (stringp (princ-to-string v)))
+            (let ((poisoned (sb-di::poisoned-keyword-xep-var-p v frame)))
+              (when (or poisoned (eq (sb-di:debug-var-validity v loc) :valid))
+                (let ((val (sb-di:debug-var-value v frame)))
+                  (assert (stringp (princ-to-string val)))
+                  (when poisoned
+                    (assert (sb-debug::unprintable-object-p val)))))
+              (when poisoned
+                (assert (not (sb-debug::var-valid-in-frame-p v loc frame)))
+                (assert (handler-case (progn (setf (sb-di:debug-var-value v frame) 0) nil)
+                          (sb-di:invalid-value () t))))))))
+      (multiple-value-bind (name args)
+          (sb-debug::frame-call frame :argument-limit arg-limit)
+        (values name args frame)))))
+(declaim (notinline inspect-specialized-xep-frame))
+
+(defun bt-8k-d2 (req &key (k1 1) (k2 2) (k3 3) (k4 4) (k5 5) (k6 6) (k7 7) (k8 8)
+                     &aux (res nil))
+  (declare (optimize (debug 2)))
+  (multiple-value-bind (name args frame) (inspect-specialized-xep-frame)
+    (let ((sb-debug::*current-frame* frame))
+      (setq res (list name args
+                      (nth-value 1 (sb-debug::frame-call frame :argument-limit 0))
+                      (nth-value 1 (sb-debug::frame-call frame :argument-limit 2))
+                      (sb-debug:arg 0)
+                      (when (> (length args) 2)
+                        (list (sb-debug:arg 1) (sb-debug:arg 2)))))))
+  (values res (list req k1 k2 k3 k4 k5 k6 k7 k8)))
+
+(defvar *d1-init-captured* nil)
+(defun bt-8k-d1-init (req &key (k1 (progn
+                                     (setq *d1-init-captured*
+                                           (multiple-value-list (inspect-specialized-xep-frame)))
+                                     1))
+                               (k2 2) (k3 3) (k4 4) (k5 5) (k6 6) (k7 7) (k8 8))
+  (declare (optimize (speed 3) (safety 0) (debug 1)))
+  (list req k1 k2 k3 k4 k5 k6 k7 k8))
+
+(defun bt-8k-d0 (req &key (k1 1) (k2 2) (k3 3) (k4 4) (k5 5) (k6 6) (k7 7) (k8 8))
+  (declare (optimize (debug 0)))
+  (let (*)
+    (multiple-value-bind (name args) (inspect-specialized-xep-frame)
+      (values (list name args) (list req k1 k2 k3 k4 k5 k6 k7 k8)))))
+
+(defun bt-3k-d2 (req &key (a 1) (b 2) (c 3))
+  (declare (optimize (debug 2)))
+  (multiple-value-bind (name args) (inspect-specialized-xep-frame)
+    (values (list name args) (list req a b c))))
+
+(defun bt-70k-d2 (&key . #.(loop for i from 1 to 70 collect (sb-int:symbolicate "K" i)))
+  (declare (optimize (debug 2))
+           (ignorable . #.(loop for i from 1 to 70 collect (sb-int:symbolicate "K" i))))
+  (multiple-value-bind (name args) (inspect-specialized-xep-frame)
+    (values (list name args) (list k1 k63 k64 k70))))
+
+(with-test (:name :keyword-xep-backtrace-safety)
+  ;; >= 4 keywords at (debug 2), all unsupplied on dirty stack
+  (let ((res (funcall (compile nil '(lambda ()
+                                      (dirty-stack-with-bogus-pointers)
+                                      (bt-8k-d2 99))))))
+    (destructuring-bind (name args args0 args2 a0 a12) res
+      (assert (eq name 'bt-8k-d2))
+      (assert (equal args '(99)))
+      (assert (null args0))
+      (assert (equal args2 '(99)))
+      (assert (eql a0 99))
+      (assert (null a12))))
+  ;; >= 4 keywords at (debug 2), partially supplied on dirty stack
+  (let ((res (funcall (compile nil '(lambda ()
+                                      (dirty-stack-with-bogus-pointers)
+                                      (bt-8k-d2 99 :k2 200 :k7 700))))))
+    (destructuring-bind (name args args0 args2 a0 a12) res
+      (assert (eq name 'bt-8k-d2))
+      (assert (equal args '(99 :k2 200 :k7 700)))
+      (assert (null args0))
+      (assert (equal args2 '(99 :k2 200)))
+      (assert (eql a0 99))
+      (assert (equal a12 '(:k2 200)))))
+  ;; >= 4 keywords at (speed 3) (safety 0) (debug 1) during keyword default initform
+  ;; (U0 is dead/:invalid while #:K_i are :valid and poisoned)
+  (let ((*d1-init-captured* nil))
+    (assert (equal (funcall (compile nil '(lambda ()
+                                            (dirty-stack-with-bogus-pointers)
+                                            (bt-8k-d1-init 99 :k5 500))))
+                   '(99 1 2 3 4 500 6 7 8)))
+    (destructuring-bind (name args frame) *d1-init-captured*
+      (declare (ignore frame))
+      (assert (eq name 'bt-8k-d1-init))
+      (assert (eql (first args) 99))
+      (assert (= (length args) 17)) ; 1 req + 8 * (:k_i #<unavailable argument>)
+      (loop for (k v) on (rest args) by #'cddr do
+        (assert (keywordp k))
+        (assert (sb-debug::unprintable-object-p v)))))
+  ;; >= 4 keywords at (debug 0) (:minimal debug info) on dirty stack
+  (let ((res (funcall (compile nil '(lambda ()
+                                      (dirty-stack-with-bogus-pointers)
+                                      (bt-8k-d0 99 :k3 300))))))
+    (assert (eq (first res) 'bt-8k-d0))
+    (assert (every (lambda (x) (or (keywordp x) (sb-debug::unprintable-object-p x)))
+                   (second res))))
+  ;; 1..3 keywords at (debug 2) (unbound-marker path)
+  (let ((r1 (funcall (compile nil '(lambda () (bt-3k-d2 42)))))
+        (r2 (funcall (compile nil '(lambda () (bt-3k-d2 42 :b :bee))))))
+    (assert (equal r1 '(bt-3k-d2 (42))))
+    (assert (equal r2 '(bt-3k-d2 (42 :b :bee)))))
+  ;; Multi-word unsupplied mask (including sign bit 62 = K63, and mask word 1 = K64/K70)
+  (let ((r70 (funcall (compile nil '(lambda ()
+                                      (dirty-stack-with-bogus-pointers)
+                                      (bt-70k-d2 :k1 1 :k63 63 :k64 64 :k70 70))))))
+    (assert (equal r70 '(bt-70k-d2 (:k1 1 :k63 63 :k64 64 :k70 70)))))
+  ;; Undefined stem after FMAKUNBOUND trampolines cleanly and backtraces safely
+  (eval '(defun bt-undef-5k (req &key a b c d e) (list req a b c d e)))
+  (let ((caller (compile nil '(lambda (x)
+                                (dirty-stack-with-bogus-pointers)
+                                (bt-undef-5k x :e 5)))))
+    (fmakunbound 'bt-undef-5k)
+    (let ((bt nil) (undef-name nil))
+      (handler-case
+          (handler-bind ((undefined-function
+                           (lambda (c)
+                             (setq undef-name (cell-error-name c))
+                             (setq bt (with-output-to-string (s)
+                                        (sb-debug:print-backtrace :stream s :count 8))))))
+            (funcall caller 123))
+        (undefined-function () nil))
+      (assert (eq undef-name 'bt-undef-5k))
+      (assert (stringp bt))
+      (assert (not (search "while printing frame" bt))))))
+
+(with-test (:name :keyword-xep-fmakunbound-and-setf-stub)
+  ;; Direct FMAKUNBOUND of a SPECIALIZED-XEP name is disallowed.
+  (let ((xep-name '(sb-int:specialized-xep 4keys &key 0 :a :b :c :d)))
+    (assert-error (fmakunbound xep-name))
+    (assert (fboundp xep-name)))
+  ;; (SETF ...) keyword-specialized XEP works through both normal call and
+  ;; rekeywordifying stub (after encapsulation / redefinition).
+  (eval '(defun (setf kw-setf-test) (val x &key (a 1) (b 2) (c 3) (d 4))
+           (list val x a b c d)))
+  (assert (equal (sb-int:fname-has-specialized-xep-p '(setf kw-setf-test))
+                 '(&key 2 :a :b :c :d)))
+  (let ((caller (compile nil '(lambda (v x)
+                                (dirty-stack-with-bogus-pointers)
+                                (setf (kw-setf-test x :b 20 :d 40) v)))))
+    (assert (equal (funcall caller :v 9) '(:v 9 1 20 3 40)))
+    ;; Redefining with different signature replaces XEP with compiled stub.
+    (eval '(defun (setf kw-setf-test) (val x &rest rest)
+             (list* :redefined val x rest)))
+    (assert (equal (funcall caller :v 9) '(:redefined :v 9 :b 20 :d 40))))
+  ;; REKEYWORDIFYING-CLOSURE on a never-defined stem signals UNDEFINED-FUNCTION for the stem
+  ;; and backtraces cleanly on a dirty stack.
+  (let* ((fdefn (sb-impl::find-or-create-fdefn
+                 '(sb-int:specialized-xep never-defined-kw-fn &key 1 :a :b :c :d :e)))
+         (fn (sb-kernel:fdefn-fun fdefn)))
+    (assert (compiled-function-p fn))
+    (let ((bt nil) (undef-name nil))
+      (handler-case
+          (handler-bind ((undefined-function
+                           (lambda (c)
+                             (setq undef-name (cell-error-name c))
+                             (setq bt (with-output-to-string (s)
+                                        (sb-debug:print-backtrace :stream s :count 8))))))
+            (dirty-stack-with-bogus-pointers)
+            (funcall fn 77 #b10111 0 0 0 44 0))
+        (undefined-function () nil))
+      (assert (eq undef-name 'never-defined-kw-fn))
+      (assert (stringp bt))
+      (assert (not (search "error printing" bt)))
+      (assert (not (search "while printing frame" bt))))))
+
+(defun step-kw-nodebug (x &key a b c d)
+  (list x a b c d))
+
+(defun step-kw-debug (x &key a b c d)
+  (declare (optimize debug))
+  (list (+ x 1) a b c d))
+
+(defun step-kw-caller (u)
+  (declare (optimize debug))
+  (list (step-kw-nodebug u :b 2 :d 4)
+        (step-kw-debug u :a 1 :c 3)))
+
+(with-test (:name :keyword-xep-step-inhibited)
+  (assert (sb-int:fname-has-specialized-xep-p 'step-kw-nodebug))
+  (assert (null (sb-int:fname-has-specialized-xep-p 'step-kw-debug)))
+  (let* ((events nil)
+         (*stepper-hook*
+          (lambda (c)
+            (typecase c
+              (step-form-condition
+               (push (list (step-condition-form c) (step-condition-args c)) events)
+               (invoke-restart 'step-into))))))
+    (assert (equal (step (step-kw-caller 10))
+                   '((10 nil 2 nil 4) (11 1 nil 3 nil))))
+    (assert (equal (nreverse events)
+                   '(("(STEP-KW-CALLER 10)" (10))
+                     ("(STEP-KW-NODEBUG U :B 2 :D 4)" (10 :B 2 :D 4))
+                     ("(STEP-KW-DEBUG U :A 1 :C 3)" (10 :A 1 :C 3))
+                     ("(+ X 1)" :UNKNOWN))))))
+
+(defun wrap-4keys (x &key (a 'a) (b 'b) (c 'c) (d 'd))
+  (vector x a b c d))
+
+(with-test (:name :keyword-xep-untransformed-wrapper)
+  ;; Exercise WITH-PARSED-KEYWORDS via FAST-&REST-KW -> %MORE-KW-ARG on
+  ;; non-transformable runtime calls (APPLY with opaque arg list).
+  (assert (sb-int:fname-has-specialized-xep-p 'wrap-4keys))
+  (assert (equalp (apply #'wrap-4keys 0 (opaque-identity '(:c 30 :a 10 :c 99)))
+                  #(0 10 B 30 D)))
+  (assert (equalp (apply #'wrap-4keys 0 (opaque-identity '(:b 20 :bogus 1 :allow-other-keys t)))
+                  #(0 A 20 C D)))
+  (assert (equalp (apply #'wrap-4keys 0 (opaque-identity '()))
+                  #(0 A B C D)))
+  (assert-error (apply #'wrap-4keys 0 (opaque-identity '(:a 1 :b))) program-error)
+  (assert-error (apply #'wrap-4keys 0 (opaque-identity '(:a 1 :unknown 2))) program-error))
+
+(defun wrap-12keys-s0 (&key k0 k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 k11)
+  (declare (optimize (safety 0)))
+  (list k0 k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 k11))
+
+(locally (declare (optimize (safety 0)))
+  (defun wrap-4keys-outer-s0 (&key a b c d)
+    (list a b c d))
+  (defun wrap-12keys-outer-s0-inner-s3 (&key k0 k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 k11)
+    (declare (optimize (safety 3)))
+    (list k0 k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 k11)))
+
+(with-test (:name :keyword-xep-safety-0-allow-other-keys)
+  ;; (safety 0) inside DEFUN or enclosing LOCALLY implies &allow-other-keys,
+  ;; matching CONVERT-MORE-ENTRY; an inner (safety 3) overrides enclosing (safety 0).
+  (assert (equal (apply #'wrap-12keys-s0 (opaque-identity '(:k3 30 :bogus 99 :k11 110)))
+                 '(nil nil nil 30 nil nil nil nil nil nil nil 110)))
+  (assert (equal (apply #'wrap-4keys-outer-s0 (opaque-identity '(:b 2 :bogus 99)))
+                 '(nil 2 nil nil)))
+  (assert-error (apply #'wrap-12keys-outer-s0-inner-s3 (opaque-identity '(:k0 1 :bogus 2)))
+                program-error)
+  ;; Odd keyword args still signal even under (safety 0).
+  (assert-error (apply #'wrap-12keys-s0 (opaque-identity '(:k0))) program-error)
+  ;; Branchless wrapper with uninitialized DX vector on dirty stack + backtrace safety.
+  (let ((r70 (funcall (compile nil '(lambda ()
+                                      (dirty-stack-with-bogus-pointers)
+                                      (apply #'bt-70k-d2
+                                             (opaque-identity '(:k1 1 :k63 63 :k64 64 :k70 70))))))))
+    (assert (equal r70 '(bt-70k-d2 (:k1 1 :k63 63 :k64 64 :k70 70))))))

@@ -173,17 +173,29 @@ the file system."
   name)
 
 (defun %defun-specialized-xep (name def specialized-xep specialization &optional extra-info)
-  (declare (type function def specialized-xep))
+  (declare (type function def)
+           (type (or function null) specialized-xep))
+  ;; Never install an interpreted function as a specialized XEP (possible if a
+  ;; DEFUN expanded under :COMPILE is evaluated by an interpreter): compiled
+  ;; callers pass unboxed float args or poisoned unsupplied keyword slots, which
+  ;; the interpreter would blindly copy into a heap environment frame.
+  (when (typep specialized-xep 'interpreted-function)
+    (setq specialized-xep nil))
   (aver (legal-fun-name-p name))
   (when (and (fboundp name)
              *type-system-initialized*)
     (handler-bind (((satisfies sb-c::handle-condition-p)
                      'sb-c::handle-condition-handler))
       (warn 'redefinition-with-defun :name name :new-function def)))
-  (let ((specialized-name `(specialized-xep ,name ,@specialization)))
-    (sb-c:%compiler-defun name nil nil extra-info specialization)
-    (setf (fdefinition specialized-name) specialized-xep)
-    (setf-fdefinition def name nil)
+  (let ((specialized-name `(specialized-xep ,name ,@specialization))
+        (clear-old (not (and specialized-xep
+                             (equal (fname-has-specialized-xep-p name) specialization)))))
+    (sb-c:%compiler-defun name nil nil extra-info)
+    (setf-fdefinition def name clear-old)
+    (when (or specialized-xep (eq (car specialization) '&key))
+      (set-fname-specialized-xep-name name specialized-name))
+    (when specialized-xep
+      (setf (fdefinition specialized-name) specialized-xep))
     (sb-c::%set-inline-expansion name nil nil extra-info)
     (sb-c::note-name-defined name :function))
   name)

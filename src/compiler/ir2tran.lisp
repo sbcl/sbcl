@@ -19,8 +19,10 @@
   (declare (type node node) (type ir2-block block) (type tn x y))
   (aver (neq (tn-kind x) :unused))
   (aver (neq (tn-kind y) :unused))
-  (unless (eq x y)
-    (vop move node block x y))
+  (cond ((and (constant-tn-p x) (keyword-poison-p (tn-value x)))
+         (vop poisoning-move node block y))
+        ((neq x y)
+         (vop move node block x y)))
   (values))
 
 ;;; Allocate an indirect value cell.
@@ -1165,17 +1167,14 @@
          (or (policy combination (= insert-step-conditions 3))
              (and
               (combination-pass-nargs combination)
-              (not (and
-                    (or (and (eq (combination-kind combination) :known)
-                             fun-info
-                             (ir1-attributep (fun-info-attributes fun-info) no-verify-arg-count))
-                        (and (typep name
-                                    '(cons (eql specialized-xep)))
-                             (setf name (second name))))
-                    (let ((type (info :function :type name)))
-                      (and (not (fun-type-keyp type))
-                           (not (fun-type-rest type))
-                           (not (fun-type-optional type)))))))))))
+              (not (or (unboxed-specialized-xep-name-p name)
+                       (and (eq (combination-kind combination) :known)
+                            fun-info
+                            (ir1-attributep (fun-info-attributes fun-info) no-verify-arg-count)
+                            (let ((type (info :function :type name)))
+                              (and (not (fun-type-keyp type))
+                                   (not (fun-type-rest type))
+                                   (not (fun-type-optional type))))))))))))
 
 ;;; Move the arguments into the passing locations and do a (possibly
 ;;; named) tail call.
@@ -1225,7 +1224,7 @@
                 (ir1-attributep (fun-info-attributes info) fixed-args))
            (values (sb-vm::make-fixed-call-args-state)
                    (fun-type-required (info :function :type name))))
-          ((typep name '(cons (eql specialized-xep)))
+          ((unboxed-specialized-xep-name-p name)
            (values (sb-vm::make-fixed-call-args-state)
                    (fun-type-required (info :function :type (second name))))))))
 
@@ -1657,8 +1656,7 @@
                       (ir1-attributep (fun-info-attributes fun-info) fixed-args)))
                (arg-types (or (and fixed-args
                                    (fun-type-required (info :function :type name)))
-                              (and (typep name
-                                          '(cons (eql specialized-xep)))
+                              (and (unboxed-specialized-xep-name-p name)
                                    (fun-type-required (specifier-type `(function ,@(cddr name)))))))
                (fixed-arg-state (and arg-types
                                      (sb-vm::make-fixed-call-args-state))))

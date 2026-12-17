@@ -182,17 +182,16 @@
             (temps (make-gensym-list nargs))
             (name (functional-%source-name fun))
             (info (info :function :info name))
-            (types (or (and (or
-                             (and info
-                                  (ir1-attributep (fun-info-attributes info) fixed-args))
-                             (typep name '(cons (eql specialized-xep))))
-                            (loop for var in (lambda-vars fun)
-                                  for type in (fun-type-required (if (typep name '(cons (eql specialized-xep)))
-                                                                     (specifier-type `(function ,@(cddr name)))
-                                                                     (info :function :type name)))
-                                  for temp in temps
-                                  collect `(type ,(type-specifier type) ,temp))))))
-
+            (is-unboxed-xep (unboxed-specialized-xep-name-p name))
+            (fun-type (cond (is-unboxed-xep
+                             (specifier-type `(function ,@(cddr name))))
+                            ((and info (ir1-attributep (fun-info-attributes info) fixed-args))
+                             (info :function :type name))))
+            (types (when fun-type
+                     (loop for var in (lambda-vars fun)
+                           for type in (fun-type-required fun-type)
+                           for temp in temps
+                           collect `(type ,(type-specifier type) ,temp)))))
        `(lambda (,n-supplied ,@temps)
           (declare (type index ,n-supplied)
                    (ignore ,n-supplied)

@@ -105,15 +105,7 @@ tree structure resulting from the evaluation of EXPRESSION."
               (examine var keyword))))
         (nreverse caller-dxable)))))
 
-(defun block-compilation-non-entry-point (name)
-  (and (boundp 'sb-c:*compilation*)
-       (let* ((compilation sb-c:*compilation*)
-              (entry-points (sb-c::entry-points compilation)))
-         (and (sb-c::block-compile compilation)
-              entry-points
-              (not (member name entry-points :test #'equal))))))
-
-(defun specialized-xep-for-type-p (lambda-list name)
+(defun unboxed-specialized-xep-for-type-p (lambda-list-parts name)
   (let ((type (info :function :type name)))
     (and #-(or arm64 x86-64) nil
          (fun-type-p type)
@@ -121,13 +113,8 @@ tree structure resulting from the evaluation of EXPRESSION."
          (not (or (fun-type-optional type)
                   (fun-type-keyp type)
                   (fun-type-rest type)))
-         (if (boundp 'sb-c:*compilation*)
-             ;; Don't mix block compilation and specialized xeps. It
-             ;; appears to break things and it's unclear which calling
-             ;; convention needs to be preferred.
-             (not (sb-c::block-compile sb-c:*compilation*))
-             (eq *evaluator-mode* :compile))
-         (multiple-value-bind (llks required) (parse-lambda-list lambda-list)
+         (destructuring-bind (llks required . ignore) lambda-list-parts
+           (declare (ignore ignore))
            (and (zerop llks)
                 (= (length required)
                    (length (fun-type-required type)))))
@@ -139,6 +126,8 @@ tree structure resulting from the evaluation of EXPRESSION."
                              (values-type-rest return)))
                     (loop for value in (values-type-required return)
                           thereis (csubtypep value (specifier-type 'double-float))))))
+         ;; To be clear, this final clause is the result of the predicate:
+         ;; (ARG-TYPES RESULT-TYPE)
          (cdr (type-specifier type)))))
 
 ;;; Return a lambda expression which will be fbound to SPECIALIZED-NAME and which
@@ -147,15 +136,39 @@ tree structure resulting from the evaluation of EXPRESSION."
 ;;; upon installing an encapsulation so that we can intercept specialized call sites.
 (defun stub-lexpr-for-specialized-name (specialized-name)
   (destructuring-bind (name . specialization) (cdr specialized-name)
-    (let ((vars (loop for arg in (car specialization)
-                      for i from 0
-                      collect (make-symbol (format nil "A~a" i)))))
-     `(named-lambda ,specialized-name ,vars
-        (declare (notinline ,name)
-                 (muffle-conditions warning)
-                 (optimize inhibit-warnings))
-        (funcall ',name ,@vars)))))
+    (cond #-sb-xc-host
+          ((eq (car specialization) '&key)
+           (rekeywordifying-stub specialized-name))
+          (t
+           (let ((vars (loop for arg in (car specialization)
+                             for i from 0
+                             collect (make-symbol (format nil "A~a" i)))))
+             `(named-lambda ,specialized-name ,vars
+                (declare (notinline ,name)
+                         (muffle-conditions warning)
+                         (optimize inhibit-warnings))
+                (funcall #',name ,@vars)))))))
 
+;;; The two kinds of specialized XEP share (:FUNCTION :SPECIALIZED-XEP) in globaldb
+;;; and are mutually exclusive (unboxed XEPs require fixed args only; keyword XEPs
+;;; require >= 1 &KEY arg), but they differ in how they interact with block compilation
+;;; and the interpreter:
+;;;
+;;; 1. Block compilation: unboxed XEPs alter the IR2/GTN call and return conventions
+;;;    (:UNBOXED return-info on the tail-set), which conflicts with block compilation's
+;;;    local-call substitution (lp#2131118) and is redundant, because local calls
+;;;    already pass unboxed floats directly. Keyword XEPs use the ordinary calling
+;;;    convention and rewrite call sites as source transforms, so intra-block calls
+;;;    become direct local calls to the positional XEP. Only block-compilation
+;;;    non-entry-points (which remain %REFLESS-DEFUN with no global XEP) are excluded.
+;;;
+;;; 2. Interpreter: unboxed XEPs are compiler-only, whereas keyword XEPs still record
+;;;    their specialization in globaldb when interpreted. If called from compiled code,
+;;;    FIND-OR-CREATE-FDEFN initializes the specialized fdefn with a REKEYWORDIFYING-CLOSURE
+;;;    that reconstructs the keyword arglist and dispatches to the stem name.
+;;;    This allows separate compilation against interpreted source dependencies to emit
+;;;    calls to the specialized XEP that will eventually be defined after loading a fasl.
+;;;
 (flet ((defun-expander (env name lambda-list body snippet &optional source-form always-store-source-form)
   (multiple-value-bind (forms decls doc) (parse-body body t)
     ;; Maybe kill docstring, but only under the cross-compiler.
@@ -182,10 +195,42 @@ tree structure resulting from the evaluation of EXPRESSION."
                            "lexical environment too hairy, can't inline DEFUN ~S"
                            name)
                           nil)))))
-           (specialization (and (not (or inline-thing
-                                         (info :function :info name)
-                                         (eq (info :function :inlinep name) 'notinline)))
-                                (specialized-xep-for-type-p lambda-list name))))
+           (ll-parts (multiple-value-call #'list (parse-lambda-list lambda-list)))
+           ;; Checking for a non-eval compiler LEXENV rather than (BOUNDP '*COMPILATION*)
+           ;; avoids leaking an enclosing COMPILE-FILE's *COMPILATION* into nested
+           ;; interpreted EVAL / EVAL-WHEN (:COMPILE-TOPLEVEL) forms (under both
+           ;; sb-fasteval and sb-eval, whose EVAL-LEXENV inherits from LEXENV),
+           ;; while still recognizing top-level COMPILE-FILE (where ENV is #<NULL-LEXENV>)
+           ;; and COMPILE / COMPILE-FILE invoked under *EVALUATOR-MODE* = :INTERPRET.
+           (compiler-env-p
+            (and (typep env 'sb-kernel:lexenv)
+                 #+sb-eval (not (typep env 'sb-eval::eval-lexenv))))
+           (compile-p (or compiler-env-p
+                          (and #+sb-eval (not (typep env 'sb-eval::eval-lexenv))
+                               (eq *evaluator-mode* :compile))))
+           (block-compile-p
+            (and compiler-env-p
+                 (not sb-c::*compile-time-eval*)
+                 (boundp 'sb-c:*compilation*)
+                 (eq (sb-c::block-compile sb-c:*compilation*) t)))
+           (entry-point-p
+            (or (not block-compile-p)
+                (let ((eps (sb-c::entry-points sb-c:*compilation*)))
+                  (or (null eps) (member name eps :test #'equal)))))
+           (specialization
+            (and entry-point-p
+                 (not (or inline-thing
+                          (info :function :source-transform name)
+                          (eq (info :function :inlinep name) 'notinline)))
+                 (or #-sb-xc-host
+                     (and (not snippet)
+                          (keyword-specialized-xep-p ll-parts name env decls))
+                     (and (not (info :function :info name))
+                          compile-p
+                          (not block-compile-p)
+                          (unboxed-specialized-xep-for-type-p ll-parts name)))))
+           (specialized-name
+            (when specialization `(specialized-xep ,name ,@specialization))))
       (when (and (eq snippet :constructor)
                  (not (typep inline-thing '(cons (eql sb-c:lambda-with-lexenv)))))
         ;; constructor in null lexenv need not save the expansion
@@ -196,7 +241,9 @@ tree structure resulting from the evaluation of EXPRESSION."
         (setq extra-info (list 'quote extra-info)))
       `(progn
          ,@(let ((existing-specialization (fname-has-specialized-xep-p name)))
-             (when (and existing-specialization
+             (when (and compile-p
+                        entry-point-p
+                        existing-specialization
                         (not (equal existing-specialization specialization)))
                (let* ((existing-specialized-name
                        `(specialized-xep ,name ,@existing-specialization))
@@ -206,11 +253,15 @@ tree structure resulting from the evaluation of EXPRESSION."
                          (set-fname-specialized-xep-name ',name nil)) ; clear it
                        (when (fboundp ',existing-specialized-name)
                          (setf (fdefinition ',existing-specialized-name) ,stub)))))))
-         ,@(if specialization
-               (let ((specialized-name `(specialized-xep ,name ,@specialization)))
-                 `((eval-when (:compile-toplevel)
-                     (sb-c:%compiler-defun ',name t nil ,extra-info ',specialization))
-                    (let ((xep (named-lambda ,specialized-name ,(third named-lambda)
+         ,@(if (and specialization compile-p)
+             `((eval-when (:compile-toplevel)
+                 (sb-c:%compiler-defun ',name t nil ,extra-info ',specialization))
+               ,(cond #-sb-xc-host
+                      ((eq (car specialization) '&key)
+                       (keyword-to-boa-defun named-lambda ll-parts specialized-name
+                                             decls doc forms source-form extra-info))
+                      (t ; unboxed specialized
+                   `(let ((xep (named-lambda ,specialized-name ,(third named-lambda)
                                  (declare (sb-c::source-form ,source-form))
                                  ,@(cdddr named-lambda))))
                       (sb-impl::%defun-specialized-xep
@@ -225,17 +276,22 @@ tree structure resulting from the evaluation of EXPRESSION."
                            (values)))
                        xep
                        ',specialization
-                       ,@(when extra-info `(,extra-info))))))
-               (let ((definition
-                       (if (block-compilation-non-entry-point name)
-                           `(progn
-                              (sb-c::%refless-defun ,named-lambda)
-                              ',name)
-                           `(%defun ',name ,named-lambda
-                                    ,@(when (or inline-thing extra-info) `(,inline-thing))
-                                    ,@(when extra-info `(,extra-info))))))
+                       ,@(when extra-info `(,extra-info)))))))
+             (let ((definition
+                       (cond ((not entry-point-p)
+                              `(progn
+                                 (sb-c::%refless-defun ,named-lambda)
+                                 ',name))
+                             (specialization
+                              `(%defun-specialized-xep ',name ,named-lambda nil ',specialization
+                                                       ,@(when extra-info `(,extra-info))))
+                             (t
+                              `(%defun ',name ,named-lambda
+                                       ,@(when (or inline-thing extra-info) `(,inline-thing))
+                                       ,@(when extra-info `(,extra-info)))))))
                  `((eval-when (:compile-toplevel)
-                     (sb-c:%compiler-defun ',name t ,inline-thing ,extra-info))
+                     (sb-c:%compiler-defun ',name t ,inline-thing ,extra-info
+                                           ,@(when specialization `(',specialization))))
                    ,(if (and source-form
                              always-store-source-form)
                         `(sb-c::with-source-form ,source-form ,definition)

@@ -869,6 +869,7 @@ possibly temporarily, because it might be used internally.")
    "PERMANENT-FNAME-P" "FSET"
    "SPECIALIZED-XEP" ; a particular subspecies of extended function name
    "FNAME-HAS-SPECIALIZED-XEP-P" "SET-FNAME-SPECIALIZED-XEP-NAME"
+   "KEYWORD-XEP-MASK-COUNT"
 
    "LEGAL-VARIABLE-NAME-P"
    "LEGAL-FUN-NAME-P" "LEGAL-FUN-NAME-OR-TYPE-ERROR"
@@ -2650,6 +2651,8 @@ is a good idea, but see SB-SYS re. blurring of boundaries.")
            "*COMPILATION*"
            "*COMPILE-TO-MEMORY-SPACE*"
            "*LEXENV*"
+           "+KEYWORD-ABSENT+" ; magic for compile-time keyword parsing
+           "+KEYWORD-POISON+"
 
            #+x86 "SET-FPU-WORD-FOR-C"
            #+x86 "SET-FPU-WORD-FOR-LISP"

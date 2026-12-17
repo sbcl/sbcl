@@ -151,8 +151,17 @@
           (t
            (ltn-default-call node)))))
 
+;;; The name of an unboxed XEP looks something like this example
+;;;   (SPECIALIZED-XEP F (DOUBLE-FLOAT) (VALUES INTEGER))
+;;; whereas the name of a keyword-specialized XEP looks like
+;;;   (SPECIALIZED-XEP F &KEY n :k1 :k2 ... :kN)
+(defun unboxed-specialized-xep-name-p (name)
+  (and (typep name '(cons (eql specialized-xep)))
+       (neq (third name) '&key)))
+
 (defun unboxed-specialized-return-p (name)
   (and (typep name '(cons (eql specialized-xep)))
+       (neq (third name) '&key)
        (let* ((specifier (cadddr name))
               (type (and (neq specifier '*)
                          (values-specifier-type (cadddr name)))))

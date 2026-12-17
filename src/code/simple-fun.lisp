@@ -297,7 +297,12 @@
 
 (defun ftype-from-definition (name)
   (when (typep name '(cons (eql specialized-xep)))
-    (return-from ftype-from-definition (specifier-type `(function ,@(cddr name)))))
+    (return-from ftype-from-definition
+      (let ((tail (cddr name)))
+        (if (eq (car tail) '&key)
+            (keyword-xep-ftype (second name) tail)
+            ;; unboxed specialized xep
+            (specifier-type `(function ,@tail))))))
   (let ((function (fboundp name)))
     (cond
       ((not function)

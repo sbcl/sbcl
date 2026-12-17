@@ -904,11 +904,12 @@
 (defvar *lambda-conversions*)
 
 (defun add-types-for-fixed-args (fun vars)
-  (let ((fun-info (info :function :info fun)))
+  (let ((fun-info (info :function :info fun))
+        (is-unboxed-xep (unboxed-specialized-xep-name-p fun)))
     (when (or (and fun-info
                    (ir1-attributep (fun-info-attributes fun-info) fixed-args))
-              (typep fun '(cons (eql specialized-xep))))
-      (loop for type in (fun-type-required (if (typep fun '(cons (eql specialized-xep)))
+              is-unboxed-xep)
+      (loop for type in (fun-type-required (if is-unboxed-xep
                                                (specifier-type `(function ,@(cddr fun)))
                                                (info :function :type fun)))
             for var in vars
@@ -977,7 +978,7 @@
              (keyp (ll-kwds-keyp llks))
              ((*lexenv* result-type post-binding-lexenv
                         lambda-list explicit-check source-form
-                        local-policy)
+                        local-policy defined-arg-types)
               (process-decls decls (append aux-vars vars) nil
                              :binding-form-p t :allow-lambda-list t))
              (debug-name (if (or debug-name (neq '.anonymous. source-name))
@@ -996,7 +997,7 @@
              (res (progn
                     (when (fun-type-p ftype)
                       (add-ftype vars ftype explicit-check))
-                    (when (typep source-name '(cons (eql specialized-xep)))
+                    (when (unboxed-specialized-xep-name-p source-name)
                       (push source-name
                             (lexenv-user-data *lexenv*)))
                     (if (or (find-if #'lambda-var-arg-info vars) keyp)
@@ -1016,6 +1017,8 @@
                                                  :local-policy local-policy)))))
     (when explicit-check
       (setf (getf (functional-plist res) 'explicit-check) explicit-check))
+    (when defined-arg-types
+      (setf (getf (functional-plist res) 'defined-arg-types) defined-arg-types))
     (setf (functional-inline-expansion res) (or source-form form))
     (setf (functional-arg-documentation res)
           (if (eq lambda-list :unspecified)

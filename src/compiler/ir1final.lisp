@@ -369,6 +369,7 @@
                    (when (eq (cadr specialized-name) combination-name)
                      (cddr specialized-name))))))
        (when (and specialization
+                  (neq (car specialization) '&key)
                   (= (length (combination-args combination))
                      (length (first specialization)))
                   (not (fun-lexically-notinline-p combination-name (node-lexenv combination))))
