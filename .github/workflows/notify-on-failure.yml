@@ -6,9 +6,8 @@ name: Notify committer on CI failure
 #
 # Since we don't know the pusher, this workflow adds a comment
 # mentioning the GitHub user id of the _committer_ if it can be
-# determined from the committer email (see also "Fallback map" below).
-# The mention triggers an email notification to the user with the
-# default notification settings.
+# determined from the committer email. The mention triggers an email
+# notification to the user with the default notification settings.
 #
 # This is done on the master branch only. I found no way to stop
 # GitHub from sending one email per failed workflow when someone
@@ -16,6 +15,18 @@ name: Notify committer on CI failure
 #
 # The alternative approach of sending an email directly would require
 # maintaining the secrets to an SMTP server.
+
+# Customization:
+#
+# - To opt out, add your GitHub login to the "Opt-out list" below. The
+#   alternative of disabling notifications on mentions is probably not
+#   a great idea.
+#
+# - In case your email in "Committer:" is not linked to your GitHub
+#   account, link it or modify "Fallback map" below.
+#
+# - If you don't have a GitHub account, then you won't get
+#   notifications.
 
 on:
   # Note that GitHub only reads workflow_run definitions from the
@@ -92,7 +103,6 @@ jobs:
           COMMIT_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}")
           LOGIN=$(echo "$COMMIT_JSON" | jq -r '.committer.login // empty')
           EMAIL=$(echo "$COMMIT_JSON" | jq -r '.commit.committer.email')
-
           # Fallback map for committers whose Git email isn't linked
           # to their GitHub account.
           # if [ -z "$LOGIN" ]; then
@@ -100,11 +110,18 @@ jobs:
           #     mega@retes.hu) LOGIN="melisgl" ;;
           #   esac
           # fi
-
           if [ -z "$LOGIN" ]; then
             echo "No GitHub user found for ${EMAIL}. Skipping."
             exit 0
           fi
+
+          # Opt-out list for committers who already monitor CI themselves.
+          case "$LOGIN" in
+            stassats)
+              echo "Committer ${LOGIN} opted out of notifications. Skipping."
+              exit 0
+              ;;
+          esac
 
           # Start a new paragraph so Markdown gets interpreted properly.
           BODY="${MARKER}"$'\n\n'
