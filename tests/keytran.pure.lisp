@@ -147,7 +147,7 @@
       (assert (eql (funcall fn (first keys) 123 (second keys) 456) 123))
       (assert (not (member 'sb-c:%listify-rest-args (ctu:ir2-vops form)))))))
 
-#+(or interpreter (not (or arm64 x86-64)))
+#+interpreter
 (invoke-restart 'run-tests::skip-file)
 
 (sb-c:defknown foldable-placeholder * * (sb-c:foldable))
@@ -206,12 +206,16 @@
 
 (defun dirty-stack-with-bogus-pointers ()
   (declare (optimize (speed 3) (safety 0) (debug 0)))
-  (let ((buf (make-array 128 :element-type '(unsigned-byte 64)
-                             :initial-element #x5213)))
+  (let ((buf (make-array 128 :element-type 'sb-vm:word
+                             :initial-element (logior #x5210 sb-vm:instance-pointer-lowtag))))
     (declare (dynamic-extent buf))
-    ;; Mix invalid instance-pointer (#x3), list-pointer (#x7), and other-pointer (#xf) lowtags
+    ;; Mix invalid instance-pointer, list-pointer, and other-pointer lowtags
     (dotimes (i 128)
-      (setf (aref buf i) (ecase (mod i 3) (0 #x5213) (1 #x7a07) (2 #x520f))))
+      (setf (aref buf i)
+            (ecase (mod i 3)
+              (0 (logior #x5210 sb-vm:instance-pointer-lowtag))
+              (1 (logior #x7a00 sb-vm:list-pointer-lowtag))
+              (2 (logior #x5200 sb-vm:other-pointer-lowtag)))))
     (aref buf 0)))
 (declaim (notinline dirty-stack-with-bogus-pointers))
 
@@ -393,7 +397,7 @@
   (declare (optimize (debug 2))
            (ignorable . #.(loop for i from 1 to 70 collect (sb-int:symbolicate "K" i))))
   (multiple-value-bind (name args) (inspect-specialized-xep-frame)
-    (values (list name args) (list k1 k63 k64 k70))))
+    (values (list name args) (list k1 k30 k31 k61 k62 k63 k64 k70))))
 
 (with-test (:name :keyword-xep-backtrace-safety)
   ;; >= 4 keywords at (debug 2), all unsupplied on dirty stack
@@ -445,11 +449,11 @@
         (r2 (funcall (compile nil '(lambda () (bt-3k-d2 42 :b :bee))))))
     (assert (equal r1 '(bt-3k-d2 (42))))
     (assert (equal r2 '(bt-3k-d2 (42 :b :bee)))))
-  ;; Multi-word unsupplied mask (including sign bit 62 = K63, and mask word 1 = K64/K70)
+  ;; Multi-word unsupplied mask (including sign bits K30/K61/K63 and word boundaries K31/K62/K64)
   (let ((r70 (funcall (compile nil '(lambda ()
                                       (dirty-stack-with-bogus-pointers)
-                                      (bt-70k-d2 :k1 1 :k63 63 :k64 64 :k70 70))))))
-    (assert (equal r70 '(bt-70k-d2 (:k1 1 :k63 63 :k64 64 :k70 70)))))
+                                      (bt-70k-d2 :k1 1 :k30 30 :k31 31 :k61 61 :k62 62 :k63 63 :k64 64 :k70 70))))))
+    (assert (equal r70 '(bt-70k-d2 (:k1 1 :k30 30 :k31 31 :k61 61 :k62 62 :k63 63 :k64 64 :k70 70)))))
   ;; Undefined stem after FMAKUNBOUND trampolines cleanly and backtraces safely
   (eval '(defun bt-undef-5k (req &key a b c d e) (list req a b c d e)))
   (let ((caller (compile nil '(lambda (x)

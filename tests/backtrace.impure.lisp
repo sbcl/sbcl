@@ -465,8 +465,7 @@
   (assert-backtrace (lambda () (bt.7.3 :key :value))
                     `((bt.7.3 :key ,*unused-argument*))))
 
-(with-test (:name (:backtrace :unused-key-with-supplied-p :specialized-xep)
-            :skipped-on (:not (:or :arm64 :x86-64)))
+(with-test (:name (:backtrace :unused-key-with-supplied-p :specialized-xep))
   ;; With < 4 keywords, the incoming param is tested for UNBOUND-MARKER so at
   ;; default debug the real supplied value is still live and shown in backtraces.
   (assert-backtrace (lambda () (bt.8.1 :key :value))

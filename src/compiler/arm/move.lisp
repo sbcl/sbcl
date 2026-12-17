@@ -59,11 +59,14 @@
       (symbol
        (load-symbol y val))
       (structure-object
-       (if (eq val sb-lockless:+tail+)
-           ;; same comment as for LOAD-SYMBOL - how is this guaranteed
-           ;; to be GC-safe ? Because we always ignore static-space pointers ?
-           (composite-immediate-instruction add y null-tn lflist-tail-value-nil-offset)
-           (bug "immediate structure-object ~S" val))))))
+       (cond ((sb-c::keyword-absent-p val)
+              (load-immediate-word y unbound-marker-widetag))
+             ((eq val sb-lockless:+tail+)
+              ;; same comment as for LOAD-SYMBOL - how is this guaranteed
+              ;; to be GC-safe ? Because we always ignore static-space pointers ?
+              (composite-immediate-instruction add y null-tn lflist-tail-value-nil-offset))
+             (t
+              (bug "immediate structure-object ~S" val)))))))
 
 (define-move-fun (load-number 1) (vop x y)
   ((immediate)

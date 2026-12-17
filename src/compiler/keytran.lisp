@@ -388,8 +388,7 @@
 ;;; prior to compiling a defstruct, which paradoxically warns that you are clobbering
 ;;; a structure constructor. Maybe some day try enabling this for constructors.
 (defun keyword-specialized-xep-p (lambda-list-parts name env decls)
-  (and #-(or arm64 x86-64) nil
-       (typep name '(or symbol (cons (eql setf) (cons symbol null))))
+  (and (typep name '(or symbol (cons (eql setf) (cons symbol null))))
        (not (let ((policy (if env
                               (sb-c::%coerce-to-policy env)
                               sb-c::*policy*)))

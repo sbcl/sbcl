@@ -403,8 +403,7 @@
     (assert (eq val t))
     (assert (eq counter 5))))
 
-(with-test (:name :block-compile-keyword-xep
-                  :skipped-on (:not (:or :arm64 :x86-64)))
+(with-test (:name :block-compile-keyword-xep)
   (ctu:file-compile
    `((defun blk-kw-fwd (x)
        (list (blk-kw-2 x :a 10)
@@ -453,8 +452,7 @@
   (assert (equal (blk-kw-rec 4) '(10 1 2 3 8)))
   (assert (eql (blk-kw-closure 3 :step 2) 16)))
 
-(with-test (:name :block-compile-keyword-xep-entry-points
-                  :skipped-on (:not (:or :arm64 :x86-64)))
+(with-test (:name :block-compile-keyword-xep-entry-points)
   (ctu:file-compile
    `((declaim (start-block blk-kw-entry))
      (eval-when (:compile-toplevel)
@@ -475,7 +473,7 @@
   (assert (eql (blk-kw-entry 5 :p 2 :q 3) 47)))
 
 (with-test (:name :block-compile-keyword-xep-interpreted-dep
-                  :skipped-on (:or (:not :sb-fasteval) (:not (:or :arm64 :x86-64))))
+                  :skipped-on (:not :sb-fasteval))
   ;; Mirror separate compilation where a caller is compiled against an interpreted
   ;; source dep and later linked/loaded against a block-compiled FASL of that dep.
   (let ((dep-form '(defun blk-kw-sep-dep (ch &key timeout metadata)
@@ -502,7 +500,7 @@
             (assert (equal (blk-kw-sep-caller :c) '(:c 5 :m)))))))))
 
 (with-test (:name :block-compile-compile-toplevel-eval-interpreted
-                  :skipped-on (:or (:not :sb-fasteval) (:not (:or :arm64 :x86-64))))
+                  :skipped-on (:not :sb-fasteval))
   (let ((sb-ext:*evaluator-mode* :interpret))
     (ctu:file-compile
      `((declaim (start-block blk-kw-interp-ep))

@@ -368,9 +368,9 @@
           (character (logior (ash (char-code val) n-widetag-bits)
                              character-widetag))
           (structure-object
-           (if (eq val sb-lockless:+tail+)
-               (+ nil-value lflist-tail-value-nil-offset)
-               (bug "immediate structure-object ~S" val)))))
+           (cond ((sb-c::keyword-absent-p val) unbound-marker-widetag)
+                 ((eq val sb-lockless:+tail+) (+ nil-value lflist-tail-value-nil-offset))
+                 (t (bug "immediate structure-object ~S" val))))))
       tn))
 
 ;;;; miscellaneous function call parameters
