@@ -1206,7 +1206,9 @@
                  nil
                  nil
                  nil
-                 lexenv))))
+                 (if (typep lexenv 'eval-lexenv)
+                     lexenv
+                     (fabricate-new-native-environment lexenv nil nil nil nil nil))))))
 
 (defun eval-in-environment (form env)
   (%eval form env))
