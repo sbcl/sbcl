@@ -3979,7 +3979,7 @@ is :ANY, the function name is not checked."
                                 (case kind
                                   (:values
                                    (setf constants (nconc values constants)))
-                                  (:valls
+                                  (:calls
                                    (setf constants (nconc values (cdr constants))))
                                   (t
                                    (return))))

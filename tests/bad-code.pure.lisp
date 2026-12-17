@@ -1351,3 +1351,13 @@
                            (setf x #())
                            1))
                       :allow-style-warnings t))))
+
+(with-test (:name :lvar-constants-local-functions)
+  (assert (nth-value 2
+                     (checked-compile
+                      `(lambda (b)
+                         (flet ((f (x)
+                                  (nreverse (if b x '(3 4)))))
+                           (list (f '(1 2))
+                                 (f '(5 6)))))
+                      :allow-warnings t))))
