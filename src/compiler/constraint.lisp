@@ -429,17 +429,37 @@
   (cond ((eq type *universal-type*)
          (values nil nil))
         ((opaque-type-p type)
-         (when (and (intersection-type-p type)
-                    (find-if-not #'opaque-type-p (intersection-type-types type)))
-           (let* ((pruned-p)
-                  (pruned (remove-if (lambda (x)
-                                       (and (opaque-type-p x)
-                                            (not (eq x (specifier-type '(satisfies keywordp))))
-                                            (setf pruned-p t)))
-                                     (intersection-type-types type))))
-             (if pruned-p
-                 (values (sb-kernel::%type-intersection pruned) nil)
-                 (values type t)))))
+         (cond ((intersection-type-p type)
+                (if (find-if-not #'opaque-type-p (intersection-type-types type))
+                    (let* (pruned-p
+                           (pruned (remove-if (lambda (x)
+                                                (and (opaque-type-p x)
+                                                     (not (eq x (specifier-type '(satisfies keywordp))))
+                                                     (setf pruned-p t)))
+                                              (intersection-type-types type))))
+                      (if pruned-p
+                          (values (sb-kernel::%type-intersection pruned) nil)
+                          (values type t)))
+                    (values nil nil)))
+               ((union-type-p type)
+                (let ((exact-p t)
+                      new)
+                  (loop for part in (union-type-types type)
+                        do (multiple-value-bind (part-type part-exact-p)
+                               (type-for-constraints-p part)
+                             (if part-type
+                                 (push part-type new)
+                                 (return-from type-for-constraints-p (values nil nil)))
+                             (unless part-exact-p
+                               (setf exact-p nil))))
+                  (if exact-p
+                      (values type t)
+                      (let ((union (sb-kernel::%type-union new)))
+                        (values (unless (eq union *universal-type*)
+                                  union)
+                                nil)))))
+               (t
+                (values nil nil))))
         (t
          (values type t))))
 
@@ -1987,6 +2007,8 @@
                 (conset= in old-in))
            nil)
           (t
+           ;; (format t "~a~%" block)
+           ;; (print-conset-difference in old-in)
            (setf (block-in block) in)))))
 
 ;;; This is like BLOCK-PRED but includes blocks of local calls to

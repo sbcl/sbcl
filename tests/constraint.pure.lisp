@@ -2995,3 +2995,17 @@
               (incf n))
           end)
          (print c))))))
+
+(with-test (:name :type-for-constraints)
+  (checked-compile
+   '(lambda (x c d)
+     (when (typep x '(or (and symbol (not null)) integer))
+       (loop
+        (if c
+            (progn
+              (if d
+                  (unless (keywordp x) (return))
+                  (unless (null x) (return)))
+              (unless x (return)))
+            (unless (integerp x) (return)))
+        (unless (print x) (return)))))))
