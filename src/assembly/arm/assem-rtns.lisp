@@ -165,7 +165,8 @@
 ;;;; Non-local exit noise.
 
 (define-assembly-routine (throw
-                          (:return-style :none))
+                          ;; Linked, so that the debugger finds the thrower's frame.
+                          (:return-style :full-call-no-return))
                          ((:arg target (descriptor-reg any-reg) r0-offset)
                           (:arg start any-reg r8-offset)
                           (:arg count any-reg nargs-offset)

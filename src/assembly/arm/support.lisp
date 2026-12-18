@@ -14,7 +14,7 @@
 (defun generate-call-sequence (name style vop options)
   (declare (ignore options))
   (ecase style
-    ((:none :raw)
+    ((:none :raw :full-call-no-return)
      (let ((fixup-address (make-symbol "FIXUP-ADDRESS")))
        (values
         `((let ((,fixup-address (gen-label)))
@@ -31,4 +31,4 @@
   (ecase style
     (:raw
      `((inst bx lr-tn)))
-    (:none)))
+    ((:none :full-call-no-return))))

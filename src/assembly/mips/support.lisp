@@ -14,10 +14,12 @@
 (defun generate-call-sequence (name style vop options)
   (declare (ignore options))
   (ecase style
-    ((:raw :none)
+    ((:raw :none :full-call-no-return)
      (values
       `((inst li fixup (make-fixup ',name :assembly-routine))
-        (inst j fixup)
+        ,(if (eq style :full-call-no-return)
+             '(inst jal fixup)
+             '(inst j fixup))
         (inst nop))
       `((:temporary (:sc any-reg) fixup))))
     (:full-call
@@ -55,4 +57,4 @@
     (:full-call
      `((lisp-return (make-random-tn (sc-or-lose 'descriptor-reg) lra-offset)
                     (make-random-tn (sc-or-lose 'descriptor-reg) lip-offset) :offset 2)))
-    (:none)))
+    ((:none :full-call-no-return))))
