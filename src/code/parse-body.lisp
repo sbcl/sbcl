@@ -33,7 +33,12 @@
          (declaration-p (x)
            (when (listp x)
              (let ((name (car x)))
-               (cond ((eq name 'declare) t)
+               (cond ((eq name 'declare)
+                      (unless (and (proper-list-p x)
+                                   (loop for spec in (cdr x)
+                                         always (or (atom spec) (proper-list-p spec))))
+                        (sb-c:compiler-error "malformed declaration ~S" x))
+                      t)
                      (t
                       (when (and (eq name 'declaim) (not silent))
                         ;; technically legal, but rather unlikely to

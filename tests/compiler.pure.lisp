@@ -1908,6 +1908,16 @@
       (assert (typep err 'program-error))
       (assert (string/= "" (princ-to-string err))))))
 
+;;; Declarations that aren't proper lists are errors, not compiler crashes.
+(with-test (:name (compile declare :malformed program-error))
+  (dolist (form '((lambda (x) (declare . 3) x)
+                  (lambda (x) (declare (optimize) . 3) x)
+                  (lambda (x) (declare (dynamic-extent . 3)) x)
+                  (lambda (x) (let ((y x)) (declare (type fixnum . y)) y))
+                  (lambda (x) (locally (declare . 3) x))))
+    (let ((fun (checked-compile form :allow-failure t :allow-style-warnings t)))
+      (assert (typep (nth-value 1 (ignore-errors (funcall fun 1))) 'program-error)))))
+
 (with-test (:name (compile random :distribution))
   (let ((fun (checked-compile '(lambda (x) (random (if x 10 20))))))
     (dotimes (i 100 (error "bad RANDOM distribution"))
