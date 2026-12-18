@@ -3986,7 +3986,7 @@ is :ANY, the function name is not checked."
                (handle-ref uses))
               (walk-functions
                (if (consp uses)
-                   (let (constants)
+                   (let (constants calls)
                      (loop for use in uses
                            do (multiple-value-bind (kind values)
                                   (typecase use
@@ -3998,10 +3998,26 @@ is :ANY, the function name is not checked."
                                   (:values
                                    (setf constants (nconc values constants)))
                                   (:calls
-                                   (setf constants (nconc values (cdr constants))))
+                                   (setf calls
+                                         (if calls
+                                             (or (loop for (call . vals) in calls
+                                                       for matched = (loop for (c . v) in values
+                                                                           when (eq c call)
+                                                                           append v)
+                                                       when matched
+                                                       collect (cons call (append matched vals)))
+                                                 (return))
+                                             values)))
                                   (t
                                    (return))))
-                           finally (return (values :values constants))))
+                           finally (return
+                                     (if calls
+                                         (values :calls
+                                                 (if constants
+                                                     (loop for (call . vals) in calls
+                                                           collect (cons call (append constants vals)))
+                                                     calls))
+                                         (values :values constants)))))
                    (handle-combination uses))))))))
 
 (defun lambda-var-original-name (leaf)
