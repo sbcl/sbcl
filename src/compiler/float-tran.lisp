@@ -512,7 +512,9 @@
                    "The RATIONAL value isn't known at compile time."))
                 (let ((val (lvar-value y)))
                   (multiple-value-bind (low high type)
-                      (if (csubtypep (lvar-type x) (specifier-type 'double-float))
+                      (if (lvar-subtypep x ,(if complex
+                                                '(complex double-float)
+                                                'double-float))
                           (values most-negative-double-float most-positive-double-float
                                   'double-float)
                           (values most-negative-single-float most-positive-single-float
@@ -763,7 +765,7 @@
     (when (and arg-hi (zerop arg-hi-val) (floatp arg-hi-val) (consp arg-hi)
                (plusp (float-sign arg-hi-val)))
       (setf arg-hi
-            (typecase arg-lo-val
+            (typecase arg-hi-val
               (single-float -0f0)
               (double-float -0d0)
               #+long-float
