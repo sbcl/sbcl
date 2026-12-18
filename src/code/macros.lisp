@@ -195,7 +195,8 @@ tree structure resulting from the evaluation of EXPRESSION."
                            "lexical environment too hairy, can't inline DEFUN ~S"
                            name)
                           nil)))))
-           (ll-parts (multiple-value-call #'list (parse-lambda-list lambda-list)))
+           (ll-parts (multiple-value-call #'list
+                       (parse-lambda-list lambda-list :silent t)))
            ;; Checking for a non-eval compiler LEXENV rather than (BOUNDP '*COMPILATION*)
            ;; avoids leaking an enclosing COMPILE-FILE's *COMPILATION* into nested
            ;; interpreted EVAL / EVAL-WHEN (:COMPILE-TOPLEVEL) forms (under both
