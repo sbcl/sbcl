@@ -483,6 +483,7 @@ possibly temporarily, because it might be used internally.")
    "XSET-SUBSET-P"
    "XSET-UNION"
    "XSET="
+   "XSET-SEEN-P"
 
    ;; sparse set implementation backed by a lightweight hashtable
 

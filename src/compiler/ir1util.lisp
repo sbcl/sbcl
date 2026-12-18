@@ -215,8 +215,7 @@
                          ((return-p node)
                           (let ((lambda (return-lambda node)))
                             (when (and (functional-kind-eq lambda nil)
-                                       (not (xset-member-p lambda seen)))
-                              (add-to-xset lambda seen)
+                                       (not (xset-seen-p lambda seen)))
                               (loop for ref in (leaf-refs lambda)
                                     for dest = (node-dest ref)
                                     when (combination-p dest)
@@ -228,8 +227,7 @@
                                 (> nth-value 0))))
                      ((and (basic-combination-p node)
                            (eq (basic-combination-kind node) :local)
-                           (not (xset-member-p node seen)))
-                      (add-to-xset node seen)
+                           (not (xset-seen-p node seen)))
                       (let ((fun (combination-lambda node)))
                         (flet ((map-var (var)
                                  (when (or (not visit-var) (funcall visit-var var))
@@ -3941,8 +3939,7 @@ is :ANY, the function name is not checked."
                           (add-to-xset lvar seen)
                           (map-lambda-var-refs-from-calls
                            (lambda (call lvar)
-                             (unless (xset-member-p lvar seen)
-                               (add-to-xset lvar seen)
+                             (unless (xset-seen-p lvar seen)
                                (multiple-value-bind (type values) (recurse lvar seen toplevel)
                                  (case type
                                    (:values

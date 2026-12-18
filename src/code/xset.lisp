@@ -81,6 +81,31 @@
                    (xset-data xset) table)))))
   xset)
 
+;;; Add to XSET or return T if it's already there,
+;;; Uses an EQ test, unlike XSET-MEMBER-P
+(defun xset-seen-p (elt xset)
+  (let ((data (xset-data xset)))
+    (cond ((not (listp data))
+           (cond ((gethash elt data)
+                  t)
+                 (t
+                  (setf (gethash elt data) t)
+                  nil)))
+          ((member elt data :test #'eq)
+           t)
+          ((< (xset-extra xset) +xset-list-size-limit+)
+           (setf (xset-extra xset) (1+ (xset-extra xset))
+                 (xset-data xset) (cons elt data))
+           nil)
+          (t
+           (let ((table (make-hash-table :size 36))) ; arb
+             (setf (gethash elt table) t)
+             (dolist (x data)
+               (setf (gethash x table) t))
+             (setf (xset-extra xset) 0  ; looks nice to clear it
+                   (xset-data xset) table))
+           nil))))
+
 (defun xset-member-p (elt xset)
   (let ((data (xset-data xset)))
     (if (if (listp data)
