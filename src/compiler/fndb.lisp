@@ -1589,6 +1589,7 @@
     (unsafely-flushable))
 
 (defknown sb-vm::fill-pointer-error (t) nil (no-verify-arg-count))
+(defknown division-by-zero (t) nil (always-translatable))
 
 (defknown vector-push (t (modifying complex-vector)) (or index null) ())
 (defknown vector-push-extend (t (modifying complex-vector) &optional (and index (integer 1))) index

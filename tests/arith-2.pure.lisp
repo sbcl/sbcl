@@ -3073,6 +3073,15 @@
     ((0 -10) 0d0)
     ((10 2) 5d0)))
 
+(with-test (:name :float-integer-/-div-by-zero)
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (n d)
+         (declare ((mod 9) n)
+                  ((integer -1 9) d))
+         (float (/ n d)))
+    ((0 0) (condition 'division-by-zero))))
+
 (with-test (:name :mask-signed-field-bignum)
   (checked-compile-and-assert
       (:optimize :default)
