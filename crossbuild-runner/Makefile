@@ -67,6 +67,11 @@ obj/xbuild/riscv/xc.core: $(DEPS1)
 obj/xbuild/riscv.core: obj/xbuild/riscv/xc.core
 	$(SBCL) $(ARGS) riscv < $(SCRIPT2)
 
+obj/xbuild/riscv32/xc.core: $(DEPS1)
+	$(SBCL) $(ARGS) riscv32 riscv "(:UNIX :LINUX :ELF :OS-PROVIDES-CLOCK-GETTIME :LITTLE-ENDIAN :SB-THREAD)" < $(SCRIPT1)
+obj/xbuild/riscv32.core: obj/xbuild/riscv32/xc.core
+	$(SBCL) $(ARGS) riscv32 < $(SCRIPT2)
+
 obj/xbuild/sparc/xc.core: $(DEPS1)
 	$(SBCL) $(ARGS) sparc sparc "(:UNIX :LINUX :ELF :OS-PROVIDES-CLOCK-GETTIME :BIG-ENDIAN)" < $(SCRIPT1)
 obj/xbuild/sparc.core: obj/xbuild/sparc/xc.core

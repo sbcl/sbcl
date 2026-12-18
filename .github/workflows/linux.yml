@@ -78,7 +78,7 @@ jobs:
       run: ./build-all-cores.sh -j 1 ppc64
     - name: crossbuild riscv
       if: matrix.subfeatures == 'sse4'
-      run: ./build-all-cores.sh -j 1 riscv
+      run: ./build-all-cores.sh -j 1 riscv riscv32
     - name: crossbuild sparc
       if: matrix.subfeatures == 'sse4'
       run: ./build-all-cores.sh -j 1 sparc
