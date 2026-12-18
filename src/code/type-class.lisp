@@ -1134,25 +1134,32 @@
     (numeric-union-type
      (<= (length (numeric-union-type-ranges x)) 3))))
 
+(declaim (ftype (sfunction (numeric-union-type) (or list real))
+                numeric-type-high numeric-type-low
+                numeric-union-type-low numeric-union-type-high))
 (defun numeric-type-low (x)
+  (declare (explicit-check))
   (let ((ranges (numeric-union-type-ranges x)))
     (ecase (length ranges)
       (3 (aref ranges 1))
       (2 (aref ranges 0)))))
 
 (defun numeric-type-high (x)
+  (declare (explicit-check))
   (let ((ranges (numeric-union-type-ranges x)))
     (ecase (length ranges)
       (3 (aref ranges 2))
       (2 (aref ranges 1)))))
 
 (defun numeric-union-type-low (x)
+  (declare (explicit-check))
   (let ((ranges (numeric-union-type-ranges x)))
     (case (numeric-type-class x)
       ((integer rational) (aref ranges 1))
       (t (aref ranges 0)))))
 
 (defun numeric-union-type-high (x)
+  (declare (explicit-check))
   (let ((ranges (numeric-union-type-ranges x)))
     (aref ranges (1- (length ranges)))))
 

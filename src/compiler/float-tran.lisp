@@ -347,29 +347,28 @@
               (floating-point-overflow ()
                 nil))
             (consp x))))
-    (when (and (numeric-type-p f) (numeric-type-p ex))
-      (let ((f-lo (numeric-type-low f))
-            (f-hi (numeric-type-high f))
-            (ex-lo (numeric-type-low ex))
-            (ex-hi (numeric-type-high ex))
-            (new-lo nil)
-            (new-hi nil))
-        (when f-hi
-          (if (sb-xc:< (float-sign (type-bound-number f-hi)) 0.0)
-              (when ex-lo
-                (setf new-hi (scale-bound f-hi ex-lo)))
-              (when ex-hi
-                (setf new-hi (scale-bound f-hi ex-hi)))))
-        (when f-lo
-          (if (sb-xc:< (float-sign (type-bound-number f-lo)) 0.0)
-              (when ex-hi
-                (setf new-lo (scale-bound f-lo ex-hi)))
-              (when ex-lo
-                (setf new-lo (scale-bound f-lo ex-lo)))))
-        (make-numeric-union-type :class (numeric-type-class f)
-                                 :format (numeric-type-format f)
-                                 :low new-lo
-                                 :high new-hi)))))
+    (let ((f-lo (numeric-type-low f))
+          (f-hi (numeric-type-high f))
+          (ex-lo (numeric-type-low ex))
+          (ex-hi (numeric-type-high ex))
+          (new-lo nil)
+          (new-hi nil))
+      (when f-hi
+        (if (sb-xc:< (float-sign (type-bound-number f-hi)) 0.0)
+            (when ex-lo
+              (setf new-hi (scale-bound f-hi ex-lo)))
+            (when ex-hi
+              (setf new-hi (scale-bound f-hi ex-hi)))))
+      (when f-lo
+        (if (sb-xc:< (float-sign (type-bound-number f-lo)) 0.0)
+            (when ex-hi
+              (setf new-lo (scale-bound f-lo ex-hi)))
+            (when ex-lo
+              (setf new-lo (scale-bound f-lo ex-lo)))))
+      (make-numeric-union-type :class (numeric-type-class f)
+                               :format (numeric-type-format f)
+                               :low new-lo
+                               :high new-hi))))
 (defoptimizer (scale-single-float derive-type) ((f ex))
   (two-arg-derive-type f ex #'scale-float-derive-type-aux))
 (defoptimizer (scale-double-float derive-type) ((f ex))
@@ -1327,48 +1326,41 @@
   (one-arg-derive-type num #'imagpart-derive-type-aux))
 
 (defun complex-derive-type-aux-1 (re-type)
-  (if (numeric-type-p re-type)
-      (make-numeric-union-type :class (numeric-type-class re-type)
-                               :format (numeric-type-format re-type)
-                               :complexp (if (csubtypep re-type
-                                                        (specifier-type 'rational))
-                                             :real
-                                             :complex))
-      (specifier-type 'complex)))
+  (make-numeric-union-type :class (numeric-type-class re-type)
+                           :format (numeric-type-format re-type)
+                           :complexp (if (csubtypep re-type
+                                                    (specifier-type 'rational))
+                                         :real
+                                         :complex)))
 
 (defun complex-derive-type-aux-2 (re-type im-type same-arg)
   (declare (ignore same-arg))
-  (if (and (numeric-type-p re-type)
-           (numeric-type-p im-type)
-           (not (eq (numeric-type-complexp re-type) :complex))
-           (not (eq (numeric-type-complexp im-type) :complex)))
-      ;; Need to check to make sure numeric-contagion returns the
-      ;; right type for what we want here.
+  ;; Need to check to make sure numeric-contagion returns the
+  ;; right type for what we want here.
 
-      ;; Also, what about rational canonicalization, like (complex 5 0)
-      ;; is 5?  So, if the result must be complex, we make it so.
-      ;; If the result might be complex, which happens only if the
-      ;; arguments are rational, we make it a union type of (or
-      ;; rational (complex rational)).
-      (let* ((element-type (numeric-contagion re-type im-type))
-             (maybe-rat-result-p (types-equal-or-intersect
-                                  element-type (specifier-type 'rational)))
-             (definitely-rat-result-p (csubtypep element-type (specifier-type 'rational)))
-             (real-result-p (and definitely-rat-result-p
-                                 (csubtypep im-type (specifier-type '(eql 0))))))
-        (cond
-          (real-result-p re-type)
-          (maybe-rat-result-p
-           (let ((complex (specifier-type
-                           `(complex ,(numeric-type-class element-type)))))
-             (if (types-equal-or-intersect im-type (specifier-type '(eql 0)))
-                 (type-union element-type complex)
-                 complex)))
-          (t
-           (make-numeric-union-type :class (numeric-type-class element-type)
-                                    :format (numeric-type-format element-type)
-                                    :complexp :complex))))
-      (specifier-type 'complex)))
+  ;; Also, what about rational canonicalization, like (complex 5 0)
+  ;; is 5?  So, if the result must be complex, we make it so.
+  ;; If the result might be complex, which happens only if the
+  ;; arguments are rational, we make it a union type of (or
+  ;; rational (complex rational)).
+  (let* ((element-type (numeric-contagion re-type im-type))
+         (maybe-rat-result-p (types-equal-or-intersect
+                              element-type (specifier-type 'rational)))
+         (definitely-rat-result-p (csubtypep element-type (specifier-type 'rational)))
+         (real-result-p (and definitely-rat-result-p
+                             (csubtypep im-type (specifier-type '(eql 0))))))
+    (cond
+      (real-result-p re-type)
+      (maybe-rat-result-p
+       (let ((complex (make-numeric-type 'complex
+                                         (numeric-type-class element-type))))
+         (if (types-equal-or-intersect im-type (specifier-type '(eql 0)))
+             (type-union element-type complex)
+             complex)))
+      (t
+       (make-numeric-union-type :class (numeric-type-class element-type)
+                                :format (numeric-type-format element-type)
+                                :complexp :complex)))))
 
 (defoptimizer (complex derive-type) ((re &optional im))
   (if im
