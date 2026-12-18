@@ -97,7 +97,8 @@
                ((< index n-foreign-register-args)
                 (setf (arg-state-int-arg-index state) (1+ index))
                 (list
-                 (make-wired-tn* 'signed-byte-64 signed-reg-sc-number (register-args-offset index))
+                 (make-wired-tn* #-64-bit 'signed-byte-32 #+64-bit 'signed-byte-64
+                                 signed-reg-sc-number (register-args-offset index))
                  (if (eq prim-type 'single-float)
                      'single-float-bits
                      'double-float-bits)))
