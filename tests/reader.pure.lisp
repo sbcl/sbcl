@@ -578,9 +578,11 @@
               '(simple-array character (9))
               '(simple-array character (9))))))
 
+;;; Arguably this is testing a slightly wrong thing: it believes that it's testing the reader,
+;;; when it might be asserting what the compiler does! Either way, the claim that every
+;;; uninterned symbol in the pristine core has a pure ASCII name is valid.
 (with-test (:name :sharp-colon-base-char-preference
-            :skipped-on (not :sb-unicode)
-            :fails-on :ppc64)
+            :skipped-on (not :sb-unicode))
   (let ((syms (sb-vm:list-allocated-objects :all :type sb-vm:symbol-widetag)))
     (dolist (x syms)
       (when (eql (sb-kernel:generation-of x) sb-vm:+pseudo-static-generation+)

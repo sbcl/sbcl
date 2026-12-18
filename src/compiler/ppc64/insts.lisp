@@ -82,11 +82,11 @@
        (:ctr 67)
        (:fpscr 68)))))
 
-(defparameter reg-symbols
+(defglobal reg-symbols
   (map 'vector
        #'(lambda (name)
            (cond ((null name) nil)
-                 (t (make-symbol (concatenate 'string "$" name)))))
+                 (t (make-symbol (concatenate 'base-string "$" name)))))
        sb-vm::*register-names*))
 
 (define-arg-type reg
@@ -100,7 +100,7 @@
             (t
              (operand regname dstate))))))
 
-(defparameter float-reg-symbols
+(defglobal float-reg-symbols
   #.(coerce
      (loop for n from 0 to 31 collect (make-symbol (format nil "$F~d" n)))
      'vector))
