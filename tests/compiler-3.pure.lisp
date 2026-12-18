@@ -1716,3 +1716,25 @@
         (labels ((f (a b c)
                    (f c b (if c a (list a)))))
           (f y 1 z))))))
+
+(with-test (:name :map-all-uses-recursion)
+  (checked-compile
+   `(lambda (x z)
+      (block nil
+        (unless (listp z) (return))
+        (unless (realp z) (return))
+        (labels ((m (x y z)
+                   (setq y (car x))
+                   (m z y x)))
+          (m x z nil))))))
+
+(with-test (:name :fold-list-accessors-join)
+  (checked-compile-and-assert
+   (:optimize nil)
+   `(lambda (a b q)
+      (declare (optimize (debug 2)))
+      (let* ((v (list a b))
+             (w v)
+             (x (if q w (progn (opaque-identity 0) w))))
+        (list (car x) v)))
+   ((1 2 t) '(1 (1 2)) :test #'equal)))

@@ -3269,12 +3269,9 @@
 
 (defun fold-list-accessors (cons)
   (let ((var (lvar-lambda-var cons))
+        (use (principal-lvar-ref-use cons))
         cars cdrs
-        use name)
-    (map-all-uses (lambda (node)
-                    (when use
-                      (return-from fold-list-accessors))
-                    (setf use node)) cons :cast nil)
+        name)
     (when (setf name (combination-is use '(list list*)))
       (map-refs (lambda (ref lvar)
                   (declare (ignore lvar))

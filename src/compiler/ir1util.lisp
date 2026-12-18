@@ -137,13 +137,20 @@
 ;;; Look through casts and variables, m-v-bind+values
 (defun map-all-uses (function lvar &key (cast t) var-home
                                         sets)
-  (declare (dynamic-extent function var-home))
-  (let (seen)
+  (declare (dynamic-extent function var-home)
+           (inline alloc-xset))
+  (let ((seen (alloc-xset)))
+    (declare (dynamic-extent seen))
     (labels ((recurse-lvar (lvar)
                (do-uses (use lvar)
                  (recurse use)))
              (recurse (use)
                (cond ((ref-p use)
+                      ;; In unreachable code a variable can be its own value.
+                      ;; A use behind an already followed REF is not reported
+                      ;; again.
+                      (when (xset-seen-p use seen)
+                        (return-from recurse))
                       (let ((lvar (lambda-var-ref-lvar use))
                             (var (ref-leaf use)))
                         (when (and var-home
@@ -174,8 +181,7 @@
                                                 all-processed))))
                                          ((functional-kind-eq fun external)
                                           (funcall function use))
-                                         ((not (memq fun seen))
-                                          (push fun seen)
+                                         ((not (xset-seen-p fun seen))
                                           (dolist (ref (leaf-refs fun))
                                             (let* ((lvar (node-lvar ref))
                                                    (combination (and lvar
