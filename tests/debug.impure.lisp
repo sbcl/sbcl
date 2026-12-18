@@ -1802,7 +1802,7 @@
   (funcall fn val))
 
 (with-test (:name (:debugger :step*-funcall-arg)
-            :skipped-on (not (or :arm64 :x86-64)))
+            :skipped-on (not (or :arm64)))
   (test-debugger
    "step* 1
     si
