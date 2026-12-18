@@ -325,6 +325,37 @@
     (assert (null (sb-int:find-fdefn '(sb-int:specialized-xep interp-fold3 &key 0 :a :b :c))))
     (assert (null (sb-int:find-fdefn '(sb-int:specialized-xep interp-fold4 &key 0 :a :b :c :d))))))
 
+;;; Prior to the fix for the bug exposed by this test case, SB-INT:UNENCAPSULATE
+;;; would attempt to FSET the definition of a function whose global name was allegedly
+;;;  (LAMBDA (&REST SB-IMPL::ARGS) :IN SB-IMPL::REKEYWORDIFYING-CLOSURE)
+;;; as seen by this backtrace when invoking UNTRACE:
+;;;  0: (SB-KERNEL:FIND-OR-CREATE-FDEFN (LAMBDA (&REST SB-IMPL::ARGS) :IN SB-IMPL::REKEYWORDIFYING-CLOSURE))
+;;;  1: (SB-INT:FSET (LAMBDA (&REST SB-IMPL::ARGS) :IN SB-IMPL::REKEYWORDIFYING-CLOSURE)
+;;;                  #<FUNCTION (LAMBDA (&REST SB-IMPL::ARGS) :IN SB-IMPL::REKEYWORDIFYING-CLOSURE) {D8D61F2D}>)
+;;;  2: (SB-DEBUG::UNTRACE-1 INTERP-TRACE-2K)
+;;; which led to the error
+;;;   "Invalid function name: (LAMBDA (&REST SB-IMPL::ARGS) :IN SB-IMPL::REKEYWORDIFYING-CLOSURE)"
+;;;
+;;; So the easy fix was to give a correct name to rekeywordifying closures.
+;;;
+(with-test (:name :trace-interpreted-keyword-xep
+            :skipped-on (:not (:or :sb-eval :sb-fasteval)))
+  (let ((sb-ext:*evaluator-mode* :interpret))
+    (eval '(defun interp-trace-2k (x &key (a 1) (b 2)) (list x a b))))
+  (let* ((xep-name '(sb-int:specialized-xep interp-trace-2k &key 1 :a :b))
+         (caller (compile nil '(lambda (x) (interp-trace-2k x :a 10))))
+         (xep-fun (fdefinition xep-name)))
+    (assert (equal (sb-kernel:%fun-name xep-fun) xep-name))
+    (assert (equal (funcall caller 5) '(5 10 2)))
+    (let ((*trace-output* (make-string-output-stream)))
+      (trace interp-trace-2k)
+      (assert (equal (funcall caller 6) '(6 10 2)))
+      (assert (search "INTERP-TRACE-2K" (get-output-stream-string *trace-output*)))
+      (untrace interp-trace-2k)
+      (assert (eq (fdefinition xep-name) xep-fun))
+      (assert (equal (funcall caller 7) '(7 10 2)))
+      (assert (equal (get-output-stream-string *trace-output*) "")))))
+
 (defun inspect-specialized-xep-frame (&optional (arg-limit sb-debug::*default-argument-limit*))
   (let ((frame (loop for f = (sb-di:frame-down (sb-di:top-frame)) then (sb-di:frame-down f)
                      while f

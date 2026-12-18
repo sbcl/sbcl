@@ -100,9 +100,9 @@
           (t def))))
 
 #-linkage-space (define-load-time-global *fdefn-of-nil* (make-fdefn nil))
-(defun find-or-create-fdefn (name)
-  (cond
-    ((symbolp name)
+(defun find-or-create-fdefn (name &aux made-new)
+  (when (symbolp name)
+    (return-from find-or-create-fdefn
      #+linkage-space name
      #-linkage-space
      (let ((fdefn (sb-vm::%symbol-fdefn name)))
@@ -110,42 +110,42 @@
              ((null name) *fdefn-of-nil*)
              (t (let* ((new (make-fdefn name))
                        (actual (sb-vm::cas-symbol-fdefn name 0 new)))
-                  (if (eql actual 0) new (the fdefn actual)))))))
-    ((find-fdefn name))
-    (t
-      ;; We won't reach here if the name was not legal
-      (let (made-new)
-        (dx-flet ((new (name)
-                    (setq made-new t)
-                    (make-fdefn name)))
-          (let ((fdefn (with-globaldb-name (key1 key2) name
-                        :simple (get-info-value-initializing
-                                 :function :definition name (new name))
-                        :specialized
-                        (let* ((holder (ensure-specxep-info-holder name))
-                               (list (specxep-info-fdefns holder))
-                               (enforce-fboundp (typep (cddr name) '(cons (eql &key))))
-                               new)
-                          (loop (let ((found (find name list :key #'fdefn-name :test #'equal)))
-                                  (if found (return found)))
-                                (unless new
-                                  (setq new (new name))
-                                  (when enforce-fboundp
-                                    (fset new (the function (rekeywordifying-closure name)))))
-                                (let ((old (cas (specxep-info-fdefns holder) list (cons new list))))
-                                  (if (eq old list) (return new) (setq list old)))))
-                        :hairy (get-fancily-named-fdefn name #'new))))
-            ;; Slot accessors spring into existence as soon as a reference
-            ;; is made to the respective fdefn, but we can't do this in
-            ;; (flet NEW) because ENSURE-ACCESSOR calls (SETF FDEFINITION)
-            ;; which would recurse, as the fdefn would not have been
-            ;; installed yet.
-            (when (and made-new
-                       ;; I hope that (and think) this is idempotent. A racing thread
-                       ;; could install the fdefn even if MADE-NEW is true, right?
-                       (typep name '(cons (eql sb-pcl::slot-accessor))))
-              (sb-pcl::ensure-accessor name))
-            fdefn))))))
+                  (if (eql actual 0) new (the fdefn actual))))))))
+  (awhen (find-fdefn name)
+    (return-from find-or-create-fdefn it))
+  ;; We won't reach here if the name was not legal
+  (dx-flet ((new (name)
+              (setq made-new t)
+              (make-fdefn name)))
+  (let ((fdefn
+         (with-globaldb-name (key1 key2) name
+           :simple (get-info-value-initializing :function :definition name (new name))
+           :specialized
+           (let* ((holder (ensure-specxep-info-holder name))
+                  (list (specxep-info-fdefns holder))
+                  (enforce-fboundp (typep (cddr name) '(cons (eql &key))))
+                  new)
+             (loop (let ((found (find name list :key #'fdefn-name :test #'equal)))
+                     (if found (return found)))
+                   (unless new
+                     (setq new (new name))
+                     (when enforce-fboundp
+                       (fset new (set-closure-name (rekeywordifying-closure name)
+                                                   t name))))
+                   (let ((old (cas (specxep-info-fdefns holder) list (cons new list))))
+                     (if (eq old list) (return new) (setq list old)))))
+           :hairy (get-fancily-named-fdefn name #'new))))
+    ;; Slot accessors spring into existence as soon as a reference
+    ;; is made to the respective fdefn, but we can't do this in
+    ;; (flet NEW) because ENSURE-ACCESSOR calls (SETF FDEFINITION)
+    ;; which would recurse, as the fdefn would not have been
+    ;; installed yet.
+    (when (and made-new
+               ;; I hope that (and think) this is idempotent. A racing thread
+               ;; could install the fdefn even if MADE-NEW is true, right?
+               (typep name '(cons (eql sb-pcl::slot-accessor))))
+      (sb-pcl::ensure-accessor name))
+    fdefn)))
 
 ;;; Remove NAME's FTYPE information unless it was explicitly PROCLAIMED.
 ;;; The NEW-FUNCTION argument is presently unused, but could be used
