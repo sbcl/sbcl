@@ -1255,6 +1255,8 @@ many elements are copied."
         `(block nil
            (seq-dispatch ,sequence
              (let ((,subsequence ,sequence))
+               (if (and ,end (> ,start ,end))
+                   (sequence-bounding-indices-bad-error ,sequence ,start ,end))
                (loop for i below ,start
                      do
                      (unless ,subsequence
@@ -1358,6 +1360,22 @@ many elements are copied."
            (t
             (bad-sequence-type-error result-type))))))))
 
+;;; The length of (SUBSEQ SEQ START END), for the functions below and
+;;; STRING-CONCATENATE-TRANSFORM, which get SUBSEQ's arguments instead of
+;;; its result and have to check them. Only a vector is checked against
+;;; its length, other sequences are when they are copied.
+(declaim (inline %subseq-length))
+(defun %subseq-length (seq start end)
+  (let* ((start (the index start))
+         (end (the (or null index) end))
+         (length (cond ((vectorp seq) (length seq))
+                       (end)
+                       (t (length seq))))
+         (end (or end length)))
+    (unless (<= start end length)
+      (sequence-bounding-indices-bad-error seq start end))
+    (- end start)))
+
 ;;; Efficient out-of-line concatenate for strings. Compiler transforms
 ;;; CONCATENATE 'STRING &co into these.
 (macrolet ((def (name element-type &rest dispatch)
@@ -1389,14 +1407,9 @@ many elements are copied."
                       (do-rest-arg ((arg index*) sequences)
                         (cond ((eq arg '%subseq)
                                (let* ((seq (fast-&rest-nth (incf index) sequences))
-                                      (start (the index (fast-&rest-nth (incf index) sequences)))
-                                      (end (fast-&rest-nth (incf index) sequences))
-                                      (end (if end
-                                               (the index end)
-                                               (length seq))))
-                                 (if (> start end)
-                                     (sequence-bounding-indices-bad-error seq start end))
-                                 (incf length (- end start))))
+                                      (start (fast-&rest-nth (incf index) sequences))
+                                      (end (fast-&rest-nth (incf index) sequences)))
+                                 (incf length (%subseq-length seq start end))))
                               ((eq arg '%splice)
                                (let ((n (truly-the index (fast-&rest-nth (incf index) sequences))))
                                  (incf index n)
@@ -1537,14 +1550,9 @@ many elements are copied."
       (do-rest-arg ((arg index*) sequences)
         (cond ((eq arg '%subseq)
                (let* ((seq (fast-&rest-nth (incf index) sequences))
-                      (start (the index (fast-&rest-nth (incf index) sequences)))
-                      (end (fast-&rest-nth (incf index) sequences))
-                      (end (if end
-                               (the index end)
-                               (length seq))))
-                 (if (> start end)
-                     (sequence-bounding-indices-bad-error seq start end))
-                 (incf length (- end start))))
+                      (start (fast-&rest-nth (incf index) sequences))
+                      (end (fast-&rest-nth (incf index) sequences)))
+                 (incf length (%subseq-length seq start end))))
                ((eq arg '%repeat)
                 (let* ((n (fast-&rest-nth (incf index) sequences))
                        (n (the index

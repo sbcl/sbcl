@@ -3059,7 +3059,7 @@
                                 (end (and end
                                           (car (push (gensym) vars))))
                                 (length (gensym)))
-                           (push (list length `(- (or ,end ,length-code) ,start))
+                           (push (list length `(sb-impl::%subseq-length ,var ,start ,end))
                                  lets)
                            (push length lengths)
                            (push (gen-replace start end length) fills))))
@@ -3094,7 +3094,7 @@
            (declare (ignore .dummy.)
                     (ignorable ,@vars))
            (declare (optimize (insert-array-bounds-checks 0)))
-           (let* (,@lets
+           (let* (,@(reverse lets)
                   (.length. (+ ,@lengths))
                   (.pos. ,non-constant-start)
                   (.string. (make-string .length. :element-type ',element-type)))
