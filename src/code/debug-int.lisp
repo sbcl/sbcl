@@ -3522,13 +3522,14 @@
   breakpoint)
 
 ;;; Return the offset in its code component of the breakpoint
-;;; instruction for CODE-LOCATION.  That of the single value return of
-;;; a call is past the instructions receiving the value, where it can
-;;; be at the next location.
+;;; instruction for CODE-LOCATION. For single value returns,
+;;; (including assembly routines), we have to take into account the
+;;; single value return byte offset.
 (defun code-location-breakpoint-pc (code-location)
   (declare (type compiled-code-location code-location))
   (+ (compiled-code-location-pc code-location)
-     (if (eq (compiled-code-location-kind code-location) :single-value-return)
+     (if (memq (compiled-code-location-kind code-location)
+               '(:single-value-return :assembly-return))
          single-value-return-byte-offset
          0)))
 
