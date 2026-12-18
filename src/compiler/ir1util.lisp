@@ -3819,16 +3819,21 @@ is :ANY, the function name is not checked."
 (defun map-refs (function leaf/lvar &key leaf-set
                                          multiple-uses
                                          cast)
-  (declare (dynamic-extent function leaf-set multiple-uses))
-  (let ((seen-calls))
+  (declare (dynamic-extent function leaf-set multiple-uses)
+           (inline alloc-xset))
+  (let ((seen (alloc-xset)))
+    (declare (dynamic-extent seen))
     (labels ((recur (leaf/lvar)
                (typecase leaf/lvar
                  (leaf
                   (when (and leaf-set
                              (lambda-var-sets leaf/lvar))
                     (funcall leaf-set))
-                  (dolist (ref (leaf-refs leaf/lvar))
-                    (recur (node-lvar ref))))
+                  ;; A call can be reached through several of its arguments,
+                  ;; so mark the variables and not the calls.
+                  (unless (xset-seen-p leaf/lvar seen)
+                    (dolist (ref (leaf-refs leaf/lvar))
+                      (recur (node-lvar ref)))))
                  (lvar
                   (let* ((dest (lvar-dest leaf/lvar)))
                     (cond ((and multiple-uses
@@ -3843,15 +3848,10 @@ is :ANY, the function name is not checked."
                              (when (and multiple-uses
                                         (cdr (leaf-refs lambda)))
                                (funcall multiple-uses))
-                             (when (cond ((functional-kind-eq lambda let))
-                                         ((memq dest seen-calls)
-                                          nil)
-                                         (t
-                                          (push dest seen-calls)))
-                               (loop for v in (lambda-vars lambda)
-                                     for arg in (combination-args dest)
-                                     when (eq arg leaf/lvar)
-                                     do (recur v)))))
+                             (loop for v in (lambda-vars lambda)
+                                   for arg in (combination-args dest)
+                                   when (eq arg leaf/lvar)
+                                   do (recur v))))
                           ((and (combination-p dest)
                                 (lvar-fun-is (combination-fun dest) '(values))
                                 (let ((dest-lvar (node-lvar dest)))

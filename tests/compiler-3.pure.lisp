@@ -1683,3 +1683,36 @@
             (values 1 2 3))
         (declare (ignore a))
         (list b d)))))
+
+(with-test (:name :map-refs-same-variable-twice)
+  (checked-compile-and-assert
+   ()
+   `(lambda ()
+      (flet ((f (a b)
+               (incf (car a))
+               (car b)))
+        (let ((l (list 1)))
+          (f l l))))
+   (() 2)))
+
+(with-test (:name :map-refs-permuted-variables)
+  (let ((fun (checked-compile
+              `(lambda ()
+                 (labels ((f (a b c n)
+                            (if (= n 0)
+                                (incf (car b))
+                                (f b c a (1- n)))))
+                   (declare (notinline f))
+                   (f (list 1) (list 10) (list 100) 2))))))
+    (assert (= (funcall fun) 2))
+    (assert (= (funcall fun) 2))))
+
+(with-test (:name :map-refs-recursion)
+  (checked-compile
+   `(lambda (x y z)
+      (block nil
+        (unless (listp x) (return))
+        (unless (realp x) (return))
+        (labels ((f (a b c)
+                   (f c b (if c a (list a)))))
+          (f y 1 z))))))
