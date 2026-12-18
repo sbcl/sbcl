@@ -1239,6 +1239,7 @@
                   (emit-error-break vop error-trap (error-number-or-lose 'undefined-fun-error) (list fun)))
                  (t
                   (invoke-asm-routine 'call 'call-symbol vop)
+                  (note-this-location vop :assembly-return)
                   (inst jmp ret))))
          call
          (note-this-location vop :call-site)
