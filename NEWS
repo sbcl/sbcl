@@ -4,6 +4,7 @@ changes in sbcl-2.6.12:
   * platform support: breakpoint (and breakpoint-based tracing and stepping)
     support has now been added to riscv, loongarch, and arm, and has been
     fixed on ppc, sparc, and mips. All platforms are now supported.
+  * platform support: alien callbacks are now supported on riscv.
   * enhancement: single stepping is now internally implemented with the
     breakpoint-based stepper already used by the TTY debugger interface, and
     the instrumentation-based stepper has been removed. This allows stepping

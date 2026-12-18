@@ -79,6 +79,18 @@
            (alien-callable-function 'double*-cmp)))
   (assert (equalp vector sorted)))
 
+(compile-so "callback.c" "callback.so")
+
+(define-alien-callable max-unsigned-int unsigned-int ()
+  #xffffffff)
+
+(define-alien-routine "unsigned_int_result_is_max" int
+  (f (function unsigned-int)))
+
+(with-test (:name (:callback :unsigned-int-result :foreign-caller))
+  (assert (= (unsigned-int-result-is-max (alien-callable-function 'max-unsigned-int))
+             1)))
+
 ;;; returning floats
 
 (define-alien-callable redefined-fun int ()

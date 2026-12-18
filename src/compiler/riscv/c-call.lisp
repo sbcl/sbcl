@@ -237,11 +237,101 @@
 ;;; Callback
 #-sb-xc-host
 (defun alien-callback-accessor-form (type sap offset)
-  `(deref (sap-alien (sap+ ,sap ,offset) (* ,type))))
+  (let* ((alignment (alien-type-alignment (parse-alien-type type nil)))
+         (pad (- (align-up offset (ceiling alignment n-byte-bits)) offset)))
+    (values `(deref (sap-alien (sap+ ,sap ,(+ offset pad)) (* ,type)))
+            pad)))
 
-;;; Returns a vector in static space containing machine code for the
-;;; callback wrapper.
 #-sb-xc-host
 (defun alien-callback-assembler-wrapper (index result-type argument-types)
-  (declare (ignore index result-type argument-types))
-  (error "please implement"))
+  (labels ((word-type-p (type)
+             (or (alien-integer-type-p type)
+                 (alien-pointer-type-p type)
+                 (alien-type-= #.(parse-alien-type 'system-area-pointer nil) type)))
+           (n-words (type)
+             (ceiling (alien-type-bits type) n-word-bits))
+           (word-alignment (type)
+             (ceiling (alien-type-alignment type) n-word-bits)))
+    (multiple-value-bind (arg-indices n-arg-words)
+        (loop with i = 0
+              for type in argument-types
+              do (setf i (align-up i (word-alignment type)))
+              collect i into indices
+              do (incf i (n-words type))
+              finally (return (values indices i)))
+      (let* ((segment (make-segment))
+             ;; The frame holds the arguments, 8 bytes for the result and RA.
+             (n-result-words (ceiling 8 n-word-bytes))
+             (result-index (align-up n-arg-words n-result-words))
+             (result-offset (* result-index n-word-bytes))
+             (ra-index (+ result-index n-result-words))
+             (frame-size (align-up (* (1+ ra-index) n-word-bytes)
+                                   (1+ +number-stack-alignment-mask+)))
+             ;; Arguments that don't fit in registers are at the caller's SP.
+             (stack-arg-index (/ frame-size n-word-bytes))
+             (gprs (loop for i from ca0-offset to ca7-offset collect (make-reg-tn i)))
+             (fprs (loop for i from fa0-offset to fa7-offset
+                         collect (make-reg-tn i 'double-reg)))
+             (ca0 (make-reg-tn ca0-offset))
+             (ca1 (make-reg-tn ca1-offset))
+             (ca2 (make-reg-tn ca2-offset)))
+        (assemble (segment 'nil)
+          (inst subi nsp-tn nsp-tn frame-size)
+          (storew ra-tn nsp-tn ra-index)
+          (loop for type in argument-types
+                for i in arg-indices
+                do (cond ((not (or (alien-float-type-p type) (word-type-p type)))
+                          (error "Unsupported callback argument type: ~A" type))
+                         ((and (alien-float-type-p type) fprs)
+                          (inst fstore (if (alien-single-float-type-p type) :single :double)
+                                (pop fprs) nsp-tn (* i n-word-bytes)))
+                         ;; Floats go in integer registers once the float
+                         ;; registers are used up. On rv32, an 8-byte
+                         ;; argument goes in two registers, in the last
+                         ;; register and on the stack, or in an aligned
+                         ;; stack slot.
+                         (t
+                          (unless gprs
+                            (setf stack-arg-index
+                                  (align-up stack-arg-index (word-alignment type))))
+                          (dotimes (j (n-words type))
+                            (cond (gprs
+                                   (storew (pop gprs) nsp-tn (+ i j)))
+                                  (t
+                                   (loadw lip-tn nsp-tn stack-arg-index)
+                                   (storew lip-tn nsp-tn (+ i j))
+                                   (incf stack-arg-index)))))))
+          (inst li ca0 (fixnumize index))
+          (move ca1 nsp-tn)
+          (inst addi ca2 nsp-tn result-offset)
+          ;; This is a linkage table address, which is below 2GB, so LI
+          ;; doesn't use TMP-TN, which C expects to be preserved.
+          (inst li lip-tn (callback_wrapper_trampoline))
+          (inst jalr ra-tn lip-tn 0)
+          (cond ((alien-void-type-p result-type))
+                ((alien-float-type-p result-type)
+                 (inst fload (if (alien-single-float-type-p result-type) :single :double)
+                       (make-reg-tn fa0-offset 'double-reg) nsp-tn result-offset))
+                ((and (alien-integer-type-p result-type)
+                      (<= (alien-type-bits result-type) 32))
+                 ;; The C ABI sign-extends 32-bit results, even unsigned ones.
+                 (inst lw ca0 nsp-tn result-offset))
+                ((word-type-p result-type)
+                 (loadw ca0 nsp-tn result-index)
+                 (when (= (n-words result-type) 2)
+                   (loadw ca1 nsp-tn (1+ result-index))))
+                (t
+                 (error "Unsupported callback result type: ~A" result-type)))
+          (loadw ra-tn nsp-tn ra-index)
+          (inst addi nsp-tn nsp-tn frame-size)
+          (inst jalr zero-tn ra-tn 0))
+        (finalize-segment segment)
+        (let* ((buffer (sb-assem:segment-buffer segment))
+               (vector (make-static-vector (length buffer)
+                                           :element-type '(unsigned-byte 8)
+                                           :initial-contents buffer)))
+          (alien-funcall
+           (extern-alien "os_flush_icache"
+                         (function void system-area-pointer unsigned-long))
+           (vector-sap vector) (length buffer))
+          vector)))))
