@@ -729,10 +729,7 @@ Return VALUE without evaluating it."
                                      :allow-lambda-for-defun t)))
        (enclose start ctran (list leaf))
        (values leaf ctran)))
-    ;; Only because SLIME's swank/sbcl.lisp has #'(SB-INT:NAMED-LAMBDA ...).
     ((typep thing '(cons (eql named-lambda) (cons t list)))
-     (deprecation-warn :early "SBCL" "2.7.0" 'function '(function named-lambda)
-                       'named-lambda)
      (find-or-convert-fun-leaf `(lambda ,@(cddr thing)) start))
     ((legal-fun-name-p thing)
      (values (find-lexically-apparent-fun thing "as the argument to FUNCTION")
