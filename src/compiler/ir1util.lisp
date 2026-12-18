@@ -701,10 +701,13 @@
                                     (if nth-value
                                         (erase-var (nth nth-value vars)
                                                    (values-type-nth nth-value lvar-type))
-                                        (loop repeat length
-                                              for var in vars
-                                              for type in (values-type-in lvar-type length)
-                                              do (erase-var var type))))
+                                        (let ((length (if (integerp length)
+                                                          length
+                                                          (values-type-max-value-count lvar-type))))
+                                          (loop repeat length
+                                                for var in vars
+                                                for type in (values-type-in lvar-type length)
+                                                do (erase-var var type)))))
                                   (erase-var
                                    (nth (position-or-lose lvar
                                                           (basic-combination-args dest))

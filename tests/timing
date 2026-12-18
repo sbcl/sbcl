@@ -116,6 +116,7 @@
 ("gc-cardmark.impure" 691)
 ("fwdref-layout.impure" 289)
 ("compiler-2.pure" 6970)
+("compiler-2.pure" 2000)
 ("gc-smoketest.pure" 106)
 ("threads.pure" 17389)
 ("gcd.pure" 100)

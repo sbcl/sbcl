@@ -1672,3 +1672,14 @@
            (f nil)))
     ((6d0 #\a) 12d0)
     ((6d0 5) 12d0)))
+
+(with-test (:name :erase-lvar-type-variable-values)
+  (checked-compile
+   `(lambda (x)
+      (multiple-value-bind (a b d)
+          (block nil
+            (opaque-identity (lambda ()
+                               (return x)))
+            (values 1 2 3))
+        (declare (ignore a))
+        (list b d)))))
