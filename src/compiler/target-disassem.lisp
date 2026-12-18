@@ -1820,7 +1820,7 @@
                        last-offset
                        (sb-c::compiled-debug-fun-start-pc fmap-entry))
                (case (sb-c::compiled-debug-fun-kind fmap-entry)
-                 ((nil :closure)
+                 ((nil)
                   (if (and (>= last-offset fun-start)
                            (not first-block-seen-p))
                       (setf first-block-seen-p t)

@@ -1436,8 +1436,8 @@
            (res (find-if
                  (lambda (x)
                    (and (sb-c::compiled-debug-fun-p x)
-                        (equal (sb-c::compiled-debug-fun-name x) name)
-                        (member (sb-c::compiled-debug-fun-kind x) '(nil :closure))))
+                        (null (sb-c::compiled-debug-fun-kind x))
+                        (equal (sb-c::compiled-debug-fun-name x) name)))
                  (get-debug-info-fun-map
                   (%code-debug-info component)))))
       (cond (res
@@ -1461,10 +1461,8 @@
   ;; declamation, not just a doc string
   (etypecase debug-fun
     (compiled-debug-fun
-     (let ((kind (sb-c::compiled-debug-fun-kind
-                  (compiled-debug-fun-compiler-debug-fun debug-fun))))
-       (unless (eq kind :closure)
-         kind)))
+     (sb-c::compiled-debug-fun-kind
+      (compiled-debug-fun-compiler-debug-fun debug-fun)))
     (bogus-debug-fun
      nil)))
 

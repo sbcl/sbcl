@@ -274,10 +274,8 @@
                       (compute-live-vars live node block var-locs vop)))
            (anything-alive (and live
                                 (find 1 live)))
-           (equal-live (or (and first
-                                (not live))
-                           (and anything-alive
-                                (equal live *previous-live*))))
+           (equal-live (and anything-alive
+                            (equal live *previous-live*)))
            (delta-live (and anything-alive
                             (not equal-live)
                             *previous-live*
@@ -335,8 +333,7 @@
 ;;; Extract context info from a Location-Info structure and use it to
 ;;; dump a compiled code-location.
 (defun dump-location-from-info (loc tlf-num var-locs &key first
-                                                          (kind (location-info-kind loc))
-                                                          omit-first-live)
+                                                          (kind (location-info-kind loc)))
   (declare (type location-info loc) (type (or index null) tlf-num)
            (type hash-table var-locs))
   (let ((vop (location-info-vop loc)))
@@ -345,9 +342,7 @@
                      kind
                      tlf-num
                      (location-info-label loc)
-                     (unless (and first
-                                  omit-first-live)
-                       (vop-save-set vop))
+                     (vop-save-set vop)
                      var-locs
                      vop
                      (location-info-context loc)
@@ -378,7 +373,7 @@
     res))
 
 ;;; Dump out the number of locations and the locations for Block.
-(defun dump-block-locations (block locations tlf-num var-locs first omit-first-live
+(defun dump-block-locations (block locations tlf-num var-locs first
                                    &optional (elsewhere-length 0))
   (declare (type cblock block) (list locations)
            (fixnum elsewhere-length))
@@ -401,8 +396,7 @@
                             nil))))
   (dolist (loc locations)
     (dump-location-from-info loc tlf-num var-locs
-                             :first (shiftf first nil)
-                             :omit-first-live omit-first-live))
+                             :first (shiftf first nil)))
   (values))
 
 ;;; Dump the successors of Block, being careful not to fly into space
@@ -455,7 +449,6 @@
 (defun compute-debug-blocks (dfun fun var-locs elsewhere-label stepping)
   (declare (type clambda fun) (type hash-table var-locs))
   (let* ((*previous-location* (compiled-debug-fun-start-pc dfun))
-         (omit-first-live (not (member (compiled-debug-fun-kind dfun) '(:closure :cleanup))))
          (*previous-live* (dfun-initial-live dfun))
          (*previous-form-number* 0)
          (tlf-num (find-tlf-number fun))
@@ -471,7 +464,7 @@
           (when (eq (block-info block) 2block)
             (when prev-block
               (dump-block-locations prev-block prev-locs tlf-num var-locs
-                                    (shiftf first nil) omit-first-live))
+                                    (shiftf first nil)))
             (setf prev-block block prev-locs ())
             (when stepping
               (dump-block-successors block env)))
@@ -488,7 +481,7 @@
             (setq prev-locs (here)))))
       (let ((elsewhere (elsewhere)))
         (dump-block-locations prev-block prev-locs tlf-num var-locs
-                              first omit-first-live
+                              first
                               (length elsewhere))
 
         (when elsewhere
@@ -967,14 +960,7 @@
                       (eq fun (optional-dispatch-main-entry dispatch))))
          (kind (unless main-p
                  (ecase (functional-kind fun)
-                   (#.(functional-kind-attributes nil)
-                    (if (let ((closes (lambda-calls-or-closes fun)))
-                          (when closes
-                            (do-sset-elements (c closes)
-                              (when (lambda-var-p c)
-                                (return t)))))
-                        :closure
-                        nil))
+                   (#.(functional-kind-attributes nil) nil)
                    (#.(functional-kind-attributes optional) :optional)
                    (#.(functional-kind-attributes external) :external)
                    (#.(functional-kind-attributes toplevel) :toplevel)

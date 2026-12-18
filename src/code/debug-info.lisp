@@ -90,6 +90,105 @@
   (logior compiled-code-location-live compiled-code-location-equal-live))
 
 
+;;;; packed debug function
+
+;;; The packed debug info format compactly represents debug-info for
+;;; all debug levels.
+;;;
+;;; In the packed format, the debug functions and function map are
+;;; packed into a single byte-vector which is placed in the
+;;; COMPILED-DEBUG-INFO-FUN-MAP. The vector is a sequence
+;;; of records in this format:
+;;;    name representation + kind + return convention (single byte)
+;;;    bit flags (single byte)
+;;;     setf, nfp, variables
+;;;    [package name length (as var-length int), if name is packaged]
+;;;    [...package name bytes, if name is packaged]
+;;;    [name length (as var-length int), if there is a name]
+;;;    [...name bytes, if there is a name]
+;;;    [variables length (as var-length int), if variables flag]
+;;;    [...bytes holding variable descriptions]
+;;;     If variables are dumped (level 1), then the variables are all
+;;;     arguments (in order) with the minimal-arg bit set.
+;;;    [If returns is specified, then the number of return values]
+;;;    [...sequence of var-length ints holding SC+OFFSETs of the return
+;;;     value locations, if fixed return values are specified.]
+;;;    return-pc location SC+OFFSET (as var-length int)
+;;;    old-fp location SC+OFFSET (as var-length int)
+;;;    [nfp location SC+OFFSET (as var-length int), if nfp flag]
+;;;    code-start-pc (as a var-length int)
+;;;     This field implicitly encodes start of this function's code in the
+;;;     function map, as a delta from the previous function's code start.
+;;;     If the first function in the component, then this is the delta from
+;;;     0 (i.e. the absolute offset.)
+;;;    start-pc (as a var-length int)
+;;;     This encodes the environment start PC as an offset from the
+;;;     code-start PC.
+;;;    elsewhere-pc
+;;;     This encodes the elsewhere code start for this function, as a delta
+;;;     from the previous function's elsewhere code start. (i.e. the
+;;;     encoding is the same as for code-start-pc.)
+
+;;; ### For functions with XEPs, name could be represented more simply
+;;; and compactly as some sort of info about with how to find the
+;;; function entry that this is a function for. Actually, you really
+;;; hardly need any info. You can just chain through the functions in
+;;; the component until you find the right one. Well, I guess you need
+;;; to at least know which function is an XEP for the real function
+;;; (which would be useful info anyway).
+
+;;; The following are definitions of bit-fields in the first byte of
+;;; the packed debug function:
+(defconstant-eqx packed-debug-fun-kind-byte (byte 3 2) #'equalp)
+(defconstant-eqx packed-debug-fun-kinds
+  #(nil :optional :external :toplevel :cleanup :more) #'equalp)
+(defconstant packed-debug-fun-returns-standard 0)
+(defconstant packed-debug-fun-returns-specified 1)
+(defconstant packed-debug-fun-returns-fixed 2)
+(defconstant-eqx packed-debug-fun-returns-byte (byte 2 5) #'equalp)
+
+;;; The following are bit-flags in the second byte of the packed debug
+;;; function:
+
+;;; If true, variables (hence arguments) have been dumped.
+(defconstant packed-debug-fun-variables-bit (ash 1 0))
+
+;;; If true, blocks have been dumped.
+(defconstant packed-debug-fun-blocks-bit (ash 1 1))
+
+;;; If true, non-minimal arguments have been dumped.
+(defconstant packed-debug-fun-non-minimal-arguments-bit (ash 1 2))
+
+;;; If true, a TLF number has been dumped.
+(defconstant packed-debug-fun-tlf-number-bit (ash 1 3))
+
+;;; If true, the closure save location has been dumped.
+(defconstant packed-debug-fun-closure-save-loc-bit (ash 1 4))
+
+;;; If true, the bsp save location has been dumped.
+#+unwind-to-frame-and-call-vop
+(defconstant packed-debug-fun-bsp-save-loc-bit (ash 1 5))
+
+
+(defconstant packed-debug-fun-previous-name (ash 1 6))
+(defconstant packed-debug-fun-stepping (ash 1 7))
+
+;;; The following are codes for the marker symbols used to indicate
+;;; call syntax.
+(defconstant packed-debug-fun-arg-deleted 0)
+(defconstant packed-debug-fun-arg-supplied-p 1)
+(defconstant packed-debug-fun-arg-optional 2)
+(defconstant packed-debug-fun-arg-rest 3)
+(defconstant packed-debug-fun-arg-more 4)
+
+(defconstant packed-debug-fun-key-arg-keyword 5)
+(defconstant packed-debug-fun-key-arg-packaged 6)
+(defconstant packed-debug-fun-key-arg-uninterned 7)
+
+;;; The offset that argument indices are dumped relative to. This must
+;;; not overlap the other call syntax codes.
+(defconstant packed-debug-fun-arg-index-offset 8)
+
 ;;;; DEBUG-FUN objects
 
 (defstruct (debug-fun (:constructor nil)
@@ -113,7 +212,7 @@
   ;; object, you compare the name values of each. -- WHN 2001-12-20
   (name (missing-arg) :type (or simple-string cons symbol) :read-only t)
   ;; The kind of function (same as FUNCTIONAL-KIND):
-  (kind nil :type (member nil :optional :external :toplevel :cleanup :more :closure))
+  (kind nil :type (member . #.(coerce packed-debug-fun-kinds 'list)))
   ;; a vector of the packed binary representation of variable
   ;; locations in this function. These are in alphabetical order by
   ;; name. This ordering is used in lifetime info to refer to
@@ -205,106 +304,6 @@
   ;; The start of elsewhere code for this function (if any.)
   (elsewhere-pc (missing-arg) :type index :read-only t)
   (stepping nil :type boolean))
-
-
-;;;; packed debug function
-
-;;; The packed debug info format compactly represents debug-info for
-;;; all debug levels.
-;;;
-;;; In the packed format, the debug functions and function map are
-;;; packed into a single byte-vector which is placed in the
-;;; COMPILED-DEBUG-INFO-FUN-MAP. The vector is a sequence
-;;; of records in this format:
-;;;    name representation + kind + return convention (single byte)
-;;;    bit flags (single byte)
-;;;     setf, nfp, variables
-;;;    [package name length (as var-length int), if name is packaged]
-;;;    [...package name bytes, if name is packaged]
-;;;    [name length (as var-length int), if there is a name]
-;;;    [...name bytes, if there is a name]
-;;;    [variables length (as var-length int), if variables flag]
-;;;    [...bytes holding variable descriptions]
-;;;     If variables are dumped (level 1), then the variables are all
-;;;     arguments (in order) with the minimal-arg bit set.
-;;;    [If returns is specified, then the number of return values]
-;;;    [...sequence of var-length ints holding SC+OFFSETs of the return
-;;;     value locations, if fixed return values are specified.]
-;;;    return-pc location SC+OFFSET (as var-length int)
-;;;    old-fp location SC+OFFSET (as var-length int)
-;;;    [nfp location SC+OFFSET (as var-length int), if nfp flag]
-;;;    code-start-pc (as a var-length int)
-;;;     This field implicitly encodes start of this function's code in the
-;;;     function map, as a delta from the previous function's code start.
-;;;     If the first function in the component, then this is the delta from
-;;;     0 (i.e. the absolute offset.)
-;;;    start-pc (as a var-length int)
-;;;     This encodes the environment start PC as an offset from the
-;;;     code-start PC.
-;;;    elsewhere-pc
-;;;     This encodes the elsewhere code start for this function, as a delta
-;;;     from the previous function's elsewhere code start. (i.e. the
-;;;     encoding is the same as for code-start-pc.)
-
-;;; ### For functions with XEPs, name could be represented more simply
-;;; and compactly as some sort of info about with how to find the
-;;; function entry that this is a function for. Actually, you really
-;;; hardly need any info. You can just chain through the functions in
-;;; the component until you find the right one. Well, I guess you need
-;;; to at least know which function is an XEP for the real function
-;;; (which would be useful info anyway).
-
-;;; The following are definitions of bit-fields in the first byte of
-;;; the packed debug function:
-(defconstant-eqx packed-debug-fun-kind-byte (byte 3 2) #'equalp)
-(defconstant-eqx packed-debug-fun-kinds
-  #(nil :optional :external :toplevel :cleanup :more :closure) #'equalp)
-(defconstant packed-debug-fun-returns-standard 0)
-(defconstant packed-debug-fun-returns-specified 1)
-(defconstant packed-debug-fun-returns-fixed 2)
-(defconstant-eqx packed-debug-fun-returns-byte (byte 2 5) #'equalp)
-
-;;; The following are bit-flags in the second byte of the packed debug
-;;; function:
-
-;;; If true, variables (hence arguments) have been dumped.
-(defconstant packed-debug-fun-variables-bit (ash 1 0))
-
-;;; If true, blocks have been dumped.
-(defconstant packed-debug-fun-blocks-bit (ash 1 1))
-
-;;; If true, non-minimal arguments have been dumped.
-(defconstant packed-debug-fun-non-minimal-arguments-bit (ash 1 2))
-
-;;; If true, a TLF number has been dumped.
-(defconstant packed-debug-fun-tlf-number-bit (ash 1 3))
-
-;;; If true, the closure save location has been dumped.
-(defconstant packed-debug-fun-closure-save-loc-bit (ash 1 4))
-
-;;; If true, the bsp save location has been dumped.
-#+unwind-to-frame-and-call-vop
-(defconstant packed-debug-fun-bsp-save-loc-bit (ash 1 5))
-
-
-(defconstant packed-debug-fun-previous-name (ash 1 6))
-(defconstant packed-debug-fun-stepping (ash 1 7))
-
-;;; The following are codes for the marker symbols used to indicate
-;;; call syntax.
-(defconstant packed-debug-fun-arg-deleted 0)
-(defconstant packed-debug-fun-arg-supplied-p 1)
-(defconstant packed-debug-fun-arg-optional 2)
-(defconstant packed-debug-fun-arg-rest 3)
-(defconstant packed-debug-fun-arg-more 4)
-
-(defconstant packed-debug-fun-key-arg-keyword 5)
-(defconstant packed-debug-fun-key-arg-packaged 6)
-(defconstant packed-debug-fun-key-arg-uninterned 7)
-
-;;; The offset that argument indices are dumped relative to. This must
-;;; not overlap the other call syntax codes.
-(defconstant packed-debug-fun-arg-index-offset 8)
 
 
 ;;;; DEBUG SOURCE
