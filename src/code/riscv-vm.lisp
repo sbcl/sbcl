@@ -7,11 +7,7 @@
   #-64-bit "RV32G" #+64-bit "RV64G")
 
 (defun return-machine-address (scp)
-  ;; KLUDGE: Taken from SPARC backend. Why does `8' need to be added
-  ;; to the return address? Without it, backtraces get truncated and
-  ;; are incorrect. Are the other backends wrong as well by not adding
-  ;; 8?
-  (+ (context-register scp ra-offset) 8))
+  (context-register scp ra-offset))
 
 ;;; Return the target of the call instruction in the current signal
 ;;; context.

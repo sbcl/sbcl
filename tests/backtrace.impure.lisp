@@ -227,8 +227,7 @@
 
 (defun throw-test ()
   (throw 'no-such-tag t))
-(with-test (:name (:backtrace :throw :no-such-tag)
-                  :fails-on :riscv)
+(with-test (:name (:backtrace :throw :no-such-tag))
   (assert-backtrace #'throw-test '((throw-test))))
 
 (funcall (checked-compile
