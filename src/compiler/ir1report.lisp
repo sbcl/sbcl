@@ -584,7 +584,7 @@ has written, having proved that it is unreachable."))
 
   ;; Issue a note when we might or might not be in the compiler.
   (defun maybe-compiler-notify (datum &rest args)
-    (if (boundp '*lexenv*) ; if we're in the compiler
+    (if (boundp '*compilation*) ; if we're in the compiler
         (apply #'compiler-notify datum args)
         (with-condition (condition datum args)
           (let ((stream *error-output*))

@@ -324,4 +324,15 @@
   (handler-case (defun (setf bar) (newval x) (declare (ignore newval x)))
     (style-warning () 'drat))
   (assert (fboundp '(setf bar))))
+
+;;; Code run by EVAL isn't in the compiler, so a note from the
+;;; interpreter should go to *ERROR-OUTPUT*.
+(with-test (:name :interpreted-note-in-evaluated-code
+            :skipped-on (not (or :sb-eval :sb-fasteval)))
+  (let ((sb-ext:*evaluator-mode* :compile))
+    (eval '(let ((sb-ext:*evaluator-mode* :interpret))
+             (eval '(let ((z 1))
+                      (declaim (inline note-in-eval))
+                      (defun note-in-eval (y) (+ y z)))))))
+  (assert (= (funcall 'note-in-eval 1) 2)))
 ;;; success
