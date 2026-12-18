@@ -666,3 +666,7 @@
                           (values r y x))
                         (free-spec-mixed 99)))))))
                  '(99 (99 2) 1))))
+
+(with-test (:name :binding*-&aux)
+  (eval `(defun binding*-aux (&key (a 1 p) &aux m)
+           (values a p m))))

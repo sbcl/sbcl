@@ -418,7 +418,7 @@ value only if SBCL has been compiled with either the `sb-eval` or the
     ;; Generate an abstract representation that combines LET* clauses.
     (let (repr)
       (dolist (clause clauses)
-        (destructuring-bind (symbols value-form &optional flag) clause
+        (destructuring-bind (symbols &optional value-form flag) (ensure-list clause)
           (declare (type (member :exit-if-null nil) flag))
           (let* ((ignore nil)
                  (symbols

@@ -333,4 +333,5 @@
 ("fifo-slow.impure" 2070)
 ("utf-8.pure" 700)
 ("threads-slow.pure" 6296)
-("semaphore.pure" 7578))
+("semaphore.pure" 7578)
+("runtime-searches.test.sh" 7000))
