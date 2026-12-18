@@ -1438,7 +1438,8 @@
                            (t
                             (reoptimize-lvar ref-lvar)
                             nil)))
-            (when (eq clambda (node-home-lambda dest))
+            (when (node-home-lambda-eq dest clambda)
+              ;; Only a self call remains
               (delete-lambda clambda)
               (return-from maybe-let-convert nil))
             (unless (functional-kind-eq clambda assignment)

@@ -1466,6 +1466,15 @@
     (when (eq (lambda-home fun) fun)
       (return fun))))
 
+(declaim (inline node-home-lambda-eq))
+(defun node-home-lambda-eq (node lambda)
+  (declare (type node node))
+  (do ((fun (lexenv-lambda (node-lexenv node))
+            (lexenv-lambda (lambda-call-lexenv fun))))
+      ((not (functional-kind-eq fun deleted zombie))
+       (or (eq fun lambda)
+           (eq (lambda-home fun) lambda)))))
+
 (declaim (maybe-inline node-environment))
 (defun node-environment (node)
   (declare (type node node) #-sb-xc-host (inline node-home-lambda))
@@ -2406,13 +2415,13 @@
 (defun delete-ref (ref)
   (declare (type ref ref))
   (let* ((leaf (ref-leaf ref))
-         (refs (delq1 ref (leaf-refs leaf)))
-         (home (node-home-lambda ref)))
+         (refs (delq1 ref (leaf-refs leaf))))
     (setf (leaf-refs leaf) refs)
-    (when (and (typep leaf '(or clambda lambda-var))
-               (not (find home refs :key #'node-home-lambda)))
-      ;; It was the last reference from this lambda, remove it
-      (sset-delete leaf (lambda-calls-or-closes home)))
+    (when (typep leaf '(or clambda lambda-var))
+      (let ((home (node-home-lambda ref)))
+        (when (not (find home refs :key #'node-home-lambda))
+          ;; It was the last reference from this lambda, remove it
+          (sset-delete leaf (lambda-calls-or-closes home)))))
     (if refs
         (typecase leaf
           (clambda (or (maybe-let-convert leaf)

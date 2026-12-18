@@ -1738,3 +1738,31 @@
              (x (if q w (progn (opaque-identity 0) w))))
         (list (car x) v)))
    ((1 2 t) '(1 (1 2)) :test #'equal)))
+
+(with-test (:name :node-walking-loops)
+  (checked-compile
+   `(lambda (n)
+      (when (and n
+                 (not n))
+        (labels ((f (a)
+                   (f (- a))))
+          (f n)))))
+  (checked-compile
+   `(lambda (n)
+      (when (and n
+                 (not n))
+        (labels ((f (a)
+                   (f (* (ash a -2) 2))))
+          (f n)))))
+  (checked-compile
+   `(lambda (n)
+      (when (and (realp n) (< n 0) (> n 1))
+        (labels ((f (a)
+                   (f (floor (- a 3)))))
+          (f n)))))
+  (checked-compile
+   `(lambda (n)
+      (labels ((f (a)
+                 (f (the (integer 1 100) (ash (ash a 7) -7)))))
+        (when (and n (not n))
+          (f n))))))
