@@ -767,8 +767,7 @@
                   (no-op-node (make-exit))
                   (new-2block (make-ir2-block new-block))
                   (vop-prev (vop-prev vop)))
-             (setf (component-renumber-p (block-component block))
-                   t)
+             (setf (component-renumber-p (block-component block)) t)
              (link-node-to-previous-ctran no-op-node start)
              (setf (block-info new-block) new-2block)
              (add-to-emit-order new-2block 2block)
@@ -779,9 +778,9 @@
                    (ir2-block-%label new-2block) (gen-label))
              (loop for cvop = vop then (vop-next cvop)
                    while cvop
-                   do (setf (vop-block cvop) new-2block)
-              (setf (vop-prev vop) nil
-                    (vop-next vop-prev) nil))
+                   do (setf (vop-block cvop) new-2block))
+             (setf (vop-prev vop) nil
+                   (vop-next vop-prev) nil)
              (loop for succ in (block-succ block)
                    do (unlink-blocks block succ)
                       (link-blocks new-block succ))
