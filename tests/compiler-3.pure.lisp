@@ -1765,4 +1765,32 @@
       (labels ((f (a)
                  (f (the (integer 1 100) (ash (ash a 7) -7)))))
         (when (and n (not n))
-          (f n))))))
+          (f n)))))
+  (checked-compile
+   `(lambda (n)
+      (declare (optimize speed))
+      (if (and (integerp n) (not n))
+          (labels ((f (a)
+                     (g (round a)))
+                   (g (b)
+                     (f
+                      (ash
+                       (if (zerop (random 2))
+                           (ffloor (ash -1 7))
+                           b)
+                       5))))
+            (f n)))))
+  (checked-compile
+   `(lambda (n)
+      (declare (optimize speed))
+      (if (and (integerp n) (not n))
+          (labels ((f (a)
+                     (g (round a)))
+                   (g (b)
+                     (f
+                      (ash
+                       (if (zerop (random 2))
+                           (ffloor (ash -1 7))
+                           b)
+                       -5))))
+            (f n))))))

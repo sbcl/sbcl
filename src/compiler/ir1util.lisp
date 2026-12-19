@@ -1471,7 +1471,7 @@
   (declare (type node node))
   (do ((fun (lexenv-lambda (node-lexenv node))
             (lexenv-lambda (lambda-call-lexenv fun))))
-      ((not (functional-kind-eq fun deleted zombie))
+      ((not (functional-kind-eq fun deleted zombie let mv-let))
        (or (eq fun lambda)
            (eq (lambda-home fun) lambda)))))
 
