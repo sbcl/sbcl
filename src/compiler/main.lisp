@@ -1214,11 +1214,14 @@ necessary, since type inference may take arbitrarily long to converge.")
               ;; restore everything to the start sate, merely undo changes from macro-policy,
               ;; but keeping the changes that were expressed by toplevel forms.
               ;; This is easiest and I really don't care to think about it.
-              (let ((saved (saved-optimize-decls *compilation*)))
+              (let ((saved (saved-optimize-decls *compilation*))
+                    (final-policy old-policy))
                 (setf (saved-optimize-decls *compilation*) :none)
                 (dolist (expr (nreverse saved)) ;; seldom anything here
-                  (setq old-policy (process-optimize-decl expr old-policy)))
-                (setq *policy* old-policy))))))))
+                  (setq final-policy (process-optimize-decl expr final-policy)))
+                (setq *policy* final-policy)
+                (when (and saved (not (policy= old-policy final-policy)))
+                  (record-fasl-note `(optimize . ,(policy-to-decl-spec final-policy)))))))))))
 
 ;;; Process a top level FORM with the specified source PATH.
 ;;;  * If this is a magic top level form, then do stuff.
@@ -1711,6 +1714,15 @@ necessary, since type inference may take arbitrarily long to converge.")
                              (style-warning #'compiler-style-warning-handler)
                              (warning #'compiler-warning-handler))
                 (fasl-dump-partial-source-info info *compile-object*)
+
+                (record-fasl-note `(optimize . ,(policy-to-decl-spec *policy*)))
+                (let ((min (and *policy-min* (policy-to-decl-spec *policy-min*)))
+                      (max (and *policy-max* (policy-to-decl-spec *policy-max*))))
+                  (when (or min max)
+                    (record-fasl-note `(restrict-compiler-policy ,min ,max))))
+                (awhen (and *macro-policy* (policy-to-decl-spec *macro-policy*))
+                  (record-fasl-note `(set-macro-policy . ,it)))
+
                 (with-ir1-namespace
                   (with-source-paths
                     (do-forms-from-info ((form current-index) info
@@ -2264,3 +2276,15 @@ The rest of the arguments are extensions to the standard:
            (1 :gencgc)
            (2 :mark-region-gc))
          #+sb-xc-host (bug "c'est impossible"))))
+
+;;; When compiling to file, you can inject diagnostic strings and metadata
+;;; at any point in compiling for later study. As examples of what you could do:
+;;; - record data for https://kythe.io/
+;;; - produce a static profile of allocation sites more effectively than disassembling
+;;; - record lint-type complaints separately from compiler warnings
+;;; These could also go in a cfasl, but in-band data are easier to analyze.
+(defun record-fasl-note (thing)
+  (let ((o *compile-object*))
+    (when (fasl-output-p o)
+      (dump-object thing o)
+      (dump-fop 'fop-annotate o))))

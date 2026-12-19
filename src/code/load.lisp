@@ -1229,6 +1229,12 @@
                  (car *code-coverage-info*))
         (sb-c::make-coverage-instrumented-file paths (car extra) (cdr extra))))
 
+(defvar *fasl-note-handler* nil)
+(declaim (type (or function null) *fasl-note-handler*))
+(define-fop 125 (fop-annotate (thing) nil)
+  (let ((f *fasl-note-handler*))
+    (when (functionp f) (funcall f thing))))
+
 ;;; Primordial layouts.
 (macrolet ((frob (&rest specs)
              `(progn

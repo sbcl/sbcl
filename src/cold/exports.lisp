@@ -2540,6 +2540,7 @@ is a good idea, but see SB-SYS re. blurring of boundaries.")
   (:export "*ASSEMBLER-ROUTINES*"
            "%ASM-ROUTINE-TABLE"
            "+BACKEND-FASL-FILE-IMPLEMENTATION+"
+           "RECORD-FASL-NOTE"
            "COMPUTE-FEATURES-AFFECTING-FASL-FORMAT"
            "*FASL-FILE-TYPE*"
            "+FASL-FILE-VERSION+"

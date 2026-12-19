@@ -673,10 +673,13 @@ Currently, this has an effect only for structure types.")
         (optimize
          (multiple-value-bind (new-policy specified-qualities)
              (process-optimize-decl form *policy*)
-           (when (and (boundp '*compilation*)
-                      ;; Should I also examine *COMPILE-TIME-EVAL* here? I don't think so.
-                      (listp (saved-optimize-decls *compilation*)))
-             (push form (saved-optimize-decls *compilation*)))
+           (cond ((and (boundp '*compilation*)
+                       ;; Should I also examine *COMPILE-TIME-EVAL* here? I don't think so.
+                       (listp (saved-optimize-decls *compilation*)))
+                  (push form (saved-optimize-decls *compilation*)))
+                 ((and (boundp '*compilation*)
+                       (not (policy= *policy* new-policy)))
+                  (record-fasl-note `(optimize . ,(policy-to-decl-spec new-policy)))))
            (setq *policy* new-policy)
            (warn-repeated-optimize-qualities new-policy specified-qualities)))
         (muffle-conditions

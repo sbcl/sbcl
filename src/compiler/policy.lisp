@@ -113,13 +113,14 @@ dynamic scoping on restrictions."
       ;; alterations inside the LET to leak out. The structure itself
       ;; does not declare its slots read-only because OPTIMIZE
       ;; declaration processing uses it as a scratchpad.
-      (setf *policy-min*
-            (if *policy-min*
-                (copy-structure *policy-min*)
-                (make-policy 0 0))
-            *policy-max*
-            (if *policy-max*
-                (copy-structure *policy-max*)
+      (let*
+          ((old-min *policy-min*)
+           (new-min
+            (if old-min (copy-structure old-min) (make-policy 0 0)))
+           (old-max *policy-max*)
+           (new-max
+            (if old-max
+                (copy-structure old-max)
                 (let ((policy (make-policy
                                (1- (expt 2 (* 2 n-policy-primary-qualities)))
                                0)))
@@ -127,9 +128,14 @@ dynamic scoping on restrictions."
                         (1- (expt 2
                                   (* (- max-policy-qualities n-policy-primary-qualities)
                                      2))))
-                  policy)))
-      (alter-policy *policy-min* quality-id min (plusp min))
-      (alter-policy *policy-max* quality-id max (< max 3))))
+                  policy))))
+        (alter-policy new-min quality-id min (plusp min))
+        (alter-policy new-max quality-id max (< max 3))
+        (setf *policy-min* new-min *policy-max* new-max)
+        (unless (and (policy= new-min old-min) (policy= new-max old-max))
+          (record-fasl-note
+           `(restrict-compiler-policy ,(policy-to-decl-spec new-min)
+                                      ,(policy-to-decl-spec new-max)))))))
   ;; Return dotted pairs, not elements that look declaration-like.
   (flet ((policy-to-result (policy)
            (and policy
@@ -469,8 +475,13 @@ dynamic scoping on restrictions."
 (defun set-macro-policy (list)
   ;; Unlike most constructs that involve a policy, assume total absence of all
   ;; standard qualities. Record only the qualities expressed in LIST.
-  (setq *macro-policy* (process-optimize-decl `(optimize ,@list)
-                                              (make-policy 0 0 0))))
+  (let ((old (and *macro-policy* (policy-to-decl-spec *macro-policy*)))
+        (new (process-optimize-decl `(optimize ,@list) (make-policy 0 0 0))))
+    (setq *macro-policy* new)
+    (let ((new-spec (policy-to-decl-spec new)))
+      (unless (equal old new-spec)
+        (record-fasl-note `(set-macro-policy . ,new-spec))))
+    new))
 
 ;; Turn the macro policy into an OPTIMIZE declaration for insertion
 ;; into a macro body for DEFMACRO, MACROLET, or DEFINE-COMPILER-MACRO.
