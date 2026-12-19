@@ -6556,4 +6556,4 @@
 ;;; Only DEFUN gives a function a legal function name.
 (with-test (:name (sb-int:named-lambda :legal-function-name))
   (dolist (name '(named-lambda-legal-name (setf named-lambda-legal-name)))
-    (assert-error (macroexpand-1 `(sb-int:named-lambda ,name (x) x)))))
+    (assert-error (eval `(lambda (x) (declare (sb-c::lambda-debug-name ,name)) x)))))

@@ -729,11 +729,8 @@ Return VALUE without evaluating it."
                                      :allow-lambda-for-defun t)))
        (enclose start ctran (list leaf))
        (values leaf ctran)))
-    ;; Only because SLIME and SLY have #'(SB-INT:NAMED-LAMBDA
-    ;; ...). They should be changed to not do it, but until then just
-    ;; treat it as #'(LAMBDA ...).
-    ((typep thing '(cons (eql named-lambda) (cons t list)))
-     (find-or-convert-fun-leaf `(lambda ,@(cddr thing)) start))
+    ((typep thing '(cons (eql named-lambda)))
+     (find-or-convert-fun-leaf (macroexpand-1 thing) start))
     ((legal-fun-name-p thing)
      (values (find-lexically-apparent-fun thing "as the argument to FUNCTION")
              start))

@@ -1743,13 +1743,20 @@ invoked. In that case it will store into PLACE and start over."
   `#',whole)
 
 (sb-xc:defmacro named-lambda (name args &body body)
-  ;; Only DEFUN should give a function a legal function name.
-  (when (and name (legal-fun-name-p name) (not (pcl-methodfn-name-p name)))
-    (error "~S is a function name, so it can't name a ~S. Use a string instead."
-           name 'named-lambda))
-  `#'(lambda ,args
-       ,@(when name `((declare (sb-c::lambda-debug-name ,name))))
-       ,@body))
+  (typecase name
+    (null)
+    (symbol
+     (setf name (string name)))
+    ((cons (eql setf) (cons symbol null))
+     (setf name `(setf ,(string (cadr name)))))
+    (t
+     (when (and (legal-fun-name-p name)
+                (not (pcl-methodfn-name-p name)))
+       (error "~S is a function name, so it can't name a ~S. Use a string instead."
+              name 'named-lambda))))
+  `(lambda ,args
+     ,@(when name `((declare (sb-c::lambda-debug-name ,name))))
+     ,@body))
 
 (sb-xc:defmacro declaim (&rest specs)
   "DECLAIM Declaration*
