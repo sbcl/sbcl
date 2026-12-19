@@ -465,37 +465,44 @@
 
 (defoptimizer (logeqv derive-type) ((x y))
   (two-arg-derive-type x y (lambda (x y same-leaf)
-                             (lognot-derive-type-aux
-                              (logxor-derive-type-aux x y same-leaf)))))
+                             (%one-arg-derive-type
+                              (logxor-derive-type-aux x y same-leaf)
+                              #'lognot-derive-type-aux))))
 (defoptimizer (lognand derive-type) ((x y))
   (two-arg-derive-type x y (lambda (x y same-leaf)
-                             (lognot-derive-type-aux
-                              (logand-derive-type-aux x y same-leaf)))))
+                             (%one-arg-derive-type
+                              (logand-derive-type-aux x y same-leaf)
+                              #'lognot-derive-type-aux))))
 (defoptimizer (lognor derive-type) ((x y))
   (two-arg-derive-type x y (lambda (x y same-leaf)
-                             (lognot-derive-type-aux
-                              (logior-derive-type-aux x y same-leaf)))))
+                             (%one-arg-derive-type
+                              (logior-derive-type-aux x y same-leaf)
+                              #'lognot-derive-type-aux))))
 (defoptimizer (logandc1 derive-type) ((x y))
   (two-arg-derive-type x y (lambda (x y same-leaf)
                              (if same-leaf
                                  (specifier-type '(eql 0))
-                                 (logand-derive-type-aux
-                                  (lognot-derive-type-aux x) y)))))
+                                 (%two-arg-derive-type
+                                  (lognot-derive-type-aux x) y
+                                  #'logand-derive-type-aux)))))
 (defoptimizer (logandc2 derive-type) ((x y))
   (two-arg-derive-type x y (lambda (x y same-leaf)
                              (if same-leaf
                                  (specifier-type '(eql 0))
-                                 (logand-derive-type-aux
-                                  x (lognot-derive-type-aux y))))))
+                                 (%two-arg-derive-type
+                                  x (lognot-derive-type-aux y)
+                                  #'logand-derive-type-aux)))))
 (defoptimizer (logorc1 derive-type) ((x y))
   (two-arg-derive-type x y (lambda (x y same-leaf)
                              (if same-leaf
                                  (specifier-type '(eql -1))
-                                 (logior-derive-type-aux
-                                  (lognot-derive-type-aux x) y)))))
+                                 (%two-arg-derive-type
+                                  (lognot-derive-type-aux x) y
+                                  #'logior-derive-type-aux)))))
 (defoptimizer (logorc2 derive-type) ((x y))
   (two-arg-derive-type x y (lambda (x y same-leaf)
                              (if same-leaf
                                  (specifier-type '(eql -1))
-                                 (logior-derive-type-aux
-                                  x (lognot-derive-type-aux y))))))
+                                 (%two-arg-derive-type
+                                  x (lognot-derive-type-aux y)
+                                  #'logior-derive-type-aux)))))
