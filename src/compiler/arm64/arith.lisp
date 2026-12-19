@@ -611,16 +611,18 @@
                        (lambda ()
                          (inst neg tmp-tn tmp-tn)))
                      vop 'division-by-zero-error error-x)))))
-      (when zero
-        (inst cbz y zero))
       (cond ((or (sc-is x immediate)
                  (csubtypep (tn-ref-type x-ref) (specifier-type '(integer * 0))))
              (if (sc-is x immediate)
                  (load-immediate-word tmp-tn (- (tn-value x)))
                  (inst neg tmp-tn x))
+             (when zero
+               (inst cbz y zero))
              (inst udiv quo tmp-tn y)
              (inst neg quo quo))
             (t
+             (when zero
+               (inst cbz y zero))
              (inst cmp x 0)
              (inst csneg tmp-tn x x :ge)
              (inst udiv quo tmp-tn y)
@@ -4136,8 +4138,6 @@
                      (inst subs r x y)
                      (inst b :cc error)))))
           (assemble ()
-            (when (sc-is y immediate)
-              (setf y (add-sub-immediate (tn-value y))))
             (inst tbz y 63 pos)
             (inst neg temp y)
             (inst adds r x temp)
@@ -4369,7 +4369,7 @@
              (cond ((< amount -63)
                     (inst mov r 0))
                    ((minusp amount)
-                    (inst lsr r number amount))
+                    (inst lsr r number (- amount)))
                    ((> amount 63)
                     (inst cbnz number error)
                     (move r number))
@@ -4873,7 +4873,7 @@
                                    (t
                                     (inst tst x fixnum-tag-mask)
                                     (inst ccmn x (ccmp-immediate (- lo)) :eq))))
-                            ((eq lo ,(fixnumize most-negative-fixnum))
+                            ((= lo ,(fixnumize most-negative-fixnum))
                              (change-vop-flags vop '(:le))
                              (cond (tbz-label
                                     (inst tbnz* x 0 tbz-label)
