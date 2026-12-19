@@ -789,9 +789,6 @@ line break."
         (symbol-function it))
       ;; OK, compile something
       (let ((name
-             ;; Keep name as a string, because NAMED-LAMBDA with a symbol
-             ;; affects the global environment, when all you want
-             ;; is to give the lambda a human-readable label.
              (format nil "~A-P"
                      (cond ((symbolp type-spec) type-spec)
                            ((symbolp function) function)

@@ -1745,8 +1745,8 @@ invoked. In that case it will store into PLACE and start over."
 (sb-xc:defmacro named-lambda (name args &body body)
   ;; Only DEFUN should give a function a legal function name.
   (when (and name (legal-fun-name-p name) (not (pcl-methodfn-name-p name)))
-    (let ((string (if (symbolp name) (string name) (princ-to-string name))))
-      (setq name string)))
+    (error "~S is a function name, so it can't name a ~S. Use a string instead."
+           name 'named-lambda))
   `#'(lambda ,args
        ,@(when name `((declare (sb-c::lambda-debug-name ,name))))
        ,@body))
