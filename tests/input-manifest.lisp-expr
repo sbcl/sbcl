@@ -1,5 +1,5 @@
 ;;; This comment might make sourceforge stop thinking that the file
-;;; is binary its diff view.
+;;; is binary in its diff view.
 ;;; Or not.
 (("alien-struct-access.impure.lisp" "tests/alien-struct-access.so")
  ("alien-struct-by-value.impure.lisp" "tests/alien-struct-by-value.so")

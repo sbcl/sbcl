@@ -83,6 +83,7 @@
 
 (define-alien-callable max-unsigned-int unsigned-int ()
   #xffffffff)
+(sb-alien-internals:ensure-kcfi-callable 'max-unsigned-int "return_uint")
 
 (define-alien-routine "unsigned_int_result_is_max" int
   (f (function unsigned-int)))
