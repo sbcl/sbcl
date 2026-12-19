@@ -325,6 +325,8 @@
     (let ((use (lvar-uses lvar)))
       (cond ((node-p use)
              (and (basic-combination-p use)
+                   ;; backtraces can't see arguments, because they are not saved
+                  (policy use (< debug 2))
                   (eq (basic-combination-kind use) :full)
                   (not (node-tail-p use))
                   (eq use (block-last (node-block use)))
