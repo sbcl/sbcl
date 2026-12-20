@@ -51,6 +51,13 @@ os_restore_fp_control(os_context_t *context)
     asm ("fldcw %0" : : "m" (context->uc_mcontext.fpu.fp_fxsave.control));
 }
 
+os_context_register_t *
+os_context_float_register_addr(os_context_t *context, int offset)
+{
+    return (os_context_register_t *)
+        &context->uc_mcontext.fpu.fp_fxsave.xmm[offset];
+}
+
 void
 os_flush_icache(__attribute__((unused)) os_vm_address_t address,
                 __attribute__((unused)) os_vm_size_t length)
