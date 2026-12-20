@@ -1162,6 +1162,13 @@
         ,@(interpreted-function-body function))
      (env-native-lexenv env))))
 
+;;; The keyword specialization which IR1-CONVERT-DEFUN would give FUNCTION.
+(defun sb-c::interpreted-keyword-specialization (function)
+  (sb-c::keyword-specialization
+   (interpreted-function-lambda-list function)
+   (sb-c::lexenv-policy (env-native-lexenv (interpreted-function-env function)))
+   (interpreted-function-declarations function)))
+
 ;;; Convert a compiler LEXENV to an interpreter ENV. This is needed
 ;;; for EVAL-IN-LEXENV.
 (defun make-env-from-native-environment (lexenv)

@@ -1059,6 +1059,14 @@
                  (t
                   (make-null-lexenv)))))
 
+;;; The keyword specialization which IR1-CONVERT-DEFUN would give FUNCTION.
+(defun sb-c::interpreted-keyword-specialization (function)
+  (let ((proto-fn (fun-proto-fn function)))
+    (sb-c::keyword-specialization
+     (proto-fn-lambda-list proto-fn)
+     (env-policy (interpreted-function-env function))
+     (loop for decl in (proto-fn-decls proto-fn) append (cdr decl)))))
+
 ;;; Convert ENV from an interpreter environment to a compiler environment,
 ;;; i.e. one which is acceptable to various environment inquiry functions
 ;;; that do not understand interpreter environments.

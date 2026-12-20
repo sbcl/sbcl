@@ -117,7 +117,7 @@
   sb-interpreter::lexically-unlocked-symbol-p
   sb-interpreter:list-locals
   sb-interpreter::inline-syntactic-closure-lambda)
- (sb-c::prepare-for-compile)
+ (sb-c::prepare-for-compile sb-c::interpreted-keyword-specialization)
  ;; Simple-streams symbols in SB-IMPL
  (sb-impl::s-%charpos
   sb-impl::s-%clear-output

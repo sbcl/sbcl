@@ -19,6 +19,7 @@
 ;;;; function representation" before you seriously mess with this
 ;;;; stuff.
 (declaim (start-block ir1-convert-lambda ir1-convert-lambda-body
+                      ir1-convert-keyword-xep
                       ir1-convert-aux-bindings varify-lambda-arg))
 
 ;;; Return a VAR structure for NAME, filling in info if it is globally
@@ -439,6 +440,26 @@
                                       name)
               res)))))))
 
+(defun key-arg-value-form (var temp)
+  (if (eq (leaf-defined-type var) *universal-type*)
+      temp
+      (wrap-if (policy *lexenv* (plusp safety))
+               '(locally (declare (optimize (safety 1))))
+               `(the* (,(leaf-defined-type var)
+                       :context ,(arg-info-key (lambda-var-arg-info var)))
+                      ,temp))))
+
+(defun key-arg-default-form (var)
+  (let ((default (arg-info-default (lambda-var-arg-info var))))
+    (if (and default
+             (neq default '+keyword-absent+)
+             (neq (lambda-var-type var) *universal-type*))
+        `(the* (,(lambda-var-type var)
+                :use-annotations t
+                :source-form ,(lambda-var-source-form var))
+               ,default)
+        default)))
+
 ;;; Create the MORE-ENTRY function for the OPTIONAL-DISPATCH RES.
 ;;; ENTRY-VARS and ENTRY-VALS describe the fixed arguments. REST is
 ;;; the var for any &REST arg. KEYS is a list of the &KEY arg vars.
@@ -519,17 +540,11 @@
           (collect ((tests))
             (dolist (key keys)
               (let* ((info (lambda-var-arg-info key))
-                     (default (arg-info-default info))
                      (keyword (arg-info-key info))
                      (supplied-p (arg-info-supplied-p info))
                      (supplied-used-p (arg-info-supplied-used-p info))
                      (n-value (gensym "N-VALUE-"))
-                     (n-value-checked (if (eq (leaf-defined-type key) *universal-type*)
-                                          n-value-temp
-                                          (wrap-if (policy *lexenv* (plusp safety))
-                                                   '(locally (declare (optimize (safety 1))))
-                                                   `(the* (,(leaf-defined-type key) :context ,keyword)
-                                                          ,n-value-temp))))
+                     (n-value-checked (key-arg-value-form key n-value-temp))
                      (clause (cond (supplied-p
                                     (let ((n-supplied (gensym "N-SUPPLIED-")))
                                       (temps (list n-supplied
@@ -550,14 +565,7 @@
                   (setq found-allow-p t)
                   (setq clause
                         (append clause `((setq ,n-allowp ,n-value-temp)))))
-                (temps `(,n-value ,(if (and default
-                                            (neq default '+keyword-absent+)
-                                            (neq (lambda-var-type key) *universal-type*))
-                                       `(the* (,(lambda-var-type key)
-                                               :use-annotations t
-                                               :source-form ,(lambda-var-source-form key))
-                                              ,default)
-                                       default)))
+                (temps `(,n-value ,(key-arg-default-form key)))
                 (tests clause)))
 
             (unless allowp
@@ -625,6 +633,64 @@
               (register-entry-point ep res)))))
 
   (values))
+
+;;; Convert the keyword XEP of FUN. Like the main entry, which it calls, it takes
+;;; the keyword arguments by position. It fills in the constant defaults; the
+;;; main entry computes the others.
+;;;
+;;; - For 1..3 keywords, UNBOUND-MARKER indicates absence. Call sites pass the
+;;;   compile-time proxy +KEYWORD-ABSENT+ (which IR2 emits as UNBOUND-MARKER),
+;;;   distinguishing an intentional absent-arg sentinel from a genuine unbound
+;;;   value in the compiler.
+;;; - For >= 4 keywords, one or more N-FIXNUM-BITS-wide bitmasks (including the
+;;;   sign bit) precede the keyword arguments, with bit = 1 meaning unsupplied.
+;;;   (So supplying every keyword passes mask 0.) Call sites pass
+;;;   +KEYWORD-POISON+ for unsupplied slots, which IR2 lowers via POISONING-MOVE
+;;;   (a no-op) so the caller doesn't even move a value into those argument
+;;;   locations; the callee only reads a slot when its mask bit is 0, and the
+;;;   debugger guards those slots via POISONED-KEYWORD-XEP-VAR-P.
+(defun ir1-convert-keyword-xep (fun name)
+  (declare (type optional-dispatch fun))
+  (let* ((*lexenv* (functional-lexenv fun))
+         (*current-path* (optional-dispatch-source-path fun))
+         (*allow-instrumenting* nil)
+         (vars (optional-dispatch-arglist fun))
+         (temps (mapcar (lambda (var) (copy-symbol (leaf-source-name var))) vars))
+         (nreq (optional-dispatch-min-args fun))
+         (required (subseq temps 0 nreq))
+         (masks (make-gensym-list (keyword-xep-mask-count (- (length vars) nreq)))))
+    (collect ((bindings) (key-args))
+      (dolist (mask masks)
+        (bindings `(,mask (truly-the fixnum ,mask))))
+      (loop for key in (nthcdr nreq vars)
+            for temp in (nthcdr nreq temps)
+            for default = (key-arg-default-form key)
+            for value = (key-arg-value-form key temp)
+            for i from 0
+            for missing = (if masks
+                              (multiple-value-bind (word bit)
+                                  (floor i sb-vm:n-fixnum-bits)
+                                `(logbitp ,bit ,(nth word masks)))
+                              `(unbound-marker-p ,temp))
+            do (key-args temp)
+               (cond ((arg-info-supplied-p (lambda-var-arg-info key))
+                      (let ((supplied (gensym)))
+                        (key-args supplied)
+                        (bindings `((,temp ,supplied)
+                                    (if ,missing
+                                        (values ,default nil)
+                                        (values ,value t))))))
+                     ;; Pass on an unbound marker as it is.
+                     ((or masks (neq value temp) (neq default '+keyword-absent+))
+                      (bindings `(,temp (if ,missing ,default ,value))))))
+      (ir1-convert-lambda
+       `(lambda (,@required ,@masks ,@(nthcdr nreq temps))
+          ;; The standard entry point reports the same problems.
+          (declare (muffle-conditions warning compiler-note))
+          (binding* ,(bindings)
+            (%funcall ,(optional-dispatch-main-entry fun)
+                      ,@required ,@(key-args))))
+       :source-name name))))
 
 ;;; This is called by IR1-CONVERT-HAIRY-ARGS when we run into a &REST
 ;;; or &KEY arg. The arguments are similar to that function, but we
@@ -1009,7 +1075,7 @@
              (keyp (ll-kwds-keyp llks))
              ((*lexenv* result-type post-binding-lexenv
                         lambda-list explicit-check source-form
-                        local-policy defined-arg-types lambda-debug-name
+                        local-policy lambda-debug-name
                         top-level-form-p)
               (process-decls decls (append aux-vars vars) nil
                              :binding-form-p t :allow-lambda-list t
@@ -1053,8 +1119,6 @@
                                                  :local-policy local-policy)))))
     (when explicit-check
       (setf (getf (functional-plist res) 'explicit-check) explicit-check))
-    (when defined-arg-types
-      (setf (getf (functional-plist res) 'defined-arg-types) defined-arg-types))
     (setf (functional-inline-expansion res) (or (and (not defun-name) source-form) form))
     (setf (functional-arg-documentation res)
           (if (eq lambda-list :unspecified)
@@ -1394,8 +1458,7 @@
 ;;;    (:UNBOXED return-info on the tail-set), which conflicts with block compilation's
 ;;;    local-call substitution (lp#2131118) and is redundant, because local calls
 ;;;    already pass unboxed floats directly. Keyword XEPs use the ordinary calling
-;;;    convention and rewrite call sites as source transforms, so intra-block calls
-;;;    become direct local calls to the positional XEP.
+;;;    convention.
 ;;;
 ;;; 2. Interpreter: unboxed XEPs are compiler-only, whereas keyword XEPs still record
 ;;;    their specialization in globaldb when interpreted. If called from compiled code,
@@ -1429,6 +1492,39 @@
          ;; To be clear, this final clause is the result of the predicate:
          ;; (ARG-TYPES RESULT-TYPE)
          (cdr (type-specifier type)))))
+
+;;; Return the keyword part of LAMBDA-LIST if it makes sense to create
+;;; a specialization under POLICY, or NIL otherwise.
+(defun keyword-specialization (lambda-list policy &optional specs)
+  (handler-bind ((warning #'muffle-warning))
+    (dolist (spec specs)
+      (when (and (typep spec '(cons (eql optimize)))
+                 (proper-list-p spec))
+        (setq policy (process-optimize-decl spec (%coerce-to-policy policy))))))
+  (multiple-value-bind (llks required optional rest keys)
+      (parse-lambda-list lambda-list :silent t)
+    (declare (ignore optional rest))
+    (let ((nreq (length required))
+          (nkeys (length keys))
+          (keywords (mapcar (lambda (spec) (values (parse-key-arg-spec spec))) keys)))
+      (when (and keys
+                 (not (policy policy (= insert-step-conditions 3)))
+                 (< nreq 1000)
+                 (< nkeys 1000)
+                 (< (+ nreq (* 2 nkeys)) 2000)
+                 (not (logtest llks (lambda-list-keyword-mask '(&optional &rest &more))))
+                 ;; A keyword named :allow-other-keys is too fubar to bother with.
+                 (not (memq :allow-other-keys keywords)))
+        `(&key ,nreq ,@keywords)))))
+
+;;; Number of keywords below which we avoid using a bitmask to specify
+;;; the values, instead preferring to pass an unbound-marker
+(defconstant suppliedp-mask-min-keywords 4)
+
+(defun keyword-xep-mask-count (nkeys)
+  (if (>= nkeys suppliedp-mask-min-keywords)
+      (ceiling nkeys sb-vm:n-fixnum-bits)
+      0))
 
 ;;; Convert LAMBDA as the definition of the global function NAME. Return the
 ;;; function to install, and its specialized XEP if it gets one.
@@ -1470,7 +1566,13 @@
                (setf (functional-documentation fun) (functional-documentation xep))
                (values fun xep)))
             (t
-             (convert lambda))))))
+             (let* ((fun (convert lambda))
+                    (keywords (and #+sb-xc-host nil
+                                   specialize
+                                   (keyword-specialization lambda-list fun))))
+               (values fun
+                       (when keywords
+                         (ir1-convert-keyword-xep fun (specialized-name keywords))))))))))
 
 ;;; %DEFUN is an ordinary function, but a compiled call to it also defines the
 ;;; function for the rest of the file, and the function may have two XEPs.
@@ -1618,8 +1720,7 @@ is potentially harmful to any already-compiled callers using (SAFETY 0)."
 ;;; * a possibly empty list of dynamic extent arguments.
 ;;; The inline lambda will be NIL for a structure accessor, predicate, or copier
 ;;; since those can always be reconstructed from a defstruct description.
-(defun %compiler-defun (name compile-toplevel
-                        &optional inline-lambda extra-info specialization)
+(defun %compiler-defun (name compile-toplevel &optional inline-lambda extra-info)
   (cond (compile-toplevel
          (let ((defined-fun nil))
            (with-single-package-locked-error
@@ -1630,12 +1731,7 @@ is potentially harmful to any already-compiled callers using (SAFETY 0)."
              (let ((names (fun-names-in-this-file *compilation*)))
                (if (hashset-find names name)
                    (warn 'duplicate-definition :name name)
-                   (hashset-insert names name)))
-             #+sb-xc-host (aver (not specialization)) ; not implemented
-             (setf (gethash name (or (specializations *compilation*)
-                                     (setf (specializations *compilation*)
-                                           (make-hash-table :test 'equal))))
-                   specialization))
+                   (hashset-insert names name))))
            ;; I don't know why this is guarded by (WHEN compile-toplevel),
            ;; because regular old %DEFUN is going to call this anyway.
            (%set-inline-expansion name defined-fun inline-lambda extra-info)))

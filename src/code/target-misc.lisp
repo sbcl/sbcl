@@ -163,13 +163,23 @@ the file system."
                      'sb-c::handle-condition-handler))
       (warn 'redefinition-with-defun :name name :new-function def)))
   (sb-c:%compiler-defun name nil inline-lambda extra-info)
-  (let ((specialized-name (and specialized-xep (%fun-name specialized-xep))))
+  (let ((specialized-name
+         (cond (specialized-xep (%fun-name specialized-xep))
+               ;; Compiled callers may pass keywords to an interpreted
+               ;; function by position. REKEYWORDIFYING-CLOSURE handles that.
+               #+(or sb-eval sb-fasteval)
+               ((and (typep def 'interpreted-function)
+                     (not (or inline-lambda (keywordp extra-info)
+                              (eq (info :function :inlinep name) 'notinline))))
+                (awhen (sb-c::interpreted-keyword-specialization def)
+                  `(specialized-xep ,name ,@it))))))
     (setf-fdefinition def name
                       (not (and specialized-xep
                                 (equal (fname-has-specialized-xep-p name)
                                        (cddr specialized-name)))))
+    (when specialized-name
+      (set-fname-specialized-xep-name name specialized-name))
     (when specialized-xep
-      (set-fname-specialized-xep-name name specialized-name)
       (setf (fdefinition specialized-name) specialized-xep)))
   ;; %COMPILER-DEFUN doesn't do this except at compile-time, when it
   ;; also checks package locks. By doing this here we let (SETF
@@ -177,34 +187,6 @@ the file system."
   ;; we frob any existing inline expansions.
   (sb-c::%set-inline-expansion name nil inline-lambda extra-info)
   (sb-c::note-name-defined name :function)
-  name)
-
-(defun %defun-specialized-xep (name def specialized-xep specialization &optional extra-info)
-  (declare (type function def)
-           (type (or function null) specialized-xep))
-  ;; Never install an interpreted function as a specialized XEP (possible if a
-  ;; DEFUN expanded under :COMPILE is evaluated by an interpreter): compiled
-  ;; callers pass unboxed float args or poisoned unsupplied keyword slots, which
-  ;; the interpreter would blindly copy into a heap environment frame.
-  (when (typep specialized-xep 'interpreted-function)
-    (setq specialized-xep nil))
-  (aver (legal-fun-name-p name))
-  (when (and (fboundp name)
-             *type-system-initialized*)
-    (handler-bind (((satisfies sb-c::handle-condition-p)
-                     'sb-c::handle-condition-handler))
-      (warn 'redefinition-with-defun :name name :new-function def)))
-  (let ((specialized-name `(specialized-xep ,name ,@specialization))
-        (clear-old (not (and specialized-xep
-                             (equal (fname-has-specialized-xep-p name) specialization)))))
-    (sb-c:%compiler-defun name nil nil extra-info)
-    (setf-fdefinition def name clear-old)
-    (when (or specialized-xep (eq (car specialization) '&key))
-      (set-fname-specialized-xep-name name specialized-name))
-    (when specialized-xep
-      (setf (fdefinition specialized-name) specialized-xep))
-    (sb-c::%set-inline-expansion name nil nil extra-info)
-    (sb-c::note-name-defined name :function))
   name)
 
 (macrolet

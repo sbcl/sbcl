@@ -352,29 +352,76 @@
                                ',two-arg))))))
   (def))
 
+;;; If COMBINATION passes only keywords in KEYS after the first NREQ arguments,
+;;; then make it pass them by position, as the XEP for KEYS expects.
+;;; LTN-DEFAULT-CALL annotates the arguments which this drops.
+(defun pass-keywords-by-position (combination nreq keys)
+  (let* ((args (combination-args combination))
+         (supplied (nthcdr nreq args))
+         (nkeys (length keys))
+         (nmasks (keyword-xep-mask-count nkeys))
+         (masks (make-list nmasks :initial-element -1))
+         (values (make-array nkeys :initial-element nil)))
+    (flet ((ref (constant)
+             (values (insert-ref-before constant combination))))
+      (when (and (>= (length args) nreq)
+                 (evenp (length supplied))
+                 (loop for (key value) on supplied by #'cddr
+                       for index = (and (constant-lvar-p key)
+                                        (position (lvar-value key) keys))
+                       always index
+                       ;; The leftmost one wins.
+                       do (unless (aref values index)
+                            (setf (aref values index) value)
+                            (when masks
+                              (multiple-value-bind (word bit)
+                                  (floor index sb-vm:n-fixnum-bits)
+                                (setf (nth word masks)
+                                      (logandc2 (nth word masks)
+                                                (if (= bit sb-vm:n-positive-fixnum-bits)
+                                                    most-negative-fixnum
+                                                    (ash 1 bit)))))))))
+        (setf (combination-args combination)
+              (append (subseq args 0 nreq)
+                      (mapcar (lambda (mask) (ref (find-constant mask))) masks)
+                      (map 'list (lambda (value)
+                                   (or value
+                                       ;; Compiled references to these are
+                                       ;; special, so find them by name.
+                                       (ref (find-free-var (if masks
+                                                               '+keyword-poison+
+                                                               '+keyword-absent+)))))
+                           values)))
+        t))))
+
 (defun rewrite-full-call (combination)
-  (case (combination-kind combination)
-    (:known
-     (let ((rewrite (fun-info-rewrite-full-call (combination-fun-info combination))))
-       (when rewrite
-         (let ((new (funcall rewrite combination)))
-           (when new
-             (change-full-call combination new :full-call nil))))))
-    (:full
-     (let* ((combination-name (lvar-fun-name (combination-fun combination) t))
-            (specialization
-             (or (fname-call-specialization combination-name)
-                 (let ((specialized-name (assoc 'specialized-xep
-                                                (lexenv-user-data (node-lexenv combination)))))
-                   (when (eq (cadr specialized-name) combination-name)
-                     (cddr specialized-name))))))
-       (when (and specialization
-                  (neq (car specialization) '&key)
-                  (= (length (combination-args combination))
-                     (length (first specialization)))
-                  (not (fun-lexically-notinline-p combination-name (node-lexenv combination))))
-         (change-full-call combination
-                           `(specialized-xep ,combination-name ,@specialization)))))))
+  (let ((info (combination-fun-info combination)))
+    (cond ((not (memq (combination-kind combination) '(:known :full))))
+          ((and info (fun-info-rewrite-full-call info))
+           (let ((new (funcall (fun-info-rewrite-full-call info) combination)))
+             (when new
+               (change-full-call combination new :full-call nil))))
+          ;; This won't be a real call.
+          ((and info (fun-info-ir2-convert info)))
+          ((ref-p (lvar-uses (combination-fun combination)))
+           (let* ((combination-name (lvar-fun-name (combination-fun combination) t))
+                  (specialization
+                    (or (fname-call-specialization combination-name)
+                        (let ((specialized-name (assoc 'specialized-xep
+                                                       (lexenv-user-data (node-lexenv combination)))))
+                          (when (eq (cadr specialized-name) combination-name)
+                            (cddr specialized-name))))))
+             (when (and specialization
+                        (not (fun-lexically-notinline-p combination-name (node-lexenv combination)))
+                        (if (eq (car specialization) '&key)
+                            (and (not (policy combination (= insert-step-conditions 3)))
+                                 (pass-keywords-by-position combination
+                                                            (second specialization)
+                                                            (cddr specialization)))
+                            (= (length (combination-args combination))
+                               (length (first specialization)))))
+               (change-full-call combination
+                                 `(specialized-xep ,combination-name ,@specialization))))))))
 
 ;;; The %other-pointer-subtype-p optimizer in ir2opt combines multiple
 ;;; checks for other-pointer into a single widetag load.

@@ -295,6 +295,26 @@
     (interpreted-function (sb-interpreter:%fun-ftype function))
     (t (%simple-fun-type (%fun-fun function)))))
 
+(defun keyword-xep-ftype (stem tail)
+  (let* ((nmandatory (cadr tail))
+         (nkeys (length (cddr tail)))
+         (nmasks (keyword-xep-mask-count nkeys))
+         (stem-type (global-ftype stem))
+         (good-stem-p (and (fun-type-p stem-type)
+                           (not (fun-type-wild-args stem-type))
+                           (null (fun-type-optional stem-type))
+                           (= (length (fun-type-required stem-type))
+                              nmandatory))))
+    (make-fun-type
+     :required (append (if good-stem-p
+                           (fun-type-required stem-type)
+                           (make-list nmandatory :initial-element *universal-type*))
+                       (make-list nmasks :initial-element (specifier-type 'fixnum))
+                       (make-list nkeys :initial-element *universal-type*))
+     :returns (if (fun-type-p stem-type)
+                  (fun-type-returns stem-type)
+                  *wild-type*))))
+
 (defun ftype-from-definition (name)
   (when (typep name '(cons (eql specialized-xep)))
     (return-from ftype-from-definition

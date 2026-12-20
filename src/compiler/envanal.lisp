@@ -312,16 +312,20 @@
                    (policy node (= safety 0))))
       (dolist (arg-spec dxable-args)
         (when (symbolp arg-spec)
-          ;; If there are keywords, we had better have a FUN-TYPE
-          (let ((fun-type (lvar-type (combination-fun node))))
-            ;; Can't do anything unless we can ascertain where
-            ;; the keyword arguments start.
-            (when (fun-type-p fun-type)
-              (let* ((keys-index
-                       (+ (length (fun-type-required fun-type))
-                          (length (fun-type-optional fun-type))))
-                     (keywords-supplied
-                       (nthcdr keys-index (combination-args node))))
+          ;; Can't do anything unless we can ascertain where
+          ;; the keyword arguments start.
+          (let* ((fun-type (lvar-type (combination-fun node)))
+                 (specialization (fname-call-specialization fun-name))
+                 (keys-index
+                   (cond ((fun-type-p fun-type)
+                          (+ (length (fun-type-required fun-type))
+                             (length (fun-type-optional fun-type))))
+                         ;; A keyword XEP takes only required arguments first.
+                         ((eq (car specialization) '&key)
+                          (second specialization)))))
+            (when keys-index
+              (let ((keywords-supplied
+                      (nthcdr keys-index (combination-args node))))
                 ;; Everything in a keyword position needs to be
                 ;; constant.
                 (loop

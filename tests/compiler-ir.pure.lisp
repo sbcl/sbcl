@@ -1391,3 +1391,23 @@
                                                         (inner (1+ j) sum (+ (* n 10) d))
                                                         (outer (1+ j) (+ sum n))))))
                                          (outer 0 0))))))))
+
+(declaim (ftype (function (fixnum &key (:a fixnum)) fixnum) checked-by-callee))
+(defun checked-by-callee (x &key (a 0))
+  (declare (fixnum x a))
+  (+ x a))
+
+(with-test (:name :keyword-callee-checks-arguments
+            :skipped-on :interpreter)
+  (assert (zerop (count-type-checks
+                  '(lambda (x) (checked-by-callee (the fixnum x))))))
+  (assert (zerop (count-type-checks
+                  '(lambda (x) (checked-by-callee (the fixnum x) :a 1)))))
+  (assert (zerop (count-type-checks
+                  '(lambda (x y)
+                    (checked-by-callee (the fixnum x) :a (the fixnum y))))))
+  (checked-compile-and-assert ()
+      '(lambda (x y) (checked-by-callee (the fixnum x) :a y))
+    ((1 2) 3)
+    ((nil 2) (condition 'type-error))
+    ((1 nil) (condition 'type-error))))

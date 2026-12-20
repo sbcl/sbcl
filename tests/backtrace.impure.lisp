@@ -467,27 +467,23 @@
                     `((bt.7.3 :key ,*unused-argument*))))
 
 (with-test (:name (:backtrace :unused-key-with-supplied-p :specialized-xep))
-  ;; With < 4 keywords, the incoming param is tested for UNBOUND-MARKER so at
-  ;; default debug the real supplied value is still live and shown in backtraces.
   (assert-backtrace (lambda () (bt.8.1 :key :value))
-                    '(((bt.8.1 :key :value) ()))
+                    `(((bt.8.1 :key ,*unused-argument*) ()))
                     :details t)
   (assert-backtrace (lambda () (bt.8.1))
                     '(((bt.8.1) ()))
                     :details t)
   (assert-backtrace (lambda () (bt.8.2 :key :value))
-                    `(((bt.8.2 :key ,*unavailable-argument*) ()))
+                    `(((bt.8.2 :key ,*unused-argument*) ()))
                     :details t)
   (assert-backtrace (lambda () (bt.8.3 :key :value))
-                    `(((bt.8.3 :key ,*unavailable-argument*) ()))
+                    `(((bt.8.3 :key ,*unused-argument*) ()))
                     :details t)
-  ;; With >= 4 keywords, supplied-p is carried in the unsupplied bitmask so an
-  ;; ignored keyword parameter is deleted (:deleted -> #<unused argument>).
   (assert-backtrace (lambda () (bt.9.1 :k1 :value :k3 3))
-                    `(((bt.9.1 :k1 ,*unused-argument* :k3 3) ()))
+                    `(((bt.9.1 :k1 ,*unused-argument* :k2 nil :k3 3 :k4 nil) ()))
                     :details t)
   (assert-backtrace (lambda () (bt.9.1 :k3 3))
-                    '(((bt.9.1 :k3 3) ()))
+                    '(((bt.9.1 :k2 nil :k3 3 :k4 nil) ()))
                     :details t))
 
 (with-test (:name (:backtrace :unsupplied-key :computed-default))

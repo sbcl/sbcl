@@ -523,3 +523,16 @@
    :load t)
   (assert (null (sb-int:fname-has-specialized-xep-p 'blk-unboxed-fn)))
   (assert (= (blk-unboxed-caller 3.0d0) 6.0d0)))
+
+(with-test (:name :stale-keyword-xep)
+  (let ((definitions '((defun stale-xep-entry () (stale-xep-callee 1 :b 2))
+                       (defun stale-xep-callee (x &key b) (list x b)))))
+    (ctu:file-compile definitions :load t)
+    (assert (sb-int:fname-has-specialized-xep-p 'stale-xep-callee))
+    (ctu:file-compile `((declaim (start-block stale-xep-entry))
+                        ,@definitions
+                        (declaim (end-block)))
+                      :block-compile :specified
+                      :load t
+                      :before-load (lambda () (fmakunbound 'stale-xep-callee)))
+    (assert (equal (funcall 'stale-xep-entry) '(1 2)))))

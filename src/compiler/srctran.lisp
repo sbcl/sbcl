@@ -8706,7 +8706,7 @@
                       ;; might modify the list destructively, the using the context
                       ;; isn't good anywhere else either.
                       (lvar-fun-is (combination-fun dest)
-                                   '(%rest-values %rest-ref %rest-kw-arg %rest-length
+                                   '(%rest-values %rest-ref %rest-length
                                      %rest-null %rest-true %rest-listify %rest-elt))
                       ;; If the home lambda is different and isn't DX, it might
                       ;; escape -- in which case using the more context isn't safe.

@@ -374,16 +374,6 @@
 ;;; If only (B) is stored, then this is a DXABLE-ARGS.
 ;;; If both, this is an INLINING-DATA.
 (define-info-type (:function :inlining-data)
-  :default (lambda (name)
-             (when (typep name '(cons (eql specialized-xep)))
-               (let ((data (info :function :inlining-data (second name))))
-                 (when (typep data 'sb-c::dxable-args)
-                   (let ((list (sb-c::dxable-args-list data)))
-                     (sb-c::make-dxable-args
-                      (cond #-sb-xc-host
-                            ((eq (third name) '&key)
-                             (keyword-xep-dxable-args name list))
-                            (t list))))))))
   :type-spec (or list sb-c::dxable-args sb-c::inlining-data))
 
 ;;; This specifies whether this function may be expanded inline. If
@@ -419,13 +409,7 @@
 
 ;;; If a function is "known" to the compiler, then this is a FUN-INFO
 ;;; structure containing the info used to special-case compilation.
-(define-info-type (:function :info) :type-spec (or sb-c::fun-info null)
-  ;; A keyword-specialized XEP won't be created for a function having any "magic"
-  ;; in its IR1 info other than possibly (FOLDABLE FLUSHABLE). Therefore, if info
-  ;; exists for the unspecialized name, take it.
-  :default (lambda (name)
-             (and (typep name '(cons (eql specialized-xep))) (eq (caddr name) '&key)
-                  (values (info :function :info (second name))))))
+(define-info-type (:function :info) :type-spec (or sb-c::fun-info null))
 
 ;;; For PCL code walker
 (define-info-type (:function :walker-template) :type-spec (or list symbol))

@@ -2457,6 +2457,39 @@
           (intern (debug-var-name debug-var) package))
         (make-symbol (debug-var-name debug-var)))))
 
+;;; Return T if DEBUG-VAR in FRAME is an incoming keyword parameter of a
+;;; mask-using SPECIALIZED-XEP whose slot may be uninitialized (poisoned)
+;;; because the corresponding unsupplied-mask bit is set or the mask
+;;; variable is not validly readable at FRAME's code location.
+(defun poisoned-keyword-xep-var-p (debug-var frame)
+  (binding* ((df (frame-debug-fun frame))
+             (nil (and (compiled-debug-fun-p df) (compiled-debug-var-p debug-var))
+                  :exit-if-null)
+             (name (debug-fun-name df))
+             (nil (keyword-xep-name-p name) :exit-if-null)
+             (n-req (fourth name))
+             (nkeys (length (xep-name-keys name)))
+             (nmasks (keyword-xep-mask-count nkeys))
+             (nil (and (typep n-req 'index) (plusp nmasks)) :exit-if-null)
+             (ll (handler-case (compiled-debug-fun-lambda-list df)
+                   (lambda-list-unavailable () nil)))
+             (offset (if (eq (debug-fun-kind df) :external) 1 0))
+             (kw-start (+ offset n-req nmasks)))
+    ;; Once we know this frame is a mask-using keyword XEP, the conservative assumption,
+    ;; if we cannot inspect a lambda list, is that DEBUG-VAR is *not* OK to read.
+    (when (or (null ll) (/= (length ll) (+ kw-start nkeys)))
+      (return-from poisoned-keyword-xep-var-p t))
+    (binding* ((pos (position debug-var ll :start kw-start) :exit-if-null)
+               ((quo rem) (floor (- pos kw-start) sb-vm:n-fixnum-bits))
+               (mask-var (nth (+ offset n-req quo) ll))
+               (loc (frame-code-location frame)))
+      ;; It is not a readable location if any of these are true:
+      (or (not (compiled-debug-var-p mask-var)) ; no compiled-debug-var
+          (neq (compiled-debug-var-validity mask-var loc) :valid) ; not valid
+          (let ((mask (access-compiled-debug-var-slot mask-var frame)))
+            (or (not (fixnump mask)) ; not a good mask
+                (logbitp rem mask))))))) ; not supplied
+
 ;;; Returns the value stored for DEBUG-VAR in frame. The value may be
 ;;; invalid. This is SETFable.
 (defun debug-var-value (debug-var frame)

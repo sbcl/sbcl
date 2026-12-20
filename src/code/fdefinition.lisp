@@ -371,6 +371,158 @@
            :format-control "~S is not acceptable to ~S."
            :format-arguments (list object setter))))
 
+(eval-when (:compile-toplevel :execute) ; don't need post-build
+  (sb-xc:defmacro xep-name-keys (xep-name)
+    ;; If CDDDDR isn't my favorite function, I don't know what is!
+    `(the list (cddddr ,xep-name))))
+
+(defun keyword-xep-name-p (name)
+  (and (typep name '(cons (eql specialized-xep))) (eq (third name) '&key)))
+
+;;; Redirect a positionalized keyword-accepting XEP back to its normal name.
+;;; This is for ENCAPSULATE and/or redefinition. Callers which have already been
+;;; compiled to use the specialized XEP go through this trampoline which spreads the
+;;; arguments back out into a keyword/value property list. Then we apply the regular
+;;; function stored in its plain name (the symbol).
+;;; Technically, it is called with MULTIPLE-VALUE-CALL, but logically it is APPLY
+;;; on a reconstituted list.
+(defun rekeywordifying-stub (specialized-name)
+  (destructuring-bind (name key nrequired . keywords) (cdr specialized-name)
+    (aver (eq key '&key))
+    (let* ((nkeywords (length keywords))
+           (nmasks (keyword-xep-mask-count nkeywords))
+           (req-args (loop for i below nrequired
+                           collect (make-symbol (format nil "A~D" i))))
+           (masks (loop for i below nmasks collect (make-symbol (format nil "U~D" i))))
+           (key-args (loop for i from 0 below nkeywords
+                           collect (make-symbol (format nil "K~D" i)))))
+      `(lambda (,@req-args ,@masks ,@key-args)
+         (declare (sb-c::lambda-for-defun ,specialized-name)
+                  (notinline ,name) (fixnum ,@masks)
+                  (muffle-conditions warning compiler-note)
+                  (optimize inhibit-warnings))
+         (multiple-value-call
+           #',name ,@req-args
+           ,@(loop for a in key-args for k in keywords for i from 0
+                   collect
+               (multiple-value-bind (quo rem) (floor i sb-vm:n-fixnum-bits)
+                 `(if ,(if masks `(logbitp ,rem ,(nth quo masks)) `(unbound-marker-p ,a))
+                      (values)
+                      (values ',k ,a)))))))))
+
+;;; Return a closure that redirects a keyword-specialized XEP back to its
+;;; unspecialized XEP. This is very similar in concept to REKEYWORDIFYING-STUB,
+;;; but has advantages:
+;;;   - it does not need to compile anything, consequently it is safe to call
+;;;     with locks held, and can be installed instantly.
+;;; and disadvantages:
+;;;   - it uses a &MORE arg, it stack-conses its outgoing args, and can not tail-call
+;;;     the callee.  It could, in theory, but it would heap-cons the outgoing args.
+;;;
+;;; Keyword-specialized XEP fdefns maintain an invariant that unboxed XEPs do not:
+;;; once created, they are permanently FBOUNDP (never unbound, and direct FMAKUNBOUND
+;;; is disallowed). Two things require this:
+;;;   1. Unsupplied keyword slots may be uninitialized ("poisoned") stack words.
+;;;      Because callers pass NARGS, reaching undefined-tramp on an unbound fdefn
+;;;      would let the debugger inspect/print those poisoned argument slots. Going
+;;;      through a stub/closure ensures only actually supplied arguments are read
+;;;      before signaling a normal UNDEFINED-FUNCTION on the unspecialized stem.
+;;;   2. Unlike compiler-only unboxed XEPs, interpreted DEFUNs advertise keyword
+;;;      specializations without eagerly compiling an XEP. Installing this closure
+;;;      at FIND-OR-CREATE-FDEFN time handles interpreted callees, forward
+;;;      references, and recursive calls during LOAD with no separate lazy
+;;;      materialization machinery.
+;;; Compiled stubs (REKEYWORDIFYING-STUB) are still used on redefinition and
+;;; ENCAPSULATE because they preserve tail-callability and avoid stack-consing.
+(defun rekeywordifying-closure
+    ;; specialized-name matches (SPECIALIZED-XEP <name> &KEY <n> . <list>)
+    (specialized-name &aux (unspecialized-name (second specialized-name))
+                           (unspecialized-fdefn
+                            (find-or-create-fdefn unspecialized-name))
+                           (symbols (coerce (xep-name-keys specialized-name) 'vector))
+                           (nfixed (the (mod 1000) (fourth specialized-name))))
+  (macrolet
+      ((stuff (val) ; the verb STUFF, not the noun, if you're wondering
+         `(progn (setq tail (cdr tail)) (rplaca tail ,val)))
+       (stuffpair (val key &optional (test '(unbound-marker-p x)))
+         `(let ((x ,val))
+            (unless ,test
+              (stuff ,key)
+              (stuff x))))
+       (stub (&body body)
+         `(lambda (&rest args)
+            (sb-int:dx-let ((new-args (make-list (1+ total))))
+              (let ((tail new-args))
+                ;; Remember: specialized XEPs are always called with a correct
+                ;; argument count. It is impossible to overrun NEW-ARGS.
+                (dotimes (i nfixed) (stuff (fast-&rest-nth i args)))
+                ,@body
+                (rplacd tail nil) ; terminate the list
+                ;; Because NEW-ARGS are in my frame, it can't be re-used until
+                ;; the called function returns. So this is not truly a tail-call.
+                (apply (sb-c:safe-fdefn-fun unspecialized-fdefn) (cdr new-args)))))))
+    ;; KEYWORD-SPECIALIZATION refuses an absurdly large number of args in total.
+    (let* ((nkeys (the (integer 1 999) (length symbols)))
+           (total (the (mod 2000) (+ nfixed (* 2 nkeys)))))
+      ;; Only the closures, not this entire function, want 0 safety/debug.
+      (declare (optimize (debug 0) (safety 0)))
+      ;; Stitch together an arglist for the unspecialized function
+      (cond
+        ((<= nkeys 3)
+         (let ((k1 (aref symbols 0))
+               (k2 (if (> nkeys 1) (aref symbols 1)))
+               (k3 (if (> nkeys 2) (aref symbols 2))))
+           (case nkeys
+             (1 (stub (stuffpair (fast-&rest-nth (+ nfixed 0) args) k1)))
+             (2 (stub (stuffpair (fast-&rest-nth (+ nfixed 0) args) k1)
+                      (stuffpair (fast-&rest-nth (+ nfixed 1) args) k2)))
+             (3 (stub (stuffpair (fast-&rest-nth (+ nfixed 0) args) k1)
+                      (stuffpair (fast-&rest-nth (+ nfixed 1) args) k2)
+                      (stuffpair (fast-&rest-nth (+ nfixed 2) args) k3))))))
+        ((> nkeys sb-vm:n-fixnum-bits) ; >1 mask word
+         (let ((nmasks (ceiling nkeys sb-vm:n-fixnum-bits)))
+           (stub
+            (let* ((mask-index nfixed)
+                   (mask-bit 0)
+                   (mask (truly-the fixnum (fast-&rest-nth nfixed args)))
+                   (start (+ nfixed nmasks)))
+              (dotimes (i nkeys)
+                (unless (logbitp mask-bit mask)
+                  (stuffpair (fast-&rest-nth (+ start i) args) (aref symbols i) nil))
+                (incf mask-bit)
+                (when (= mask-bit sb-vm:n-fixnum-bits)
+                  ;; load a new mask word except if we're at the end
+                  (setq mask-bit 0)
+                  (incf mask-index)
+                  (when (< mask-index start)
+                    (setq mask (truly-the fixnum (fast-&rest-nth mask-index args))))))))))
+        (t ; >= 4 and <= n-fixnum-bits keywords, 1 mask word
+         (stub
+          (let ((mask (truly-the fixnum (fast-&rest-nth nfixed args)))
+                (start (1+ nfixed)))
+            (dotimes (i nkeys)
+              (unless (oddp mask)
+                (stuffpair (fast-&rest-nth (+ start i) args) (aref symbols i) nil))
+              (setq mask (ash mask -1))))))))))
+
+;;; Return a lambda expression which will be fbound to SPECIALIZED-NAME and which
+;;; trampolines to the global -unspecialized- function. This redirects specialized
+;;; call sites when the function is redefined or encapsulated.
+(defun stub-lexpr-for-specialized-name (specialized-name)
+  (destructuring-bind (name . specialization) (cdr specialized-name)
+    (cond ((eq (car specialization) '&key)
+           (rekeywordifying-stub specialized-name))
+          (t
+           (let ((vars (loop for arg in (car specialization)
+                             for i from 0
+                             collect (make-symbol (format nil "A~a" i)))))
+             `(lambda ,vars
+                (declare (sb-c::lambda-for-defun ,specialized-name)
+                         (notinline ,name)
+                         (muffle-conditions warning)
+                         (optimize inhibit-warnings))
+                (funcall #',name ,@vars)))))))
+
 (defun remove-specialized-xep (name &optional (clear-info t))
   (binding* ((holder (info :function :specialized-xep name) :exit-if-null)
              (specialization (specxep-info-specialization holder)))

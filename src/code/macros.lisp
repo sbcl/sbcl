@@ -105,64 +105,6 @@ tree structure resulting from the evaluation of EXPRESSION."
               (examine var keyword))))
         (nreverse caller-dxable)))))
 
-;;; Return a lambda expression which will be fbound to SPECIALIZED-NAME and which
-;;; trampolines to the global -unspecialized- function. This redirects specialized
-;;; call sites when the function is redefined or encapsulated.
-(defun stub-lexpr-for-specialized-name (specialized-name)
-  (destructuring-bind (name . specialization) (cdr specialized-name)
-    (cond #-sb-xc-host
-          ((eq (car specialization) '&key)
-           (rekeywordifying-stub specialized-name))
-          (t
-           (let ((vars (loop for arg in (car specialization)
-                             for i from 0
-                             collect (make-symbol (format nil "A~a" i)))))
-             `(lambda ,vars
-                (declare (sb-c::lambda-for-defun ,specialized-name)
-                         (notinline ,name)
-                         (muffle-conditions warning)
-                         (optimize inhibit-warnings))
-                (funcall #',name ,@vars)))))))
-
-;;; If the function NAME gets a keyword XEP, then return the forms which define
-;;; both functions.
-#-sb-xc-host
-(defun expand-defun-with-keyword-xep (name lambda-list forms decls doc env lambda extra-info)
-  (let* ((ll-parts (multiple-value-call #'list
-                     (parse-lambda-list lambda-list :silent t)))
-         ;; Checking for a non-eval compiler LEXENV rather than (BOUNDP '*COMPILATION*)
-         ;; avoids leaking an enclosing COMPILE-FILE's *COMPILATION* into nested
-         ;; interpreted EVAL / EVAL-WHEN (:COMPILE-TOPLEVEL) forms (under both
-         ;; sb-fasteval and sb-eval, whose EVAL-LEXENV inherits from LEXENV),
-         ;; while still recognizing top-level COMPILE-FILE (where ENV is #<NULL-LEXENV>)
-         ;; and COMPILE / COMPILE-FILE invoked under *EVALUATOR-MODE* = :INTERPRET.
-         (compiler-env-p
-          (and (typep env 'sb-kernel:lexenv)
-               #+sb-eval (not (typep env 'sb-eval::eval-lexenv))))
-         (compile-p (or compiler-env-p
-                        (and #+sb-eval (not (typep env 'sb-eval::eval-lexenv))
-                             (eq *evaluator-mode* :compile))))
-         (entry-points
-          (and compiler-env-p
-               (not sb-c::*compile-time-eval*)
-               (boundp 'sb-c:*compilation*)
-               (eq (sb-c::block-compile sb-c:*compilation*) t)
-               (sb-c::entry-points sb-c:*compilation*)))
-         (specialization
-          (and (or (null entry-points) (member name entry-points :test #'equal))
-               (not (info :function :source-transform name))
-               (neq (info :function :inlinep name) 'notinline)
-               (keyword-specialized-xep-p ll-parts name env decls))))
-    (when specialization
-      `((eval-when (:compile-toplevel)
-          (sb-c:%compiler-defun ',name t nil ,extra-info ',specialization))
-        ,(if compile-p
-             (keyword-to-boa-defun name lambda-list ll-parts
-                                   `(specialized-xep ,name ,@specialization)
-                                   decls doc forms nil extra-info)
-             `(%defun-specialized-xep ',name #',lambda nil ',specialization
-                                      ,@(when extra-info `(,extra-info))))))))
-
 ;;; Expand into the definition of the global function NAME. If DEFSTRUCT made
 ;;; the function, then SNIPPET says what kind of function it is.
 (defun expand-defun (name lambda-list body env &optional snippet)
@@ -190,22 +132,18 @@ tree structure resulting from the evaluation of EXPRESSION."
                 inline-lambda))
              (info (cond (extra-info
                           `(,(and inline-lambda `',inline-lambda) ',extra-info))
-                         (inline-lambda `(',inline-lambda))))
-             (lambda `(lambda ,lambda-list
-                        (declare (sb-c::lambda-for-defun ,name))
-                        ,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
-                        ;; Maybe kill docstring, but only under the cross-compiler.
-                        #-(and (not sb-doc) sb-xc-host) ,@(when doc (list doc))
-                        ,@lambda-guts))
-             (definition `(%defun ',name #',lambda ,@info)))
+                         (inline-lambda `(',inline-lambda)))))
     `(progn
-       ,@(or #-sb-xc-host
-             (unless (or snippet inline-lambda)
-               (expand-defun-with-keyword-xep name lambda-list forms decls doc env lambda
-                                              (and extra-info `',extra-info)))
-             `((eval-when (:compile-toplevel)
-                 (sb-c:%compiler-defun ',name t ,@info))
-               ,definition))
+       (eval-when (:compile-toplevel)
+         (sb-c:%compiler-defun ',name t ,@info))
+       (%defun ',name
+               #'(lambda ,lambda-list
+                   (declare (sb-c::lambda-for-defun ,name))
+                   ,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
+                   ;; Maybe kill docstring, but only under the cross-compiler.
+                   #-(and (not sb-doc) sb-xc-host) ,@(when doc (list doc))
+                   ,@lambda-guts)
+               ,@info)
        ;; This warning, if produced, comes after the DEFUN happens.
        ;; When compiling, there's no real difference, but when interpreting,
        ;; if there is a handler for style-warning that nonlocally exits,

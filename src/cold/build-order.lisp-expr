@@ -582,7 +582,6 @@
  #+avx2 ("src/compiler/{arch}/target-avx2-insts" :not-host)
 
  ("src/code/debug" :not-host)
- ("src/compiler/keytran" :not-host)
 
  ("src/code/octets" :not-host)
  ("src/code/external-formats/enc-basic" :not-host)

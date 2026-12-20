@@ -1217,6 +1217,48 @@ See PRINT-BACKTRACE for a description of the arguments."
                    (not (fun-type-optional type)))
           (length (fun-type-required type)))))))
 
+;;; Decode incoming full-call-site arguments for a keyword-specialized XEP
+;;; without reading poisoned unsupplied keyword slots.
+(defun call-site-keyword-xep-args (frame debug-fun pointer
+                                   &aux (name (sb-di:debug-fun-name debug-fun)))
+  (unless (keyword-xep-name-p name)
+    (return-from call-site-keyword-xep-args (values nil nil)))
+  (let* ((n-req (the index (fourth name)))
+         (keywords (xep-name-keys name))
+         (nkeys (length keywords))
+         (escaped (sb-di::compiled-frame-escaped frame))
+         (nmasks (keyword-xep-mask-count nkeys))
+         (masks (when (plusp nmasks) (make-array nmasks))))
+    (collect ((result))
+      (dotimes (i n-req)
+        (result (sb-di::sub-access-debug-var-slot
+                 pointer (sb-c:standard-arg-location-sc i) escaped)))
+      (dotimes (i nmasks)
+        (setf (svref masks i)
+              (sb-di::sub-access-debug-var-slot
+               pointer (sb-c:standard-arg-location-sc (+ n-req i)) escaped)))
+      (loop for key in keywords
+            for i from 0
+            for arg-idx from (+ n-req nmasks)
+            when masks
+            do (multiple-value-bind (quo rem) (floor i sb-vm:n-fixnum-bits)
+                 (let ((mask (svref masks quo)))
+                   (cond ((not (fixnump mask))
+                          (result key (make-unprintable-object "unavailable argument")))
+                         ((logbitp rem mask)) ; unsupplied
+                         (t
+                          (result key
+                                  (sb-di::sub-access-debug-var-slot
+                                   pointer (sb-c:standard-arg-location-sc arg-idx)
+                                   escaped))))))
+            else do
+            (let ((val (sb-di::sub-access-debug-var-slot
+                        pointer (sb-c:standard-arg-location-sc arg-idx)
+                        escaped)))
+              (unless (unbound-marker-p val)
+                (result key val))))
+      (values (result) t))))
+
 ;;; Return the arguments to display for the call to D-FUN about to be
 ;;; made at the call site CODE-LOCATION in FRAME.  A local call has
 ;;; moved the arguments into the callee's frame before the call
@@ -1270,14 +1312,6 @@ See PRINT-BACKTRACE for a description of the arguments."
   ;; entry point, so every incoming value is in its argument-passing location.
   (when (sb-di::all-args-available-p frame)
     (return-from frame-args-as-list (early-frame-args frame limit)))
-  (handler-case
-      (multiple-value-bind (kw-args handled-p)
-          (keyword-xep-frame-args-as-list frame (sb-di:frame-debug-fun frame) limit)
-        (when handled-p
-          (return-from frame-args-as-list kw-args)))
-    (sb-di:lambda-list-unavailable ()
-      (return-from frame-args-as-list
-        (make-unprintable-object "unavailable lambda list"))))
   (handler-case
       (let ((location (sb-di:frame-code-location frame))
             (reversed-result nil))
@@ -1365,8 +1399,10 @@ See PRINT-BACKTRACE for a description of the arguments."
 
 (defun clean-frame-call (frame argument-limit name method-frame-style info)
   (let ((args (frame-args-as-list frame argument-limit)))
-    (when (typep name '(cons (or (eql sb-pcl::gf-dispatch)
-                              (eql specialized-xep))))
+    (when (and (typep name '(cons (or (eql sb-pcl::gf-dispatch)
+                                      (eql specialized-xep))))
+               ;; A keyword XEP's arguments don't look like the function's.
+               (not (keyword-xep-name-p name)))
       (setf name (cadr name)))
     (cond ((typep name '(cons (eql sb-pcl::fast-method)))
            (clean-fast-method name args method-frame-style info))
@@ -2200,10 +2236,6 @@ forms that explicitly control this kind of evaluation.")
   (when (sb-di::all-args-available-p *current-frame*)
     (return-from arg
       (early-frame-nth-arg n *current-frame*)))
-  (multiple-value-bind (val handled-p)
-      (keyword-xep-frame-nth-arg *current-frame* n)
-    (when handled-p
-      (return-from arg val)))
   (multiple-value-bind (var lambda-var-p)
       (nth-arg n (handler-case (frame-lambda-list *current-frame*)
                    (sb-di:lambda-list-unavailable ()

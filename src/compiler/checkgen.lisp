@@ -304,8 +304,12 @@
               (cast-context cast)))
            (checkable
              (cond ((and (basic-combination-p dest)
-                         (not (fname-call-specialization
-                                    (lvar-fun-name (basic-combination-fun dest))))
+                         ;; Unboxed XEPs don't check their arguments.
+                         (let ((specialization
+                                 (fname-call-specialization
+                                  (lvar-fun-name (basic-combination-fun dest)))))
+                           (or (not specialization)
+                               (eq (car specialization) '&key)))
                          (or (not (basic-combination-fun-info dest))
                              ;; fixed-args functions do not check their arguments.
                              (not (ir1-attributep (fun-info-attributes (basic-combination-fun-info dest))

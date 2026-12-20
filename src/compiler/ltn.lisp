@@ -217,11 +217,12 @@
 (defun ltn-default-call (call)
   (declare (type combination call))
   (let ((kind (basic-combination-kind call))
-        (info (basic-combination-fun-info call)))
+        (info (basic-combination-fun-info call))
+        (args (basic-combination-args call)))
 
     (rewrite-full-call call)
 
-    (dolist (arg (basic-combination-args call))
+    (dolist (arg (union (basic-combination-args call) args))
       (unless (lvar-info arg)
         (setf (lvar-info arg)
               (make-ir2-lvar (primitive-type (lvar-type arg)))))
@@ -1036,13 +1037,14 @@
         (ltn-default-call call)
         (when (let ((funleaf (environment-lambda (node-environment call)))
                     (name (lvar-fun-name (combination-fun call))))
+                (when (typep name '(cons (eql specialized-xep)))
+                  (setq name (second name)))
                 (and (leaf-has-source-name-p funleaf)
                      (eq name (leaf-source-name funleaf))
                      (not (static-fdefn-p name))
-                     (let ((info (basic-combination-fun-info call)))
-                       (not (or (fun-info-ir2-convert info)
-                                (ir1-attributep (fun-info-attributes info)
-                                                recursive))))))
+                     (not (or (fun-info-ir2-convert info)
+                              (ir1-attributep (fun-info-attributes info)
+                                              recursive)))))
           (let ((*compiler-error-context* call))
             (compiler-warn "~@<recursion in known function definition~2I ~
                             ~_policy=~S ~_arg types=~S~:>"

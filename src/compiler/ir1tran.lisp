@@ -1132,16 +1132,12 @@
                    (defined-fun-inlinep var))))
     (if (eq inlinep 'notinline)
         (ir1-convert-combination start next result form var)
-        (let ((transform (or (info :function :source-transform name)
-                             #-sb-xc-host (keyword-to-boa-transform-p name)))
+        (let ((transform (info :function :source-transform name))
               (env *lexenv*))
           (if transform
               (multiple-value-bind (transformed give-up)
                   (cond ((functionp transform)
                          (funcall transform form env))
-                        #-sb-xc-host
-                        ((typep transform '(cons (eql &key)))
-                         (keyword-to-boa-call transform form name env))
                         (t
                          (struct-fun-transform transform form name)))
                 ;; This convention for declining to transform could have been
@@ -1842,7 +1838,6 @@ See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
         (explicit-check)
         (allow-explicit-check allow-lambda-list)
         (lambda-list (if allow-lambda-list :unspecified nil))
-        (defined-arg-types nil)
         (lambda-debug-name)
         (top-level-form-p)
         (optimize-qualities)
@@ -1856,27 +1851,6 @@ See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
                    ((and (eq allow-lambda-list t)
                          (typep spec '(cons (eql lambda-list) (cons t null))))
                     (setq lambda-list (cadr spec) allow-lambda-list nil))
-                   ((and allow-values-decl
-                         (typep spec '(cons (eql defined-arg-types) (cons t null))))
-                    (destructuring-bind (req-specs key-alist allow) (cadr spec)
-                      (flet ((parse-arg-type (ts)
-                               (let ((ct (ignore-errors (specifier-type ts))))
-                                 (if (and ct
-                                          (not (values-type-p ct))
-                                          (neq ct *wild-type*))
-                                     ct
-                                     *universal-type*))))
-                        (setq defined-arg-types
-                              (make-fun-type
-                               :required (mapcar #'parse-arg-type req-specs)
-                               :keywords (sb-kernel::intern-key-infos
-                                          (mapcar (lambda (pair)
-                                                    (make-key-info (car pair)
-                                                                   (parse-arg-type (cdr pair))))
-                                                  key-alist))
-                               :keyp t
-                               :allowp allow
-                               :returns *wild-type*)))))
                    ((and allow-values-decl
                          (typep spec '(cons (eql values))))
                     ;; We allow more than one VALUES declaration for
@@ -1939,7 +1913,6 @@ See SB-MANUAL:@THE-VALUES-DECLARATION for more.")
             lambda-list explicit-check source-form
             (when local-optimize
               (process-optimize-decl local-optimize (lexenv-policy lexenv)))
-            defined-arg-types
             lambda-debug-name
             top-level-form-p)))
 
