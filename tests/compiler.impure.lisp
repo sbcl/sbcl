@@ -3334,13 +3334,21 @@
   (dolist (definition '((defun malformed-froq (x) (declare . 3) x)
                         (defun malformed-froq (&key (x 1 2 3))
                           (declare (dynamic-extent x))
-                          x)))
+                          x)
+                        (progn (declaim (ftype (function (double-float)) malformed-froq))
+                               (defun malformed-froq (x . y) x))
+                        (defun malformed-froq 3 4)))
     (let ((output (get-output-stream-string
                    (nth-value 2 (ctu:file-compile (list definition))))))
       (assert (= (loop for start = 0 then (1+ pos)
                        for pos = (search "caught ERROR" output :start2 start)
                        while pos count t)
                  1)))))
+
+(with-test (:name :%defun-with-variable-name)
+  (funcall (checked-compile '(lambda (name) (sb-impl::%defun name #'(lambda (x) (list x)))))
+           'variable-name-froq)
+  (assert (equal (funcall 'variable-name-froq 1) '(1))))
 
 (with-test (:name :call-malformed-inline-function)
   (dolist (call '((malformed-inline 1)
