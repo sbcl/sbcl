@@ -856,12 +856,13 @@ disappears when accents are placed on top of it, and NIL otherwise."
       (char-lowercase char)))
 
 (defun string-somethingcase (fn string special-fn &key (start 0) end)
+  ;; SPECIAL-FN gets the length of STRING, not END: the context of a
+  ;; SpecialCasing.txt condition is the whole string.
   (let (result
-        (end (or end
-                 (length string))))
-    (loop for index from start below end
+        (length (length string)))
+    (loop for index from start below (or end length)
           for char = (char string index)
-          for cased = (or (funcall special-fn char index end)
+          for cased = (or (funcall special-fn char index length)
                           (funcall fn char))
           do (loop for c in cased
                    unless (eq c :none)

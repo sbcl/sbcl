@@ -101,6 +101,13 @@
           '(#\U+039F #\U+03B4 #\U+03BF #\U+03C2 #\Space #\U+0391 #\U+03C2))
     (test nil '(#\U+0391 #\' #\U+03A3) '(#\U+0391 #\' #\U+03C2))
     (test nil '(#\U+0391 #\U+03A3 #\U+0391) '(#\U+0391 #\U+03C3 #\U+03B1))
+    ;; Final_Sigma looks ahead past the end of the word: ^ and : are
+    ;; case-ignorable and words of their own.
+    (test nil '(#\U+0391 #\U+03A3 #\^ #\U+0392) '(#\U+0391 #\U+03C3 #\^ #\U+0392))
+    (test nil '(#\U+0391 #\U+03A3 #\: #\: #\U+0392)
+          '(#\U+0391 #\U+03C3 #\: #\: #\U+0392))
+    (test nil '(#\U+0391 #\U+03A3 #\^ #\Space #\U+0392)
+          '(#\U+0391 #\U+03C2 #\^ #\Space #\U+0392))
     ;; After_I, and Turkish dotless i
     (test :tr '(#\I #\U+0307 #\a) '(#\I #\a))
     (test :tr '(#\I #\I) '(#\I #\U+0131))
