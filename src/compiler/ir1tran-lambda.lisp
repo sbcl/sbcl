@@ -453,9 +453,9 @@
 ;;;
 ;;; If there is no supplied-p var, then we initialize the temp to the
 ;;; default and just pass the temp into the main entry. Since
-;;; non-constant &KEY args are forcibly given a supplied-p var, we
-;;; know that the default is constant, and thus safe to evaluate out
-;;; of order.
+;;; non-constant &KEY args are forcibly given a supplied-p var or an
+;;; unbound marker as the default, we know that the default is
+;;; constant, and thus safe to evaluate out of order.
 ;;;
 ;;; If there is a supplied-p var, then we create temps for both the
 ;;; value and the supplied-p, and pass them into the main entry,
@@ -551,6 +551,7 @@
                   (setq clause
                         (append clause `((setq ,n-allowp ,n-value-temp)))))
                 (temps `(,n-value ,(if (and default
+                                            (neq default '+keyword-absent+)
                                             (neq (lambda-var-type key) *universal-type*))
                                        `(the* (,(lambda-var-type key)
                                                :use-annotations t
@@ -642,6 +643,11 @@
 ;;; whether to evaluate the default or not. In this case, the real
 ;;; incoming value is NIL, so we must union NULL with the declared
 ;;; type when computing the type for the main entry's argument.
+;;;
+;;; In a global function, an absent argument with a non-constant
+;;; default and no supplied-p var is an unbound marker instead. Local
+;;; calls know what is supplied, so a constant supplied-p arg is better
+;;; there.
 (defun ir1-convert-more (res default-vars default-vals entry-vars entry-vals
                          rest more-context more-count keys supplied-p-p
                          body aux-vars aux-vals source-name debug-name
@@ -690,7 +696,15 @@
                          ,default)))
         (main-vars val-temp)
         (bind-vars key)
-        (cond ((or hairy-default supplied-p)
+        (cond ((and hairy-default
+                    (not supplied-p)
+                    (optional-dispatch-globalp res))
+               (setf (arg-info-default info) '+keyword-absent+)
+               (main-vals '+keyword-absent+)
+               (bind-vals `(if (unbound-marker-p ,n-val)
+                               ,default
+                               (truly-the ,(leaf-defined-type key) ,n-val))))
+              ((or hairy-default supplied-p)
                (let* ((n-supplied (gensym "N-SUPPLIED-"))
                       (supplied-temp (make-lambda-var n-supplied)))
                  (unless supplied-p
@@ -877,7 +891,7 @@
 (defun ir1-convert-hairy-lambda (body vars keyp allowp aux-vars aux-vals
                                  &key post-binding-lexenv
                                  (source-name '.anonymous.)
-                                 debug-name)
+                                 debug-name globalp)
   (declare (list body vars aux-vars aux-vals)
            (inline make-optional-dispatch))
   (aver (or debug-name (neq '.anonymous. source-name)))
@@ -886,7 +900,8 @@
                                      keyp
                                      source-name
                                      debug-name
-                                     *current-path*))
+                                     *current-path*
+                                     globalp))
         (min (or (position-if #'lambda-var-arg-info vars) (length vars))))
     (ir1-convert-hairy-args res () () () () vars nil body aux-vars aux-vals
                             source-name debug-name nil post-binding-lexenv)
@@ -952,7 +967,7 @@
 ;;; Convert a LAMBDA form into a LAMBDA leaf or an OPTIONAL-DISPATCH leaf.
 (defun ir1-convert-lambda (form &key (source-name '.anonymous.)
                                      debug-name maybe-add-debug-catch
-                                     ftype allow-lambda-for-defun)
+                                     ftype allow-lambda-for-defun globalp)
   (unless (consp form)
     (compiler-error "A ~S was found when expecting a lambda expression:~%  ~S"
                     (type-of form)
@@ -1023,7 +1038,8 @@
                                                   aux-vars aux-vals
                                                   :post-binding-lexenv post-binding-lexenv
                                                   :source-name source-name
-                                                  :debug-name debug-name)
+                                                  :debug-name debug-name
+                                                  :globalp (and var globalp))
                         (ir1-convert-lambda-body forms
                                                  (add-types-for-fixed-args source-name vars)
                                                  :aux-vars aux-vars

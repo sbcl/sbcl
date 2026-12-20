@@ -726,7 +726,8 @@ Return VALUE without evaluating it."
      (let ((ctran (make-ctran))
            (leaf (ir1-convert-lambda thing
                                      :maybe-add-debug-catch t
-                                     :allow-lambda-for-defun t)))
+                                     :allow-lambda-for-defun t
+                                     :globalp t)))
        (enclose start ctran (list leaf))
        (values leaf ctran)))
     ((typep thing '(cons (eql named-lambda)))

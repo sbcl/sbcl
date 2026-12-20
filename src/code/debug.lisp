@@ -1131,17 +1131,18 @@ See PRINT-BACKTRACE for a description of the arguments."
               (1+ x))))))))
 
 ;;; Return the lambda list of FRAME's function without the keywords which are
-;;; known not to have been supplied. The flag is 0 or 1 if only the compiler
-;;; uses it.
+;;; known not to have been supplied.
 (defun frame-lambda-list (frame)
   (remove-if (lambda (element)
-               (let ((supplied-p (and (typep element '(cons (eql :keyword)))
-                                      (fourth element))))
-                 (and supplied-p
-                      (lambda-var-dispatch supplied-p (sb-di:frame-code-location frame)
-                        nil
-                        (member (sb-di:debug-var-value supplied-p frame) '(nil 0))
-                        nil))))
+               (when (typep element '(cons (eql :keyword)))
+                 (destructuring-bind (var &optional (supplied-p var)) (cddr element)
+                   (lambda-var-dispatch supplied-p (sb-di:frame-code-location frame)
+                     nil
+                     (let ((value (sb-di:debug-var-value supplied-p frame)))
+                       (if (eq supplied-p var)
+                           (unbound-marker-p value)
+                           (member value '(nil 0))))
+                     nil))))
              (sb-di:debug-fun-lambda-list (sb-di:frame-debug-fun frame))))
 
 ;;; Extract the function argument values for a debug frame.

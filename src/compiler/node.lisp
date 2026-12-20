@@ -1339,12 +1339,17 @@
   (allowp nil :type boolean)
   ;; true if &KEY was specified (which doesn't necessarily mean that
   ;; there are any &KEY arguments..)
-  (keyp nil :type boolean))
+  (keyp nil :type boolean)
+  ;; true for a global function. Then the main entry gets an unbound marker
+  ;; instead of a supplied-p arg when it has to compute a default.
+  (globalp nil :type boolean))
 (defstruct (optional-dispatch
             (:include functional) (:copier nil)
             (:constructor make-optional-dispatch
                 (arglist allowp keyp %source-name %debug-name source-path
-                 &aux (flags (construct-flags optional-dispatch allowp keyp)))))
+                 globalp
+                 &aux (flags (construct-flags optional-dispatch
+                                              allowp keyp globalp)))))
   ;; the original parsed argument list, for anyone who cares
   (arglist nil :type list)
   (source-path)

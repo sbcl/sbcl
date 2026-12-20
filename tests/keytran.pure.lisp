@@ -670,3 +670,7 @@
 (with-test (:name :binding*-&aux)
   (eval `(defun binding*-aux (&key (a 1 p) &aux m)
            (values a p m))))
+
+(with-test (:name :keyword-absent-is-an-unbound-marker)
+  (assert (funcall (compile nil '(lambda ()
+                                  (sb-int:unbound-marker-p sb-c:+keyword-absent+))))))

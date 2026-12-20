@@ -62,7 +62,6 @@
            #+64-bit unsigned-byte-64-p
            #+64-bit signed-byte-64-p
            weak-pointer-p code-component-p
-           sb-int:unbound-marker-p
            pointerp
            simple-fun-p
            closurep
@@ -70,6 +69,9 @@
            function-with-layout-p
            non-null-symbol-p)
     (t) boolean (movable foldable flushable))
+
+;;; Not foldable: +KEYWORD-ABSENT+ isn't a marker until it is loaded.
+(defknown unbound-marker-p (t) boolean (movable flushable))
 
 (defknown (signed-byte-x-p unsigned-byte-x-p)
     (t (integer #.(1+ sb-vm:n-word-bits)))
