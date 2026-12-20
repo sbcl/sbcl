@@ -1461,6 +1461,13 @@ is potentially harmful to any already-compiled callers using (SAFETY 0)."
     (setf (defined-fun-inline-expansion defined-fun)
           inline-lambda)))
 
+;;; DEFUNs in the file being compiled are recorded in *COMPILATION* and not in
+;;; globaldb, because the running image might never load them.
+(defun fname-call-specialization (name)
+  (let ((table (and (boundp '*compilation*) (specializations *compilation*))))
+    (multiple-value-bind (specialization found) (and table (gethash name table))
+      (if found specialization (fname-has-specialized-xep-p name)))))
+
 ;;; the even-at-compile-time part of DEFUN
 ;;;
 ;;; INLINE-LAMBDA is either (LAMBDA (...) ...) or (LAMBDA-WITH-LEXENV ...)
@@ -1481,7 +1488,12 @@ is potentially harmful to any already-compiled callers using (SAFETY 0)."
              (let ((names (fun-names-in-this-file *compilation*)))
                (if (hashset-find names name)
                    (warn 'duplicate-definition :name name)
-                   (hashset-insert names name))))
+                   (hashset-insert names name)))
+             #+sb-xc-host (aver (not specialization)) ; not implemented
+             (setf (gethash name (or (specializations *compilation*)
+                                     (setf (specializations *compilation*)
+                                           (make-hash-table :test 'equal))))
+                   specialization))
            ;; I don't know why this is guarded by (WHEN compile-toplevel),
            ;; because regular old %DEFUN is going to call this anyway.
            (%set-inline-expansion name defined-fun inline-lambda extra-info)))
@@ -1492,7 +1504,5 @@ is potentially harmful to any already-compiled callers using (SAFETY 0)."
                (hashset-insert names name)))))
 
   (become-defined-fun-name name)
-  (when specialization
-    (set-fname-specialized-xep-name name `(specialized-xep ,name ,@specialization)))
 
   (values))

@@ -311,7 +311,7 @@
 
 (defun keyword-to-boa-transform-p (name)
   (unless (policy *lexenv* (= insert-step-conditions 3))
-    (let ((specialization (fname-has-specialized-xep-p name)))
+    (let ((specialization (fname-call-specialization name)))
       (when (eq (car specialization) '&key)
         specialization))))
 

@@ -262,6 +262,38 @@
   ((2d0) 2d0)
   ((-2d0) -2d0)))
 
+(defun unloaded-unboxed-xep (x) (list :old x))
+
+(with-test (:name (compile-file :unloaded :unboxed-xep))
+  (ctu:file-compile
+   `((declaim (ftype (function (double-float) double-float) unloaded-unboxed-xep))
+     (defun unloaded-unboxed-xep (x) (* x 2))))
+  (assert (equal (funcall (checked-compile '(lambda () (unloaded-unboxed-xep 1d0))))
+                 '(:old 1d0))))
+
+(defun unloaded-keyword-xep (x &key a) (list :old x a))
+(defun unloaded-keyword-xep-caller () (unloaded-keyword-xep 1 :a 2))
+
+(with-test (:name (compile-file :unloaded :keyword-xep))
+  (ctu:file-compile
+   `((defun unloaded-keyword-xep (x &key a b) (list x a b))))
+  (setf (fdefinition 'unloaded-keyword-xep)
+        (lambda (x &key a) (list :new x a)))
+  (assert (equal (unloaded-keyword-xep-caller) '(:new 1 2))))
+
+(with-test (:name (compile-file :same-file :unboxed-xep)
+            :skipped-on (not (or :arm64 :x86-64)))
+  (ctu:file-compile
+   `((declaim (ftype (function (double-float) (values double-float &optional))
+                     same-file-unboxed-xep))
+     (defun same-file-unboxed-xep (x) (* x 2))
+     (defun same-file-unboxed-xep-caller () (same-file-unboxed-xep 1d0)))
+   :load t)
+  (assert (equal (ctu:find-named-callees (fdefinition 'same-file-unboxed-xep-caller))
+                 '((sb-int:specialized-xep same-file-unboxed-xep
+                    (double-float) (values double-float &optional)))))
+  (assert (= (funcall 'same-file-unboxed-xep-caller) 2d0)))
+
 ;;; Check that non-COMPILE-FILE'd evaluated forms do not retain any
 ;;; toplevel code.
 (let ((x 4))

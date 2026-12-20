@@ -131,9 +131,8 @@ tree structure resulting from the evaluation of EXPRESSION."
          (cdr (type-specifier type)))))
 
 ;;; Return a lambda expression which will be fbound to SPECIALIZED-NAME and which
-;;; trampolines to the global -unspecialized- function. Caller will compile it either
-;;; as part of the DEFUN expansion (when signatures don't match), or via COMPILE
-;;; upon installing an encapsulation so that we can intercept specialized call sites.
+;;; trampolines to the global -unspecialized- function. This redirects specialized
+;;; call sites when the function is redefined or encapsulated.
 (defun stub-lexpr-for-specialized-name (specialized-name)
   (destructuring-bind (name . specialization) (cdr specialized-name)
     (cond #-sb-xc-host
@@ -244,19 +243,6 @@ tree structure resulting from the evaluation of EXPRESSION."
       (when (and extra-info (not (keywordp extra-info)))
         (setq extra-info (list 'quote extra-info)))
       `(progn
-         ,@(let ((existing-specialization (fname-has-specialized-xep-p name)))
-             (when (and compile-p
-                        entry-point-p
-                        existing-specialization
-                        (not (equal existing-specialization specialization)))
-               (let* ((existing-specialized-name
-                       `(specialized-xep ,name ,@existing-specialization))
-                      (stub (stub-lexpr-for-specialized-name existing-specialized-name)))
-                   `((progn
-                       (eval-when (:compile-toplevel)
-                         (set-fname-specialized-xep-name ',name nil)) ; clear it
-                       (when (fboundp ',existing-specialized-name)
-                         (setf (fdefinition ',existing-specialized-name) ,stub)))))))
          ,@(if (and specialization compile-p)
              `((eval-when (:compile-toplevel)
                  (sb-c:%compiler-defun ',name t nil ,extra-info ',specialization))

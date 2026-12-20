@@ -304,7 +304,7 @@
               (cast-context cast)))
            (checkable
              (cond ((and (basic-combination-p dest)
-                         (not (fname-has-specialized-xep-p
+                         (not (fname-call-specialization
                                     (lvar-fun-name (basic-combination-fun dest))))
                          (or (not (basic-combination-fun-info dest))
                              ;; fixed-args functions do not check their arguments.

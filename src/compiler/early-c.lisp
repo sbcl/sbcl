@@ -241,6 +241,8 @@ possible.")
                         (:predicate nil)
                         (:conc-name ""))
   (fun-names-in-this-file (make-fun-name-hashset))
+  ;; Map from the name of each function in this file to its specialization or NIL
+  (specializations nil :type (or null hash-table))
   ;; for constant coalescing across code components, and/or for situations
   ;; where SIMILARP does not do what you want.
   (constant-cache)

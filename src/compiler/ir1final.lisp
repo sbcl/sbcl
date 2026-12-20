@@ -363,7 +363,7 @@
     (:full
      (let* ((combination-name (lvar-fun-name (combination-fun combination) t))
             (specialization
-             (or (fname-has-specialized-xep-p combination-name)
+             (or (fname-call-specialization combination-name)
                  (let ((specialized-name (assoc 'specialized-xep
                                                 (lexenv-user-data (node-lexenv combination)))))
                    (when (eq (cadr specialized-name) combination-name)

@@ -687,15 +687,10 @@
 
 (defun set-fname-specialized-xep-name (fun-name specialized-name)
   (aver (not (typep fun-name '(cons (eql specialized-xep)))))
-  (cond (specialized-name
-         (aver (eql (car specialized-name) 'specialized-xep))
-         (aver (equal (cadr specialized-name) fun-name))
-         (let ((holder (ensure-specxep-info-holder specialized-name)))
-           (setf (specxep-info-specialization holder) (cddr specialized-name))))
-        (t
-         ;; erase the specialization for FUN-NAME
-         (awhen (info :function :specialized-xep fun-name)
-           (setf (specxep-info-specialization it) nil)))))
+  (aver (eql (car specialized-name) 'specialized-xep))
+  (aver (equal (cadr specialized-name) fun-name))
+  (let ((holder (ensure-specxep-info-holder specialized-name)))
+    (setf (specxep-info-specialization holder) (cddr specialized-name))))
 
 (defun ensure-specxep-info-holder (specialized-name)
   ;; Expect (SPECIALIZED-XEP some-function-name . specialization)
