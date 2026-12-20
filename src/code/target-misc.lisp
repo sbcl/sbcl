@@ -151,7 +151,7 @@ the file system."
     (setf (info :source-location :variable var) source-location))
   var)
 
-(defun %defun (name def &optional inline-lambda extra-info)
+(defun %defun (name def &optional inline-lambda extra-info specialized-xep)
   (declare (type function def))
   ;; should've been checked by DEFMACRO DEFUN
   (aver (legal-fun-name-p name))
@@ -163,7 +163,14 @@ the file system."
                      'sb-c::handle-condition-handler))
       (warn 'redefinition-with-defun :name name :new-function def)))
   (sb-c:%compiler-defun name nil inline-lambda extra-info)
-  (setf (fdefinition name) def)
+  (let ((specialized-name (and specialized-xep (%fun-name specialized-xep))))
+    (setf-fdefinition def name
+                      (not (and specialized-xep
+                                (equal (fname-has-specialized-xep-p name)
+                                       (cddr specialized-name)))))
+    (when specialized-xep
+      (set-fname-specialized-xep-name name specialized-name)
+      (setf (fdefinition specialized-name) specialized-xep)))
   ;; %COMPILER-DEFUN doesn't do this except at compile-time, when it
   ;; also checks package locks. By doing this here we let (SETF
   ;; FDEFINITION) do the load-time package lock checking before

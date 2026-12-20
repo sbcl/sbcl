@@ -227,7 +227,9 @@
                                       then
                                       else)
                                   lexenv)))
-               ((let let*)
+               ((let let*
+                 ;; The compiler also makes the specialized XEP.
+                 %defun)
                 (%simple-eval exp lexenv))
                (t
                 (if (and (symbolp name)

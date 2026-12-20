@@ -738,14 +738,6 @@ Return VALUE without evaluating it."
     (t
      (compiler-error "~S is not a legal function name." thing))))
 
-;;; Convert a lambda without referencing it, side-effecting the
-;;; compile-time environment. This is useful for converting named
-;;; lambdas not meant to have entry points during block compilation,
-;;; since references will create entry points.
-(def-ir1-translator %refless-defun ((thing) start next result)
-  (ir1-convert-lambda thing :maybe-add-debug-catch t :allow-lambda-for-defun t)
-  (ir1-convert start next result nil))
-
 (def-ir1-translator function ((thing) start next result)
   "FUNCTION name
 

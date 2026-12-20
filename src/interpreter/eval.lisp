@@ -146,9 +146,14 @@
                   (compile-it))))
           (t ; Everything else: macros and functions.
            (multiple-value-bind (fn macro-p) (get-function (car exp) env)
-             (if macro-p
-                 (%eval (funcall (valid-macroexpand-hook) fn exp env) env)
-                 (apply-it fn))))))
+             (cond (macro-p
+                    (%eval (funcall (valid-macroexpand-hook) fn exp env) env))
+                   ;; The compiler also makes the specialized XEP.
+                   ((and (eq fname 'sb-impl::%defun)
+                         (eq sb-ext:*evaluator-mode* :compile))
+                    (compile-it))
+                   (t
+                    (apply-it fn)))))))
        (compile-it () ; the escape hatch for evaluator-mode = :COMPILE.
          (sb-impl::%simple-eval
           exp (if env (lexenv-from-env env) (make-null-lexenv))))

@@ -105,31 +105,6 @@ tree structure resulting from the evaluation of EXPRESSION."
               (examine var keyword))))
         (nreverse caller-dxable)))))
 
-(defun unboxed-specialized-xep-for-type-p (lambda-list-parts name)
-  (let ((type (info :function :type name)))
-    (and #-(or arm64 x86-64) nil
-         (fun-type-p type)
-         (eq (info :function :where-from name) :declared)
-         (not (or (fun-type-optional type)
-                  (fun-type-keyp type)
-                  (fun-type-rest type)))
-         (destructuring-bind (llks required . ignore) lambda-list-parts
-           (declare (ignore ignore))
-           (and (zerop llks)
-                (= (length required)
-                   (length (fun-type-required type)))))
-         (or (loop for arg in (fun-type-required type)
-                   thereis (csubtypep arg (specifier-type 'double-float)))
-             (let ((return (fun-type-returns type)))
-               (and (values-type-p return)
-                    (not (or (values-type-optional return)
-                             (values-type-rest return)))
-                    (loop for value in (values-type-required return)
-                          thereis (csubtypep value (specifier-type 'double-float))))))
-         ;; To be clear, this final clause is the result of the predicate:
-         ;; (ARG-TYPES RESULT-TYPE)
-         (cdr (type-specifier type)))))
-
 ;;; Return a lambda expression which will be fbound to SPECIALIZED-NAME and which
 ;;; trampolines to the global -unspecialized- function. This redirects specialized
 ;;; call sites when the function is redefined or encapsulated.
@@ -149,173 +124,112 @@ tree structure resulting from the evaluation of EXPRESSION."
                          (optimize inhibit-warnings))
                 (funcall #',name ,@vars)))))))
 
-;;; The two kinds of specialized XEP share (:FUNCTION :SPECIALIZED-XEP) in globaldb
-;;; and are mutually exclusive (unboxed XEPs require fixed args only; keyword XEPs
-;;; require >= 1 &KEY arg), but they differ in how they interact with block compilation
-;;; and the interpreter:
-;;;
-;;; 1. Block compilation: unboxed XEPs alter the IR2/GTN call and return conventions
-;;;    (:UNBOXED return-info on the tail-set), which conflicts with block compilation's
-;;;    local-call substitution (lp#2131118) and is redundant, because local calls
-;;;    already pass unboxed floats directly. Keyword XEPs use the ordinary calling
-;;;    convention and rewrite call sites as source transforms, so intra-block calls
-;;;    become direct local calls to the positional XEP. Only block-compilation
-;;;    non-entry-points (which remain %REFLESS-DEFUN with no global XEP) are excluded.
-;;;
-;;; 2. Interpreter: unboxed XEPs are compiler-only, whereas keyword XEPs still record
-;;;    their specialization in globaldb when interpreted. If called from compiled code,
-;;;    FIND-OR-CREATE-FDEFN initializes the specialized fdefn with a REKEYWORDIFYING-CLOSURE
-;;;    that reconstructs the keyword arglist and dispatches to the stem name.
-;;;    This allows separate compilation against interpreted source dependencies to emit
-;;;    calls to the specialized XEP that will eventually be defined after loading a fasl.
-;;;
-(flet ((defun-expander (env name lambda-list body snippet &optional source-form always-store-source-form)
-  (multiple-value-bind (forms decls doc) (parse-body body t)
-    ;; Maybe kill docstring, but only under the cross-compiler.
-    #+(and (not sb-doc) sb-xc-host) (setq doc nil)
-    (let* (;; stuff shared between LAMBDA and INLINE-LAMBDA and DEF
-           (lambda-guts `(,@decls (block ,(fun-name-block-name name) ,@forms)))
-           (lambda `(lambda ,lambda-list ,@lambda-guts))
-           (def-body `(,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
-                       ,@(when doc (list doc)) ,@lambda-guts))
-           (def `(lambda ,lambda-list
-                   (declare (sb-c::lambda-for-defun ,name))
-                   ,@def-body))
-           ;; DXABLE-ARGS and SNIPPET are mutually exclusive, so we can sleazily pass
-           ;; whichever exists (if either does) as one parameter to %DEFUN.
-           (extra-info (or snippet (extract-dx-args lambda-list decls)))
-           (inline-thing
-            (cond ((member snippet '(:predicate :copier :accessor)) nil)
-                  ;; If the defstruct snippet is :CONSTRUCTOR, we might have to store
-                  ;; a full inline expansion depending on the lexical environment.
-                  ((save-inline-expansion-p name)
-                  ;; we want to attempt to inline, so complain if we can't
-                   (cond ((sb-c:inline-syntactic-closure-lambda lambda env))
-                         (t
-                          (#+sb-xc-host warn
-                           #-sb-xc-host sb-c:maybe-compiler-notify
-                           "lexical environment too hairy, can't inline DEFUN ~S"
-                           name)
-                          nil)))))
-           (ll-parts (multiple-value-call #'list
-                       (parse-lambda-list lambda-list :silent t)))
-           ;; Checking for a non-eval compiler LEXENV rather than (BOUNDP '*COMPILATION*)
-           ;; avoids leaking an enclosing COMPILE-FILE's *COMPILATION* into nested
-           ;; interpreted EVAL / EVAL-WHEN (:COMPILE-TOPLEVEL) forms (under both
-           ;; sb-fasteval and sb-eval, whose EVAL-LEXENV inherits from LEXENV),
-           ;; while still recognizing top-level COMPILE-FILE (where ENV is #<NULL-LEXENV>)
-           ;; and COMPILE / COMPILE-FILE invoked under *EVALUATOR-MODE* = :INTERPRET.
-           (compiler-env-p
-            (and (typep env 'sb-kernel:lexenv)
-                 #+sb-eval (not (typep env 'sb-eval::eval-lexenv))))
-           (compile-p (or compiler-env-p
-                          (and #+sb-eval (not (typep env 'sb-eval::eval-lexenv))
-                               (eq *evaluator-mode* :compile))))
-           (block-compile-p
-            (and compiler-env-p
-                 (not sb-c::*compile-time-eval*)
-                 (boundp 'sb-c:*compilation*)
-                 (eq (sb-c::block-compile sb-c:*compilation*) t)))
-           (entry-point-p
-            (or (not block-compile-p)
-                (let ((eps (sb-c::entry-points sb-c:*compilation*)))
-                  (or (null eps) (member name eps :test #'equal)))))
-           (specialization
-            (and entry-point-p
-                 (not (or inline-thing
-                          (info :function :source-transform name)
-                          (eq (info :function :inlinep name) 'notinline)))
-                 (or #-sb-xc-host
-                     (and (not snippet)
-                          (keyword-specialized-xep-p ll-parts name env decls))
-                     (and (not (info :function :info name))
-                          compile-p
-                          (not block-compile-p)
-                          (unboxed-specialized-xep-for-type-p ll-parts name)))))
-           (specialized-name
-            (when specialization `(specialized-xep ,name ,@specialization))))
-      (when (and (eq snippet :constructor)
-                 (not (typep inline-thing '(cons (eql sb-c:lambda-with-lexenv)))))
-        ;; constructor in null lexenv need not save the expansion
-        (setq inline-thing nil))
-      (when inline-thing
-        (setq inline-thing (list 'quote inline-thing)))
-      (when (and extra-info (not (keywordp extra-info)))
-        (setq extra-info (list 'quote extra-info)))
-      `(progn
-         ,@(if (and specialization compile-p)
+;;; If the function NAME gets a keyword XEP, then return the forms which define
+;;; both functions.
+#-sb-xc-host
+(defun expand-defun-with-keyword-xep (name lambda-list forms decls doc env lambda extra-info)
+  (let* ((ll-parts (multiple-value-call #'list
+                     (parse-lambda-list lambda-list :silent t)))
+         ;; Checking for a non-eval compiler LEXENV rather than (BOUNDP '*COMPILATION*)
+         ;; avoids leaking an enclosing COMPILE-FILE's *COMPILATION* into nested
+         ;; interpreted EVAL / EVAL-WHEN (:COMPILE-TOPLEVEL) forms (under both
+         ;; sb-fasteval and sb-eval, whose EVAL-LEXENV inherits from LEXENV),
+         ;; while still recognizing top-level COMPILE-FILE (where ENV is #<NULL-LEXENV>)
+         ;; and COMPILE / COMPILE-FILE invoked under *EVALUATOR-MODE* = :INTERPRET.
+         (compiler-env-p
+          (and (typep env 'sb-kernel:lexenv)
+               #+sb-eval (not (typep env 'sb-eval::eval-lexenv))))
+         (compile-p (or compiler-env-p
+                        (and #+sb-eval (not (typep env 'sb-eval::eval-lexenv))
+                             (eq *evaluator-mode* :compile))))
+         (entry-points
+          (and compiler-env-p
+               (not sb-c::*compile-time-eval*)
+               (boundp 'sb-c:*compilation*)
+               (eq (sb-c::block-compile sb-c:*compilation*) t)
+               (sb-c::entry-points sb-c:*compilation*)))
+         (specialization
+          (and (or (null entry-points) (member name entry-points :test #'equal))
+               (not (info :function :source-transform name))
+               (neq (info :function :inlinep name) 'notinline)
+               (keyword-specialized-xep-p ll-parts name env decls))))
+    (when specialization
+      `((eval-when (:compile-toplevel)
+          (sb-c:%compiler-defun ',name t nil ,extra-info ',specialization))
+        ,(if compile-p
+             (keyword-to-boa-defun name lambda-list ll-parts
+                                   `(specialized-xep ,name ,@specialization)
+                                   decls doc forms nil extra-info)
+             `(%defun-specialized-xep ',name #',lambda nil ',specialization
+                                      ,@(when extra-info `(,extra-info))))))))
+
+;;; Expand into the definition of the global function NAME. If DEFSTRUCT made
+;;; the function, then SNIPPET says what kind of function it is.
+(defun expand-defun (name lambda-list body env &optional snippet source-form)
+  (binding* (((forms decls doc) (parse-body body t))
+             (lambda-guts `(,@decls (block ,(fun-name-block-name name) ,@forms)))
+             ;; DXABLE-ARGS and SNIPPET are mutually exclusive, so we can sleazily pass
+             ;; whichever exists (if either does) as one parameter to %DEFUN.
+             (extra-info (or snippet (extract-dx-args lambda-list decls)))
+             (inline-lambda
+              (cond ((member snippet '(:predicate :copier :accessor)) nil)
+                    ((save-inline-expansion-p name)
+                     ;; we want to attempt to inline, so complain if we can't
+                     (or (sb-c:inline-syntactic-closure-lambda
+                          `(lambda ,lambda-list ,@lambda-guts) env)
+                         (progn
+                           (#+sb-xc-host warn
+                            #-sb-xc-host sb-c:maybe-compiler-notify
+                            "lexical environment too hairy, can't inline DEFUN ~S"
+                            name)
+                           nil)))))
+             ;; A constructor in the null lexenv need not save the expansion.
+             (inline-lambda
+              (unless (and (eq snippet :constructor)
+                           (not (typep inline-lambda '(cons (eql sb-c:lambda-with-lexenv)))))
+                inline-lambda))
+             (info (cond (extra-info
+                          `(,(and inline-lambda `',inline-lambda) ',extra-info))
+                         (inline-lambda `(',inline-lambda))))
+             (lambda `(lambda ,lambda-list
+                        (declare (sb-c::lambda-for-defun ,name))
+                        ,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
+                        ;; Maybe kill docstring, but only under the cross-compiler.
+                        #-(and (not sb-doc) sb-xc-host) ,@(when doc (list doc))
+                        ,@lambda-guts))
+             (definition `(%defun ',name #',lambda ,@info)))
+    `(progn
+       ,@(or #-sb-xc-host
+             (unless (or snippet inline-lambda)
+               (expand-defun-with-keyword-xep name lambda-list forms decls doc env lambda
+                                              (and extra-info `',extra-info)))
              `((eval-when (:compile-toplevel)
-                 (sb-c:%compiler-defun ',name t nil ,extra-info ',specialization))
-               ,(cond #-sb-xc-host
-                      ((eq (car specialization) '&key)
-                       (keyword-to-boa-defun name lambda-list ll-parts specialized-name
-                                             decls doc forms source-form extra-info))
-                      (t ; unboxed specialized
-                   `(let ((xep (lambda ,lambda-list
-                                 (declare (sb-c::lambda-for-defun ,specialized-name))
-                                 (declare (sb-c::source-form ,source-form))
-                                 ,@def-body)))
-                      (sb-impl::%defun-specialized-xep
-                       ',name
-                       #'(lambda ,lambda-list
-                           (declare (sb-c::lambda-for-defun ,name))
-                           ,@(when *top-level-form-p* '((declare (sb-c::top-level-form))))
-                           (declare (muffle-conditions compiler-note))
-                           ,@(when doc (list doc))
-                           (multiple-value-prog1
-                               (funcall xep ,@lambda-list)
-                             ;; Avoid tail calls for unboxed returns.
-                             (values)))
-                       xep
-                       ',specialization
-                       ,@(when extra-info `(,extra-info)))))))
-             (let ((definition
-                       (cond ((not entry-point-p)
-                              `(progn
-                                 (sb-c::%refless-defun ,def)
-                                 ',name))
-                             (specialization
-                              `(%defun-specialized-xep ',name #',def nil ',specialization
-                                                       ,@(when extra-info `(,extra-info))))
-                             (t
-                              `(%defun ',name #',def
-                                       ,@(when (or inline-thing extra-info) `(,inline-thing))
-                                       ,@(when extra-info `(,extra-info)))))))
-                 `((eval-when (:compile-toplevel)
-                     (sb-c:%compiler-defun ',name t ,inline-thing ,extra-info
-                                           ,@(when specialization `(',specialization))))
-                   ,(if (and source-form
-                             always-store-source-form)
-                        `(sb-c::with-source-form ,source-form ,definition)
-                        definition)
-                   ;; This warning, if produced, comes after the DEFUN happens.
-                   ;; When compiling, there's no real difference, but when interpreting,
-                   ;; if there is a handler for style-warning that nonlocally exits,
-                   ;; it's wrong to have skipped the DEFUN itself, since if there is no
-                   ;; function, then the warning ought not to have been issued at all.
-                   ,@(when (typep name '(cons (eql setf)))
-                       `((eval-when (:compile-toplevel :execute)
-                           (sb-c::warn-if-setf-macro ',name))
-                         ',name))))))))))
+                 (sb-c:%compiler-defun ',name t ,@info))
+               ,(if source-form
+                    `(sb-c::with-source-form ,source-form ,definition)
+                    definition)))
+       ;; This warning, if produced, comes after the DEFUN happens.
+       ;; When compiling, there's no real difference, but when interpreting,
+       ;; if there is a handler for style-warning that nonlocally exits,
+       ;; it's wrong to have skipped the DEFUN itself, since if there is no
+       ;; function, then the warning ought not to have been issued at all.
+       ,@(when (typep name '(cons (eql setf)))
+           `((eval-when (:compile-toplevel :execute)
+               (sb-c::warn-if-setf-macro ',name))
+             ',name)))))
 
-;;; This is one of the major places where the semantics of block
-;;; compilation is handled. Substitution for global names is totally
-;;; inhibited if (block-compile *compilation*) is NIL. And if
-;;; (block-compile *compilation*) is true and entry points are
-;;; specified, then we don't install global definitions for non-entry
-;;; functions (effectively turning them into local lexical functions.)
-  (sb-xc:defmacro defun (&whole whole &environment env name lambda-list &body body)
-    "Define a function at top level."
-    (check-designator name 'defun #'legal-fun-name-p "function name")
-    #+sb-xc-host
-    (unless (cl:symbol-package (fun-name-block-name name))
-      (warn "DEFUN of uninterned function name ~S (tricky for GENESIS)" name))
-    (defun-expander env name lambda-list body nil whole))
+(sb-xc:defmacro defun (&environment env name lambda-list &body body)
+  "Define a function at top level."
+  (check-designator name 'defun #'legal-fun-name-p "function name")
+  #+sb-xc-host
+  (unless (cl:symbol-package (fun-name-block-name name))
+    (warn "DEFUN of uninterned function name ~S (tricky for GENESIS)" name))
+  (expand-defun name lambda-list body env))
 
-  ;; extended defun as used by defstruct
-  (sb-xc:defmacro sb-c:xdefun (&environment env name snippet source-form lambda-list &body body)
-    (defun-expander env name lambda-list body snippet source-form t)))
-
+;; extended defun as used by defstruct
+(sb-xc:defmacro sb-c:xdefun (&environment env name snippet source-form lambda-list &body body)
+  (expand-defun name lambda-list body env snippet source-form))
+
 ;;;; DEFCONSTANT, DEFVAR and DEFPARAMETER
 
 (sb-xc:defmacro defconstant (name value &optional (doc nil docp))

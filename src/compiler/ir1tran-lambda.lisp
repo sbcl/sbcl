@@ -985,8 +985,11 @@
              ((forms decls doc) (parse-body (cddr form) t))
              ((*lexenv* source-form defun-name)
               (process-early-decls decls *lexenv*))
+             (defun-name (cond ((not allow-lambda-for-defun) nil)
+                               ((eq source-name '.anonymous.) defun-name)
+                               (t source-name)))
              ((var simple-lexenv-p)
-              (when (and defun-name allow-lambda-for-defun)
+              (when defun-name
                 (ir1-prepare-lambda-for-defun defun-name (cadr form)
                                               outer-lexenv)))
              (source-name (if var defun-name source-name))
@@ -1382,6 +1385,128 @@
              fun var))))
     fun))
 
+;;; The two kinds of specialized XEP share (:FUNCTION :SPECIALIZED-XEP) in globaldb
+;;; and are mutually exclusive (unboxed XEPs require fixed args only; keyword XEPs
+;;; require >= 1 &KEY arg), but they differ in how they interact with block compilation
+;;; and the interpreter:
+;;;
+;;; 1. Block compilation: unboxed XEPs alter the IR2/GTN call and return conventions
+;;;    (:UNBOXED return-info on the tail-set), which conflicts with block compilation's
+;;;    local-call substitution (lp#2131118) and is redundant, because local calls
+;;;    already pass unboxed floats directly. Keyword XEPs use the ordinary calling
+;;;    convention and rewrite call sites as source transforms, so intra-block calls
+;;;    become direct local calls to the positional XEP.
+;;;
+;;; 2. Interpreter: unboxed XEPs are compiler-only, whereas keyword XEPs still record
+;;;    their specialization in globaldb when interpreted. If called from compiled code,
+;;;    FIND-OR-CREATE-FDEFN initializes the specialized fdefn with a REKEYWORDIFYING-CLOSURE
+;;;    that reconstructs the keyword arglist and dispatches to the stem name.
+;;;    This allows separate compilation against interpreted source dependencies to emit
+;;;    calls to the specialized XEP that will eventually be defined after loading a fasl.
+
+;;; Return what follows the name in the name of the unboxed XEP that a function
+;;; with NAME and LAMBDA-LIST gets, or NIL.
+(defun unboxed-specialization (name lambda-list)
+  (let ((type (info :function :type name)))
+    (and #-(or arm64 x86-64) nil
+         (fun-type-p type)
+         (eq (info :function :where-from name) :declared)
+         (not (or (fun-type-optional type)
+                  (fun-type-keyp type)
+                  (fun-type-rest type)))
+         (proper-list-p lambda-list)
+         (not (intersection lambda-list lambda-list-keywords))
+         (= (length lambda-list)
+            (length (fun-type-required type)))
+         (or (loop for arg in (fun-type-required type)
+                   thereis (csubtypep arg (specifier-type 'double-float)))
+             (let ((return (fun-type-returns type)))
+               (and (values-type-p return)
+                    (not (or (values-type-optional return)
+                             (values-type-rest return)))
+                    (loop for value in (values-type-required return)
+                          thereis (csubtypep value (specifier-type 'double-float))))))
+         ;; To be clear, this final clause is the result of the predicate:
+         ;; (ARG-TYPES RESULT-TYPE)
+         (cdr (type-specifier type)))))
+
+;;; Convert LAMBDA as the definition of the global function NAME. Return the
+;;; function to install, and its specialized XEP if it gets one.
+;;;
+;;; This is one of the major places where the semantics of block
+;;; compilation is handled. Substitution for global names is totally
+;;; inhibited if (block-compile *compilation*) is NIL. And if
+;;; (block-compile *compilation*) is true and entry points are
+;;; specified, then we don't install global definitions for non-entry
+;;; functions (effectively turning them into local lexical functions.)
+(defun ir1-convert-defun (name lambda specialize)
+  (flet ((convert (lambda &key (name name) (globalp t))
+           (let ((*current-path* (ensure-source-path `(function ,lambda))))
+             (ir1-convert-lambda lambda :source-name name
+                                        :maybe-add-debug-catch t
+                                        :allow-lambda-for-defun t
+                                        :globalp globalp)))
+         (specialized-name (specialization)
+           `(specialized-xep ,name ,@specialization)))
+    (let* ((block-compile (eq (block-compile *compilation*) t))
+           (entry-points (and block-compile (entry-points *compilation*)))
+           (lambda-list (second lambda))
+           (unboxed (and specialize
+                         (not block-compile)
+                         (not (info :function :info name))
+                         (unboxed-specialization name lambda-list))))
+      (cond ((and entry-points (not (member name entry-points :test #'equal)))
+             (convert lambda :globalp nil)
+             nil)
+            (unboxed
+             (let* ((xep (convert lambda :name (specialized-name unboxed)))
+                    (fun (convert `(lambda ,lambda-list
+                                     (declare ,@(when (functional-top-level-defun-p xep)
+                                                  '((top-level-form)))
+                                              (muffle-conditions compiler-note))
+                                     (multiple-value-prog1 (%funcall ,xep ,@lambda-list)
+                                       ;; Avoid tail calls for unboxed returns.
+                                       (values))))))
+               (setf (functional-documentation fun) (functional-documentation xep))
+               (values fun xep)))
+            (t
+             (convert lambda))))))
+
+;;; %DEFUN is an ordinary function, but a compiled call to it also defines the
+;;; function for the rest of the file, and the function may have two XEPs.
+(defun ir1-convert-%defun (start next result form)
+  (destructuring-bind (name fun &optional inline-lambda extra-info &rest rest) (cdr form)
+    ;; Other callers can pass anything.
+    (unless (and (typep fun '(cons (eql function) (cons (cons (eql lambda)) null)))
+                 (constantp name)
+                 (constantp extra-info))
+      (return-from ir1-convert-%defun
+        (ir1-convert start next result `(%funcall #'sb-impl::%defun ,@(cdr form)))))
+    (aver (null rest))
+    (let ((ctran (make-ctran))
+          (fun-name (constant-form-value name)))
+      (multiple-value-bind (fun xep)
+          (ir1-convert-defun fun-name (second fun)
+                             (not (or inline-lambda
+                                      (keywordp (constant-form-value extra-info))
+                                      (eq (info :function :inlinep fun-name) 'notinline))))
+        (cond (fun
+               (when (and (functional-top-level-defun-p fun) (producing-fasl-file))
+                 (setf (gethash fun-name (or (specializations *compilation*)
+                                             (setf (specializations *compilation*)
+                                                   (make-hash-table :test 'equal))))
+                       (and xep (cddr (leaf-source-name xep)))))
+               (enclose start ctran (if xep (list fun xep) (list fun)))
+               (ir1-convert ctran next result
+                            `(%funcall #'sb-impl::%defun ,name ,fun
+                                       ,@(when (or xep inline-lambda extra-info)
+                                           (list inline-lambda))
+                                       ,@(when (or xep extra-info) (list extra-info))
+                                       ,@(when xep (list xep)))))
+              (t
+               (ir1-convert start next result name)))))))
+(setf (info :function :ir1-convert 'sb-impl::%defun) #'ir1-convert-%defun)
+
 ;;; Convert a lambda for global inline expansion.
 ;;;
 ;;; Unless an INLINE function, we temporarily clobber the inline
@@ -1493,7 +1618,8 @@ is potentially harmful to any already-compiled callers using (SAFETY 0)."
 ;;; * a possibly empty list of dynamic extent arguments.
 ;;; The inline lambda will be NIL for a structure accessor, predicate, or copier
 ;;; since those can always be reconstructed from a defstruct description.
-(defun %compiler-defun (name compile-toplevel inline-lambda extra-info &optional specialization)
+(defun %compiler-defun (name compile-toplevel
+                        &optional inline-lambda extra-info specialization)
   (cond (compile-toplevel
          (let ((defined-fun nil))
            (with-single-package-locked-error
