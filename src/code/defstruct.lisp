@@ -276,13 +276,19 @@
             for accessor-name = (dsd-accessor-name dsd)
             unless (accessor-inherited-data accessor-name dd)
             nconc (dx-let ((key (cons dd dsd)))
-                    (let ((source-form (and (boundp '*dsd-source-form*)
-                                            (cdr (assq dsd *dsd-source-form*)))))
+                    (let* ((source-form (and (boundp '*dsd-source-form*)
+                                             (cdr (assq dsd *dsd-source-form*))))
+                           (decls (when source-form
+                                    `((declare (sb-c::source-form ,source-form))))))
                       `(,@(unless (dsd-read-only dsd)
-                            `((sb-c:xdefun (setf ,accessor-name) :accessor ,source-form (value instance)
-                                ,(slot-access-transform :setf '(instance value) key))))
-                        (sb-c:xdefun ,accessor-name :accessor ,source-form (instance)
-                                     ,(slot-access-transform :read '(instance) key))))))
+                            (list (sb-impl::expand-defun
+                                   `(setf ,accessor-name) '(value instance)
+                                   `(,@decls ,(slot-access-transform :setf '(instance value) key))
+                                   nil :accessor)))
+                        ,(sb-impl::expand-defun
+                          accessor-name '(instance)
+                          `(,@decls ,(slot-access-transform :read '(instance) key))
+                          nil :accessor)))))
       ;; Return fragments of code that CLOS can use.  We don't return
       ;; the toplevel DEFUNs because those generally perform an
       ;; unneeded type-check unless in safety 0.  These CLOS-related
@@ -357,7 +363,7 @@
 ;;; So FOO-VAL got compiled on demand.
 ;;;
 (declaim (inline !expander-for-defstruct))
-(defun !expander-for-defstruct (null-env-p optimize-speed delayp name-and-options
+(defun !expander-for-defstruct (env null-env-p optimize-speed delayp name-and-options
                                 slot-descriptions expanding-into-code-for)
   (binding*
         (((name options)
@@ -375,12 +381,12 @@
          (*dsd-source-form* nil)
          ((inherits comparators) (parse-defstruct dd options slot-descriptions))
          (constructor-definitions
+          (when (eq expanding-into-code-for :target)
             (mapcar (lambda (ctor)
-                      `(sb-c:xdefun ,(car ctor)
-                           :constructor
-                           nil
-                           ,@(structure-ctor-lambda-parts dd (cdr ctor))))
-                    (dd-constructors dd)))
+                      (destructuring-bind (lambda-list &rest body)
+                          (structure-ctor-lambda-parts dd (cdr ctor))
+                        (sb-impl::expand-defun (car ctor) lambda-list body env :constructor)))
+                    (dd-constructors dd))))
          (print-method
           (when (dd-print-option dd)
             (let* ((x (make-symbol "OBJECT"))
@@ -418,11 +424,15 @@
            ,@(when (eq expanding-into-code-for :target)
                `(,@(let ((defuns
                           `(,@(awhen (dd-copier-name dd)
-                                `((sb-c:xdefun ,(dd-copier-name dd) :copier nil (instance)
-                                    (copy-structure (the ,(dd-name dd) instance)))))
+                                (list (sb-impl::expand-defun
+                                       it '(instance)
+                                       `((copy-structure (the ,(dd-name dd) instance)))
+                                       nil :copier)))
                             ,@(awhen (dd-predicate-name dd)
-                                `((sb-c:xdefun ,(dd-predicate-name dd) :predicate nil (object)
-                                    (typep object ',(dd-name dd)))))
+                                (list (sb-impl::expand-defun
+                                       it '(object)
+                                       `((typep object ',(dd-name dd)))
+                                       nil :predicate)))
                             ,@(accessor-definitions dd t))))
                      (if (and delayp (not (compiler-layout-ready-p name)))
                          `((sb-impl::%simple-eval ',(cons 'progn defuns)
@@ -493,7 +503,7 @@
   "Cause information about a target structure to be built into the
   cross-compiler."
   `(progn ,@(!expander-for-defstruct
-             t nil nil name-and-options slot-descriptions :host))))
+             nil t nil nil name-and-options slot-descriptions :host))))
 
 (sb-xc:defmacro defstruct (name-and-options &rest slot-descriptions
                            &environment env)
@@ -540,7 +550,7 @@
          (optimize-speed
           (and (not delayp) (sb-c:policy env (< space 3)))))
     `(progn
-       ,@(!expander-for-defstruct null-env-p optimize-speed delayp
+       ,@(!expander-for-defstruct env null-env-p optimize-speed delayp
                                   name-and-options slot-descriptions
                                   :target))))
 

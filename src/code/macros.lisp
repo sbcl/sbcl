@@ -165,7 +165,7 @@ tree structure resulting from the evaluation of EXPRESSION."
 
 ;;; Expand into the definition of the global function NAME. If DEFSTRUCT made
 ;;; the function, then SNIPPET says what kind of function it is.
-(defun expand-defun (name lambda-list body env &optional snippet source-form)
+(defun expand-defun (name lambda-list body env &optional snippet)
   (binding* (((forms decls doc) (parse-body body t))
              (lambda-guts `(,@decls (block ,(fun-name-block-name name) ,@forms)))
              ;; DXABLE-ARGS and SNIPPET are mutually exclusive, so we can sleazily pass
@@ -205,9 +205,7 @@ tree structure resulting from the evaluation of EXPRESSION."
                                               (and extra-info `',extra-info)))
              `((eval-when (:compile-toplevel)
                  (sb-c:%compiler-defun ',name t ,@info))
-               ,(if source-form
-                    `(sb-c::with-source-form ,source-form ,definition)
-                    definition)))
+               ,definition))
        ;; This warning, if produced, comes after the DEFUN happens.
        ;; When compiling, there's no real difference, but when interpreting,
        ;; if there is a handler for style-warning that nonlocally exits,
@@ -225,10 +223,6 @@ tree structure resulting from the evaluation of EXPRESSION."
   (unless (cl:symbol-package (fun-name-block-name name))
     (warn "DEFUN of uninterned function name ~S (tricky for GENESIS)" name))
   (expand-defun name lambda-list body env))
-
-;; extended defun as used by defstruct
-(sb-xc:defmacro sb-c:xdefun (&environment env name snippet source-form lambda-list &body body)
-  (expand-defun name lambda-list body env snippet source-form))
 
 ;;;; DEFCONSTANT, DEFVAR and DEFPARAMETER
 

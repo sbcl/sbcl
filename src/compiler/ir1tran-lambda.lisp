@@ -1055,7 +1055,7 @@
       (setf (getf (functional-plist res) 'explicit-check) explicit-check))
     (when defined-arg-types
       (setf (getf (functional-plist res) 'defined-arg-types) defined-arg-types))
-    (setf (functional-inline-expansion res) (or source-form form))
+    (setf (functional-inline-expansion res) (or (and (not defun-name) source-form) form))
     (setf (functional-arg-documentation res)
           (if (eq lambda-list :unspecified)
               (if (and aux

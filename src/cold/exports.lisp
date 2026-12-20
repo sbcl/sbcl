@@ -2864,7 +2864,6 @@ is a good idea, but see SB-SYS re. blurring of boundaries.")
            "GENERATE-CALL-SEQUENCE"
            "GENERATE-RETURN-SEQUENCE"
            "WITH-COMPILER-ERROR-RESIGNALLING"
-           "XDEFUN"                     ; extended defun for defstruct
 
 
            "BRANCH-IF" "MULTIWAY-BRANCH-IF-EQ"
