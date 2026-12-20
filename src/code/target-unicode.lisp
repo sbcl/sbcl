@@ -918,6 +918,7 @@ The result is not guaranteed to have the same length as the input.
   (lowercase-substring string locale))
 
 (defun lowercase-substring (string locale &optional (start 0) end)
+  #-sb-unicode (declare (ignore locale))
   (string-somethingcase
    #'char-lowercase string
    #-sb-unicode (constantly nil)
