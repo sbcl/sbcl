@@ -352,6 +352,11 @@
   (declare (ignore k1))
   (list (error "error ~A ~A ~A ~A" k1-p k2 k3 k4)))
 
+;; Disable keyword-specialized XEP, as for BT.7.
+(declaim (notinline bt.10.1 bt.10.2 bt.10.3))
+(defbt 10 (x &key (k1 (list x)) (k2 2))
+  (list (error "error ~A ~A ~A" x k1 k2)))
+
 (defun bug-354 (x)
   (error "XEPs in backtraces: ~S" x))
 
@@ -400,15 +405,12 @@
 ;;; naming these functions used to have sb-c::varargs-entry debug
 ;;; names for their main lambda.
 (with-test (:name (:backtrace :varargs-entry))
-  (let ((bt.3.1-expected (if (sb-int:fname-has-specialized-xep-p 'bt.3.1)
-                             '((bt.3.1))
-                             '((bt.3.1 :key nil)))))
-    (assert-backtrace #'bt.3.1 bt.3.1-expected)
-    (assert-backtrace #'bt.3.2 '((bt.3.2 :key ?)))
-    (assert-backtrace #'bt.3.3 `((bt.3.3 :key ,*unavailable-argument*)))
-    (assert-backtrace #'bt.3.1 bt.3.1-expected)
-    (assert-backtrace #'bt.3.2 '((bt.3.2 :key ?)))
-    (assert-backtrace #'bt.3.3 `((bt.3.3 :key ,*unavailable-argument*)))))
+  (assert-backtrace #'bt.3.1 '((bt.3.1)))
+  (assert-backtrace #'bt.3.2 '((bt.3.2 :key ?)))
+  (assert-backtrace #'bt.3.3 `((bt.3.3 :key ,*unavailable-argument*)))
+  (assert-backtrace #'bt.3.1 '((bt.3.1)))
+  (assert-backtrace #'bt.3.2 '((bt.3.2 :key ?)))
+  (assert-backtrace #'bt.3.3 `((bt.3.3 :key ,*unavailable-argument*))))
 
 ;;; This test is somewhat deceptively named. Due to confusion in debug naming
 ;;; these functions used to have sb-c::hairy-args-processor debug names for
@@ -487,6 +489,27 @@
   (assert-backtrace (lambda () (bt.9.1 :k3 3))
                     '(((bt.9.1 :k3 3) ()))
                     :details t))
+
+(with-test (:name (:backtrace :unsupplied-key :computed-default))
+  (assert-backtrace (lambda () (bt.10.1 1)) '((bt.10.1 1 :k2 2)))
+  (assert-backtrace (lambda () (bt.10.1 1 :k1 nil)) '((bt.10.1 1 :k1 nil :k2 2)))
+  (assert-backtrace (lambda () (apply #'bt.10.1 1 (opaque-identity '(:k2 3))))
+                    '((bt.10.1 1 :k2 3)))
+  (flet ((args (function n)
+           (block nil
+             (handler-bind
+                 ((error
+                    (lambda (condition)
+                      (declare (ignore condition))
+                      (sb-debug:map-backtrace
+                       (lambda (frame)
+                         (when (eq (sb-di:debug-fun-name (sb-di:frame-debug-fun frame))
+                                   'bt.10.1)
+                           (let ((sb-debug::*current-frame* frame))
+                             (return (loop for i below n collect (sb-debug:arg i))))))))))
+               (funcall function)))))
+    (assert (equal (args (lambda () (bt.10.1 1)) 3) '(1 :k2 2)))
+    (assert (equal (args (lambda () (bt.10.1 1 :k1 nil)) 5) '(1 :k1 nil :k2 2)))))
 
 (defvar *compile-nil-error*
   (checked-compile '(lambda (x)

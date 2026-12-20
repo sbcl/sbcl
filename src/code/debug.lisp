@@ -1130,13 +1130,26 @@ See PRINT-BACKTRACE for a description of the arguments."
             (when (fixnump x)
               (1+ x))))))))
 
+;;; Return the lambda list of FRAME's function without the keywords which are
+;;; known not to have been supplied. The flag is 0 or 1 if only the compiler
+;;; uses it.
+(defun frame-lambda-list (frame)
+  (remove-if (lambda (element)
+               (let ((supplied-p (and (typep element '(cons (eql :keyword)))
+                                      (fourth element))))
+                 (and supplied-p
+                      (lambda-var-dispatch supplied-p (sb-di:frame-code-location frame)
+                        nil
+                        (member (sb-di:debug-var-value supplied-p frame) '(nil 0))
+                        nil))))
+             (sb-di:debug-fun-lambda-list (sb-di:frame-debug-fun frame))))
+
 ;;; Extract the function argument values for a debug frame.
 (defun map-frame-args (thunk frame limit)
-  (let* ((debug-fun (sb-di:frame-debug-fun frame))
-         (limit (or (frame-arg-count frame)
-                    limit)))
+  (let ((limit (or (frame-arg-count frame)
+                   limit)))
     (unless (zerop limit)
-      (dolist (element (sb-di:debug-fun-lambda-list debug-fun))
+      (dolist (element (frame-lambda-list frame))
         (funcall thunk element)
         (when (zerop (decf limit))
           (return))))))
@@ -2191,8 +2204,7 @@ forms that explicitly control this kind of evaluation.")
     (when handled-p
       (return-from arg val)))
   (multiple-value-bind (var lambda-var-p)
-      (nth-arg n (handler-case (sb-di:debug-fun-lambda-list
-                                (sb-di:frame-debug-fun *current-frame*))
+      (nth-arg n (handler-case (frame-lambda-list *current-frame*)
                    (sb-di:lambda-list-unavailable ()
                      (error "No argument values are available."))))
     (if lambda-var-p
