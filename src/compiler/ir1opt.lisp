@@ -1761,16 +1761,22 @@
                   ;; Convert.
                   (let* ((*inline-expansions*
                            (register-inline-expansion leaf call))
-                         (res (ir1-convert-inline-expansion leaf inlinep)))
-                    (when (or (eq inlinep 'maybe-inline)
-                              (policy call
-                                  (or (< speed space)
-                                      (< speed compilation-speed))))
-                      ;; Expand once
-                      (setf (defined-fun-functional leaf) res))
-                    (change-ref-leaf ref res)
-                    (unless ir1-converting-not-optimizing-p
-                      (locall-analyze-component *current-component*))))
+                         (res (catch 'ir1-error-abort
+                                (let ((*compiler-error-bailout*
+                                        (lambda (&optional condition)
+                                          (declare (ignore condition))
+                                          (throw 'ir1-error-abort nil))))
+                                  (ir1-convert-inline-expansion leaf inlinep)))))
+                    (when res
+                      (when (or (eq inlinep 'maybe-inline)
+                                (policy call
+                                    (or (< speed space)
+                                        (< speed compilation-speed))))
+                        ;; Expand once
+                        (setf (defined-fun-functional leaf) res))
+                      (change-ref-leaf ref res)
+                      (unless ir1-converting-not-optimizing-p
+                        (locall-analyze-component *current-component*)))))
                  (t
                   ;; If we've already converted, change ref to the converted
                   ;; functional.

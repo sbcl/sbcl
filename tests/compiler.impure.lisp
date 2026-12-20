@@ -3342,6 +3342,18 @@
                        while pos count t)
                  1)))))
 
+(with-test (:name :call-malformed-inline-function)
+  (dolist (call '((malformed-inline 1)
+                  (funcall 'malformed-inline 1)
+                  (mapcar #'malformed-inline '(1))))
+    (multiple-value-bind (fasl failure-p output)
+        (ctu:file-compile `((declaim (inline malformed-inline))
+                            (defun malformed-inline (x &key a a) (list x a))
+                            (defun call-malformed-inline () ,call)))
+      (declare (ignore fasl))
+      (assert failure-p)
+      (assert (search "occurs more than once" (get-output-stream-string output))))))
+
 ;;; SB-MANUAL:@UNDERSTANDING-COMPILER-DIAGNOSTICS
 (with-test (:name :processing-path-and-actual-source-form-in-warnings-example)
   (let ((error-output
