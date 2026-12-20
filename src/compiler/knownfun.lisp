@@ -229,10 +229,14 @@
             (memq 'unboxed-return attributes))
     (pushnew 'no-verify-arg-count attributes))
 
-  (multiple-value-bind (type annotation read-only)
-      (split-type-info name arg-types result-type (and (member 'call attributes)
-                                                       (or (member 'foldable attributes)
-                                                           (member 'foldable-read-only attributes))))
+  (binding* (((type annotation read-only)
+              (split-type-info name arg-types result-type
+                               (and (member 'call attributes)
+                                    (or (member 'foldable attributes)
+                                        (member 'foldable-read-only attributes)))))
+             (folder (getf keys :folder))
+             (keys (loop for (k v) on keys by #'cddr unless (eq k :folder) nconc (list k v)))
+             (debug-name (if (symbolp name) (string name) (princ-to-string name))))
     `(%defknown ',(if (and (consp name)
                            (not (legal-fun-name-p name)))
                       name
@@ -242,13 +246,19 @@
                 (source-location)
                 :annotation ,annotation
                 ,@keys
-                :folder ,(and (memq 'foldable attributes)
-                              (not (getf keys :folder))
-                              (or
-                               (memq 'fixed-args attributes)
-                               (memq 'unboxed-return attributes))
-                              (let ((args (make-gensym-list (length arg-types))))
-                                `(lambda ,args (funcall ',name ,@args))))
+                :folder
+                ,(cond
+                   ((typep folder '(cons (eql lambda))) ; if folder is a lambda, name it
+                    `(lambda ,(cadr folder)
+                       (declare (lambda-debug-name ,debug-name))
+                       ,@(cddr folder)))
+                   (folder) ; if folder is not a lambda, use it as-is
+                   ((and (memq 'foldable attributes)
+                         (or (memq 'fixed-args attributes) (memq 'unboxed-return attributes)))
+                    (let ((args (make-gensym-list (length arg-types))))
+                      `(lambda ,args
+                         (declare (lambda-debug-name ,debug-name))
+                         (funcall ',name ,@args)))))
                 :read-only ',(unless (eql read-only 0)
                                read-only))))
 
