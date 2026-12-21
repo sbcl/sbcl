@@ -248,7 +248,8 @@
                      (return-from constant-sequence-element-type)))))))
           (labels ((lower-type (elt min max set-min set-max symbols set-symbols
                                 give-up)
-                     (declare (ignorable symbols set-symbols))
+                     (declare (ignorable symbols set-symbols)
+                              (dynamic-extent set-min set-max set-symbols give-up))
                      ;; ctype-of gives too much detail
                      (xc-typecase elt
                                   (integer
