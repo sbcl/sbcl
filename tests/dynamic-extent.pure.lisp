@@ -1391,6 +1391,11 @@
   ;; as well, potentially.
   (assert (equal (fun-name-dx-args 'remove) '(:test :test-not :key)))
   (assert (equal (fun-name-dx-args 'remove-if) '(0 :key))))
+(defun dx-aux (x &aux (x (list x)))
+  (declare (dynamic-extent x))
+  (car x))
+(with-test (:name (:store-dx-arglist :aux))
+  (assert (null (fun-name-dx-args 'dx-aux))))
 
 (defun trivial-hof (fun arg)
   (declare (dynamic-extent fun))
