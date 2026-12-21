@@ -88,7 +88,7 @@ os_flush_icache(os_vm_address_t address, os_vm_size_t length)
 #ifdef LISP_FEATURE_OS_PROVIDES_FLUSH_ICACHE
     __riscv_flush_icache(address, end_address, 0);
 #else
-    syscall(SYS_riscv_flush_icache, address, end_address, 0, 0);
+    syscall(SYS_riscv_flush_icache, address, end_address, 0);
 #endif
 }
 
