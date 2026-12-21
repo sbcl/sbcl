@@ -543,3 +543,19 @@
                                    (kw-dx-callee 1 :f (lambda (y) (+ x y)))))))
     (assert (= (funcall caller 2) 3))
     (ctu:assert-no-consing (funcall caller 2))))
+
+(defun kw-made-up-source (&key a)
+  (list a))
+
+(with-test (:name :keyword-xep-source-form)
+  ;; The keyword XEP has no source of its own.
+  (assert (null (function-lambda-expression
+                 (fdefinition '(sb-int:specialized-xep kw-made-up-source &key 0 :a)))))
+  (with-scratch-file (lisp "lisp")
+    (with-scratch-file (fasl "fasl")
+      (with-open-file (s lisp :direction :output :if-exists :supersede)
+        (prin1 '(defun kw-debug-3 (&key a)
+                 (declare (optimize debug speed))
+                 (values a))
+               s))
+      (assert (compile-file lisp :output-file fasl)))))

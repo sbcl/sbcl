@@ -683,14 +683,17 @@
                      ;; Pass on an unbound marker as it is.
                      ((or masks (neq value temp) (neq default '+keyword-absent+))
                       (bindings `(,temp (if ,missing ,default ,value))))))
-      (ir1-convert-lambda
-       `(lambda (,@required ,@masks ,@(nthcdr nreq temps))
-          ;; The standard entry point reports the same problems.
-          (declare (muffle-conditions warning compiler-note))
-          (binding* ,(bindings)
-            (%funcall ,(optional-dispatch-main-entry fun)
-                      ,@required ,@(key-args))))
-       :source-name name))))
+      (let ((xep (ir1-convert-lambda
+                  `(lambda (,@required ,@masks ,@(nthcdr nreq temps))
+                     ;; The standard entry point reports the same problems.
+                     (declare (muffle-conditions warning compiler-note))
+                     (binding* ,(bindings)
+                       (%funcall ,(optional-dispatch-main-entry fun)
+                                 ,@required ,@(key-args))))
+                  :source-name name)))
+        ;; This form isn't source, and refers to FUN's main entry.
+        (setf (functional-inline-expansion xep) nil)
+        xep))))
 
 ;;; This is called by IR1-CONVERT-HAIRY-ARGS when we run into a &REST
 ;;; or &KEY arg. The arguments are similar to that function, but we
