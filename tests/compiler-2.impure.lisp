@@ -321,6 +321,26 @@
                   (with-output-to-string (s)
                     (disassemble 'disassemble-unboxed-xep :stream s)))))
 
+(with-test (:name (sb-disassem:disassemble-code-component :unboxed-xep)
+            :skipped-on (not (or :arm64 :x86-64)))
+  (ctu:file-compile
+   `((declaim (ftype (function (double-float)) disassemble-unboxed-xep-code))
+     (defun disassemble-unboxed-xep-code (x)
+       (declare (optimize speed))
+       (print "unboxed XEP body")
+       x))
+   :load t)
+  ;; Only padding before a function header is skipped, not the
+  ;; function's own entry, which jumps to the specialized XEP.
+  (with-input-from-string
+      (s (with-output-to-string (s)
+           (sb-disassem:disassemble-code-component
+            #'disassemble-unboxed-xep-code :stream s)))
+    (loop for line = (read-line s nil)
+          while line
+          when (search ".SKIP" line)
+            do (assert (search ".ENTRY" (read-line s))))))
+
 ;;; Check that non-COMPILE-FILE'd evaluated forms do not retain any
 ;;; toplevel code.
 (let ((x 4))

@@ -1395,7 +1395,7 @@
         ;; Up to 2 words (less a byte) of padding might be present to align the
         ;; next simple-fun. Limit on OFFSET is to avoid incorrect triggering
         ;; in case of unexpected weirdness.
-        (when (< 0 offset (* sb-vm:n-word-bytes 2))
+        (when (< 0 offset (min length (* sb-vm:n-word-bytes 2)))
           (push (make-offs-hook
                  :fun (lambda (stream dstate)
                          (when stream
