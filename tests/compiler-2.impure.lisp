@@ -341,6 +341,21 @@
           when (search ".SKIP" line)
             do (assert (search ".ENTRY" (read-line s))))))
 
+(with-test (:name (function-lambda-expression :unboxed-xep)
+            :skipped-on (not (or :arm64 :x86-64)))
+  (declaim (ftype (function (double-float)) unboxed-xep-source))
+  (let ((*evaluator-mode* :compile))
+    (eval '(defun unboxed-xep-source (x) x)))
+  (assert (equal (car (last (function-lambda-expression #'unboxed-xep-source)))
+                 '(block unboxed-xep-source x)))
+  (ctu:file-compile
+   `((declaim (optimize (debug 3)))
+     (declaim (ftype (function (double-float)) unboxed-xep-dumped-source))
+     (defun unboxed-xep-dumped-source (x) x))
+   :load t)
+  (assert (equal (car (last (function-lambda-expression #'unboxed-xep-dumped-source)))
+                 '(block unboxed-xep-dumped-source x))))
+
 ;;; Check that non-COMPILE-FILE'd evaluated forms do not retain any
 ;;; toplevel code.
 (let ((x 4))

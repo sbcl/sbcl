@@ -1566,7 +1566,8 @@
                                      (multiple-value-prog1 (%funcall ,xep ,@lambda-list)
                                        ;; Avoid tail calls for unboxed returns.
                                        (values))))))
-               (setf (functional-documentation fun) (functional-documentation xep))
+               (setf (functional-documentation fun) (functional-documentation xep)
+                     (functional-inline-expansion fun) (functional-inline-expansion xep))
                (values fun xep)))
             (t
              (let* ((fun (convert lambda))
