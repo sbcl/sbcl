@@ -5418,6 +5418,20 @@
       (lambda () (values 1 2 3 4 5 6 7)))
      (values 7 nil))))
 
+;;; The call's return address is too far from the start of the code for
+;;; an immediate operand.
+(with-test (:name :many-values-far-into-function)
+  (checked-compile-and-assert
+      ()
+      `(lambda (a b)
+         ,@(loop repeat 1000 collect '(funcall a))
+         (multiple-value-bind (a b c d e f g h i) (funcall b)
+           (list a b c d e f g h i)))
+    (((lambda ()) (lambda () (values 1 2 3 4 5 6 7 8 9)))
+     '(1 2 3 4 5 6 7 8 9) :test #'equal)
+    (((lambda ()) (lambda () (values 1 2 3 4 5 6 7)))
+     '(1 2 3 4 5 6 7 nil nil) :test #'equal)))
+
 (with-test (:name :set-var-step-commutativity)
   (assert-type
    (lambda (n s)

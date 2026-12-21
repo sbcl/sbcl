@@ -226,7 +226,7 @@ default-value-8
           (note-this-location vop :unknown-return)
           (inst b regs-defaulted)
           (if (> nvals register-arg-count)
-              (inst subcc temp nargs-tn (fixnumize register-arg-count))
+              (inst nop)
               (move csp-tn ocfp-tn)))
         (inst compute-code-from-lra code-tn lra-tn lra-label temp)
         ;; Do the single value calse.
@@ -241,6 +241,8 @@ default-value-8
         (emit-label regs-defaulted)
         (inst compute-code-from-lra code-tn lra-tn lra-label temp)
         (when (> nvals register-arg-count)
+          ;; COMPUTE-CODE-FROM-LRA can clobber TEMP.
+          (inst subcc temp nargs-tn (fixnumize register-arg-count))
           (collect ((defaults))
             (do ((i register-arg-count (1+ i))
                  (val (do ((i 0 (1+ i))
