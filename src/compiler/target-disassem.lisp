@@ -1826,6 +1826,7 @@
                       (setf first-block-seen-p t)
                       (let ((name (sb-c::compiled-debug-fun-name fmap-entry)))
                         (cond ((and (typep name '(cons (eql specialized-xep)))
+                                    (not (keyword-xep-name-p name))
                                     (eq (%fun-name function)
                                         (second name)))
                                (setf first-block-seen-p t))

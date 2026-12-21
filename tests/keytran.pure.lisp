@@ -559,3 +559,8 @@
                  (values a))
                s))
       (assert (compile-file lisp :output-file fasl)))))
+
+(with-test (:name :keyword-xep-disassemble)
+  (assert (not (search "SPECIALIZED-XEP"
+                       (with-output-to-string (s)
+                         (disassemble 'kw-made-up-source :stream s))))))
