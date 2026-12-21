@@ -1704,12 +1704,22 @@ is potentially harmful to any already-compiled callers using (SAFETY 0)."
     (setf (defined-fun-inline-expansion defined-fun)
           inline-lambda)))
 
-;;; DEFUNs in the file being compiled are recorded in *COMPILATION* and not in
-;;; globaldb, because the running image might never load them.
+;;; DEFUNs in the file being compiled are recorded in *COMPILATION*
+;;; and not in globaldb, because the running image might never load
+;;; them. In addition, an unboxed XEP with a stale specialization may
+;;; get loaded, so recheck that it is still valid.
 (defun fname-call-specialization (name)
   (let ((table (and (boundp '*compilation*) (specializations *compilation*))))
     (multiple-value-bind (specialization found) (and table (gethash name table))
-      (if found specialization (fname-has-specialized-xep-p name)))))
+      (if found
+          specialization
+          (let ((specialization (fname-has-specialized-xep-p name)))
+            (when (and specialization
+                       (or (eq (car specialization) '&key)
+                           (and (eq (info :function :where-from name) :declared)
+                                (equal specialization
+                                       (cdr (type-specifier (global-ftype name)))))))
+              specialization))))))
 
 ;;; the even-at-compile-time part of DEFUN
 ;;;

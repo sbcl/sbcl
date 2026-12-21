@@ -294,6 +294,20 @@
                     (double-float) (values double-float &optional)))))
   (assert (= (funcall 'same-file-unboxed-xep-caller) 2d0)))
 
+(declaim (ftype (function (double-float) (values t &optional)) reproclaimed-unboxed-xep))
+(defun reproclaimed-unboxed-xep (x) (list :old x))
+
+(with-test (:name (compile-file :reproclaimed :unboxed-xep)
+            :skipped-on (not (or :arm64 :x86-64)))
+  (ctu:file-compile
+   `((declaim (ftype (function (t) (values t &optional)) reproclaimed-unboxed-xep))
+     (defun reproclaimed-unboxed-xep-caller () (reproclaimed-unboxed-xep 1d0))
+     (defun reproclaimed-unboxed-xep (x) (list :new x)))
+   :load t)
+  (assert (equal (ctu:find-named-callees (fdefinition 'reproclaimed-unboxed-xep-caller))
+                 '(reproclaimed-unboxed-xep)))
+  (assert (equal (reproclaimed-unboxed-xep-caller) '(:new 1d0))))
+
 ;;; Check that non-COMPILE-FILE'd evaluated forms do not retain any
 ;;; toplevel code.
 (let ((x 4))
