@@ -1794,3 +1794,16 @@
                            b)
                        -5))))
             (f n))))))
+
+(with-test (:name :mv-bind-unused-values)
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda ()
+         (declare (optimize (debug 1)))
+         (multiple-value-bind (a b c)
+             (block nil
+               (eval (lambda () (return)))
+               (values 2 3))
+           (declare (ignore a))
+           (values b c)))
+    (() (values 3 nil))))

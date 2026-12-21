@@ -4085,6 +4085,9 @@ not inlined.")
 ;;; calls, but replace them with NILs in that case.
 (defun remove-unused-vars-in-mv-bind (uses fun &optional unknown-values)
   (let ((vars (lambda-vars fun)))
+    (unless unknown-values
+      (setf (lambda-vars fun)
+            (remove-if-not #'leaf-refs (lambda-vars fun))))
     (loop for use in uses
           do
           (flet ((make-nil (&optional (lvar (make-lvar use)))
@@ -4135,10 +4138,7 @@ not inlined.")
                    ;; A single NIL will do
                    (let ((lvar (node-lvar use)))
                      (delete-lvar-use use)
-                     (make-nil lvar))))))
-    (unless unknown-values
-      (setf (lambda-vars fun)
-            (remove-if-not #'leaf-refs (lambda-vars fun))))))
+                     (make-nil lvar))))))))
 
 ;;; If we see:
 ;;;    (multiple-value-bind
