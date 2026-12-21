@@ -308,6 +308,19 @@
                  '(reproclaimed-unboxed-xep)))
   (assert (equal (reproclaimed-unboxed-xep-caller) '(:new 1d0))))
 
+(with-test (:name (disassemble :unboxed-xep)
+            :skipped-on (not (or :arm64 :x86-64)))
+  (ctu:file-compile
+   `((declaim (ftype (function (double-float)) disassemble-unboxed-xep))
+     (defun disassemble-unboxed-xep (x)
+       (print "unboxed XEP body")
+       x))
+   :load t)
+  ;; The body is in the specialized XEP.
+  (assert (search "unboxed XEP body"
+                  (with-output-to-string (s)
+                    (disassemble 'disassemble-unboxed-xep :stream s)))))
+
 ;;; Check that non-COMPILE-FILE'd evaluated forms do not retain any
 ;;; toplevel code.
 (let ((x 4))

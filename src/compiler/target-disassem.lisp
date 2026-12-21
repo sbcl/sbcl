@@ -1788,6 +1788,13 @@
   (declare (type compiled-function function))
   (let* ((function (%fun-fun function))
          (code (fun-code-header function))
+         ;; The body is in the unboxed XEP, if there is one.
+         (function (dotimes (i (code-n-entries code) function)
+                     (let* ((xep (%code-entry-point code i))
+                            (name (%fun-name xep)))
+                       (when (and (sb-c::unboxed-specialized-xep-name-p name)
+                                  (eq (second name) (%fun-name function)))
+                         (return xep)))))
          (fun-map (code-fun-map code))
          (sfcache (make-source-form-cache))
          (fun-start (sb-di::function-start-pc-offset function)))
@@ -1821,19 +1828,13 @@
                        (sb-c::compiled-debug-fun-start-pc fmap-entry))
                (case (sb-c::compiled-debug-fun-kind fmap-entry)
                  ((nil)
-                  (if (and (>= last-offset fun-start)
-                           (not first-block-seen-p))
-                      (setf first-block-seen-p t)
-                      (let ((name (sb-c::compiled-debug-fun-name fmap-entry)))
-                        (cond ((and (typep name '(cons (eql specialized-xep)))
-                                    (not (keyword-xep-name-p name))
-                                    (eq (%fun-name function)
-                                        (second name)))
-                               (setf first-block-seen-p t))
-                              (nil-block-seen-p
-                               (return))
-                              (first-block-seen-p
-                               (setf nil-block-seen-p t))))))
+                  (cond ((and (>= last-offset fun-start)
+                              (not first-block-seen-p))
+                         (setf first-block-seen-p t))
+                        (nil-block-seen-p
+                         (return))
+                        (first-block-seen-p
+                         (setf nil-block-seen-p t))))
                  (:external
                   (when first-block-seen-p
                     (return))))
