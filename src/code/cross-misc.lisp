@@ -243,6 +243,16 @@
 ;; But portably we have to just fallback to PACKAGE-NAME.
 (defun package-%name (x) (sb-xc:package-name x))
 
+;;; The target's CL symbols, mapped to the symbol found via XC-STRICT-CL.
+(let ((table (make-hash-table :test 'eq)))
+  (do-symbols (strict #.(find-package "XC-STRICT-CL"))
+    (dolist (package '#.(mapcar #'find-package '("XC-STRICT-CL" "SB-XC" "COMMON-LISP")))
+      (let ((symbol (find-symbol (symbol-name strict) package)))
+        (when (and symbol (cl:symbol-package symbol))
+          (setf (gethash symbol table) strict)))))
+  (defun strict-cl-symbol (symbol)
+    (values (gethash symbol table))))
+
 ;;; This definition collapses SB-XC back into COMMON-LISP.
 ;;; Use CL:SYMBOL-PACKAGE if that's not the behavior you want.
 ;;; Notice that to determine whether a package is really supposed to be CL,
@@ -250,16 +260,9 @@
 ;;; host CL package. This works around situations where the host has *more*
 ;;; symbols exported from CL than should be.
 (defun sb-xc:symbol-package (symbol)
-  (let ((p (cl:symbol-package symbol))
-        (name (string symbol)))
-    (if (and p
-             (let ((xc-strict-symbol (find-symbol name #.(find-package "XC-STRICT-CL"))))
-               (and xc-strict-symbol
-                    (or (eq xc-strict-symbol symbol)
-                        (eq symbol (find-symbol name #.(find-package "SB-XC")))
-                        (eq symbol (find-symbol name #.(find-package "COMMON-LISP")))))))
-        *cl-package*
-        p)))
+  (if (strict-cl-symbol symbol)
+      *cl-package*
+      (cl:symbol-package symbol)))
 
 (defun possibly-base-stringize (s) (coerce (the string s) 'simple-base-string))
 (defun possibly-base-stringize-to-heap (s) (coerce (the string s) 'simple-base-string))

@@ -49,9 +49,7 @@
                     ;; not function compare as EQ after uncrossing, which they would not
                     ;; if for example, we altered (EQ (TYPE-OF x) 'SHORT-FLOAT)
                     ;; to compare against CL:SHORT-FLOAT.
-                    (if (eq (sb-xc:symbol-package form) *cl-package*)
-                        (find-symbol (symbol-name form) #.(find-package "XC-STRICT-CL"))
-                        form))
+                    (or (sb-impl::strict-cl-symbol form) form))
                    ((consp form)
                     (recons form (rcr (car form)) (rcr (cdr form))))
                    (t form))))
