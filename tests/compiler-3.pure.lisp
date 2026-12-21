@@ -1793,7 +1793,17 @@
                            (ffloor (ash -1 7))
                            b)
                        -5))))
-            (f n))))))
+            (f n)))))
+  (checked-compile
+   `(lambda ()
+      (declare (optimize speed))
+      (let (a b)
+        (when a
+          (labels ((c (d)
+                     (e d))
+                   (e (g)
+                     (c (ash (if b 1 g) -5))))
+            (c a)))))))
 
 (with-test (:name :mv-bind-unused-values)
   (checked-compile-and-assert
