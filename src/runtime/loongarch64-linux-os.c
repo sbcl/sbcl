@@ -122,9 +122,7 @@ os_flush_icache(os_vm_address_t address, os_vm_size_t length)
 {
     os_vm_address_t end_address
         = (os_vm_address_t)(((uintptr_t) address) + length);
-#ifndef LISP_FEATURE_OS_PROVIDES_FLUSH_ICACHE
-        __builtin___clear_cache(address, end_address);
-#endif
+    __builtin___clear_cache(address, end_address);
 }
 
 #include <sys/types.h>
