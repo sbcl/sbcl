@@ -857,7 +857,7 @@
 ;;; A FINITE-SB holds information needed by the packing algorithm for
 ;;; finite SBs.
 (defstruct (finite-sb (:copier nil) (:predicate nil) (:conc-name fsb-)
-                      (:constructor make-finite-sb (conflicts always-live live-tns)))
+                      (:constructor make-finite-sb ()))
   ;; the number of locations currently allocated in this SB
   (current-size 0 :type index)
   ;; the last location packed in, used by pack to scatter TNs to
@@ -866,6 +866,7 @@
   (last-offset 0 :type index)
   ;; a vector containing, for each location in this SB, a vector
   ;; indexed by IR2 block numbers, holding local conflict bit vectors.
+  ;; NIL when there are no conflicts.
   ;; A TN must not be packed in a given location within a particular
   ;; block if the LTN number for that TN in that block corresponds to
   ;; a set bit in the bit-vector.
@@ -873,16 +874,12 @@
   ;; a vector containing, for each location in this SB, a bit-vector
   ;; indexed by IR2 block numbers. If the bit corresponding to a block
   ;; is set, then the location is in use somewhere in the block, and
-  ;; thus has a conflict for always-live TNs.
+  ;; thus has a conflict for always-live TNs. NIL if the location isn't
+  ;; in use anywhere.
   (always-live '#() :type simple-vector)
   ;; a vector containing the TN currently live in each location in the
   ;; SB, or NIL if the location is unused. This is used during load-tn pack.
   (live-tns '#() :type simple-vector)
-  ;; the number of blocks for which the ALWAYS-LIVE and CONFLICTS
-  ;; might not be virgin, and thus must be reinitialized when PACK
-  ;; starts. Less then the length of those vectors when not all of the
-  ;; length was used on the previously packed component.
-  (last-block-count 0 :type index)
   (wired-map 0 :type sb-vm:finite-sc-offset-map))
 (declaim (freeze-type storage-base finite-sb))
 
@@ -906,8 +903,6 @@
 
 (defmacro finite-sb-live-tns (sb)
   `(fsb-live-tns (truly-the finite-sb (svref *finite-sbs* (sb-index ,sb)))))
-(defmacro finite-sb-last-block-count (sb)
-  `(fsb-last-block-count (truly-the finite-sb (svref *finite-sbs* (sb-index ,sb)))))
 
 ;;; the STORAGE-CLASS structure holds the storage base that storage is allocated
 ;;; in and information used to select locations within the SB

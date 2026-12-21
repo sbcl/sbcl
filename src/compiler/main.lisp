@@ -331,12 +331,7 @@ Examples:
              (vector
               ,@(loop for sb across *backend-sbs*
                       unless (eq (sb-kind sb) :non-packed)
-                        collect
-                        (let ((size (sb-size sb)))
-                          `(make-finite-sb
-                            (make-array ,size :initial-element #())
-                            (make-array ,size :initial-element #*)
-                            (make-array ,size :initial-element nil)))))))
+                        collect '(make-finite-sb)))))
        (let ((*warnings-p* nil)
              (*failure-p* nil))
          (flet ((,gensym ()

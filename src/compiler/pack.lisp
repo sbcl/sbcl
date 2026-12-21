@@ -22,6 +22,13 @@
 
 ;;;; conflict determination
 
+(declaim (inline local-conflict-p))
+(defun local-conflict-p (loc-confs block-number ltn-number)
+  (declare (type (or simple-vector null) loc-confs))
+  (let ((local-confs (and loc-confs (svref loc-confs block-number))))
+    (and local-confs
+         (/= (sbit (the local-tn-bit-vector local-confs) ltn-number) 0))))
+
 ;;; Return true if TN has a conflict in SC at the specified offset.
 ;;; -- If a component-live TN (:COMPONENT kind), then iterate over
 ;;;    all the blocks. If the element at OFFSET is used anywhere in
@@ -54,9 +61,8 @@
         ((eq kind :component)
          (do-offsets (offset-iter)
              (let ((loc-live (svref sb-always-live offset-iter)))
-               (dotimes (i (ir2-block-count *component-being-compiled*))
-                 (when (/= (sbit loc-live i) 0)
-                   (return offset-iter))))))
+               (when (and loc-live (find 1 (the simple-bit-vector loc-live)))
+                 offset-iter))))
         (confs
          ;; TN is global, iterate over the blocks TN is live in.
          (do ((conf confs (global-conflicts-next-tnwise conf)))
@@ -67,20 +73,19 @@
              (if (eq (global-conflicts-kind conf) :live)
                  (do-offsets (offset-iter)
                      (let ((loc-live (svref sb-always-live offset-iter)))
-                       (when (/= (sbit loc-live num) 0)
+                       (when (and loc-live
+                                  (/= (sbit (the simple-bit-vector loc-live) num) 0))
                          (return-from conflicts-in-sc offset-iter))))
                  (do-offsets (offset-iter)
-                     (let ((loc-confs (svref sb-conflicts offset-iter)))
-                       (when (/= (sbit (svref loc-confs num)
-                                       (global-conflicts-number conf))
-                                 0)
-                         (return-from conflicts-in-sc offset-iter))))))))
+                     (when (local-conflict-p (svref sb-conflicts offset-iter)
+                                             num
+                                             (global-conflicts-number conf))
+                       (return-from conflicts-in-sc offset-iter)))))))
         (t
          (do-offsets (offset-iter)
-             (and (/= (sbit (svref (svref sb-conflicts offset-iter)
-                                   (ir2-block-number (tn-local tn)))
-                            (tn-local-number tn))
-                      0)
+             (and (local-conflict-p (svref sb-conflicts offset-iter)
+                                    (ir2-block-number (tn-local tn))
+                                    (tn-local-number tn))
                   offset-iter)))))))
 
 ;;; Add TN's conflicts into the conflicts for the location at OFFSET
@@ -104,42 +109,42 @@
         (kind (tn-kind tn)))
     (dotimes (i (sc-element-size sc))
       (declare (type index i))
-      (let* ((this-offset (+ offset i))
-             (loc-confs (svref (finite-sb-conflicts sb) this-offset))
-             (loc-live (svref (finite-sb-always-live sb) this-offset)))
-        (cond
-         ((eq kind :component)
-          (dotimes (num (ir2-block-count *component-being-compiled*))
-            (declare (type index num))
-            (setf (sbit loc-live num) 1)
-            (set-bit-vector (svref loc-confs num))))
-         (confs
-          (do ((conf confs (global-conflicts-next-tnwise conf)))
-              ((null conf))
-            (let* ((block (global-conflicts-block conf))
-                   (num (ir2-block-number block))
-                   (local-confs (svref loc-confs num)))
-              (declare (type local-tn-bit-vector local-confs))
-              (setf (sbit loc-live num) 1)
-              (if (eq (global-conflicts-kind conf) :live)
-                  (set-bit-vector local-confs)
-                  (bit-ior local-confs (global-conflicts-conflicts conf) t)))))
-         (t
-          (let ((num (ir2-block-number (tn-local tn))))
-            (setf (sbit loc-live num) 1)
-            (bit-ior (the local-tn-bit-vector (svref loc-confs num))
-                     (tn-local-conflicts tn) t)))))))
+      (let ((this-offset (+ offset i)))
+        (unless (svref (finite-sb-conflicts sb) this-offset)
+          (let ((nblocks (ir2-block-count *component-being-compiled*)))
+            (setf (svref (finite-sb-conflicts sb) this-offset)
+                  (make-array nblocks :initial-element nil)
+                  (svref (finite-sb-always-live sb) this-offset)
+                  (make-array nblocks :element-type 'bit :initial-element 0))))
+        (let ((loc-confs (svref (finite-sb-conflicts sb) this-offset))
+              (loc-live (svref (finite-sb-always-live sb) this-offset)))
+          (declare (simple-vector loc-confs) (simple-bit-vector loc-live))
+          (flet ((local-confs (num)
+                   (the local-tn-bit-vector
+                        (or (svref loc-confs num)
+                            (setf (svref loc-confs num)
+                                  (make-array local-tn-limit
+                                              :element-type 'bit
+                                              :initial-element 0))))))
+            (cond
+              ((eq kind :component)
+               (dotimes (num (length loc-confs))
+                 (setf (sbit loc-live num) 1)
+                 (set-bit-vector (local-confs num))))
+              (confs
+               (do ((conf confs (global-conflicts-next-tnwise conf)))
+                   ((null conf))
+                 (let* ((num (ir2-block-number (global-conflicts-block conf)))
+                        (local-confs (local-confs num)))
+                   (setf (sbit loc-live num) 1)
+                   (if (eq (global-conflicts-kind conf) :live)
+                       (set-bit-vector local-confs)
+                       (bit-ior local-confs (global-conflicts-conflicts conf) t)))))
+              (t
+               (let ((num (ir2-block-number (tn-local tn))))
+                 (setf (sbit loc-live num) 1)
+                 (bit-ior (local-confs num) (tn-local-conflicts tn) t)))))))))
   (values))
-
-;; A rought measure of how much a given OFFSET in SB is currently
-;; used. Current implementation counts the amount of blocks where the
-;; offset has been marked as ALWAYS-LIVE.
-(defun find-location-usage (sb offset)
-  (declare (optimize speed))
-  (declare (type storage-base sb) (type index offset))
-  (let* ((always-live (svref (finite-sb-always-live sb) offset)))
-    (declare (simple-bit-vector always-live))
-    (count 1 always-live)))
 
 ;;; Return the total number of IR2-BLOCKs in COMPONENT.
 (defun ir2-block-count (component)
@@ -151,58 +156,18 @@
     (when (ir2-block-number 2block)
       (return (1+ (ir2-block-number 2block))))))
 
-;;; Ensure that the conflicts vectors for each :FINITE SB are large
-;;; enough for the number of blocks allocated. Also clear any old
-;;; conflicts and reset the current size to the initial size.
-(defun init-sb-vectors (component)
-  (let ((nblocks (ir2-block-count component)))
-    (dovector (sb *backend-sbs*)
-      (unless (eq (sb-kind sb) :non-packed)
-        (let* ((conflicts (finite-sb-conflicts sb))
-               (always-live (finite-sb-always-live sb))
-               (max-locs (length conflicts))
-               (last-count (finite-sb-last-block-count sb)))
-          (unless (zerop max-locs)
-            (let ((current-size (length (the simple-vector
-                                             (svref conflicts 0)))))
-              (cond
-               ((> nblocks current-size)
-                (let ((new-size (max nblocks (* current-size 2))))
-                  (declare (type index new-size))
-                  (dotimes (i max-locs)
-                    (declare (type index i))
-                    (let ((new-vec (make-array new-size)))
-                      (let ((old (svref conflicts i)))
-                        (declare (simple-vector old))
-                        (dotimes (j current-size)
-                          (declare (type index j))
-                          (setf (svref new-vec j)
-                                (clear-bit-vector (svref old j)))))
-
-                      (do ((j current-size (1+ j)))
-                          ((= j new-size))
-                        (declare (type index j))
-                        (setf (svref new-vec j)
-                              (make-array local-tn-limit :element-type 'bit
-                                          :initial-element 0)))
-                      (setf (svref conflicts i) new-vec))
-                    (setf (svref always-live i)
-                          (make-array new-size :element-type 'bit
-                                               :initial-element 0)))))
-               (t
-                (dotimes (i (finite-sb-current-size sb))
-                  (declare (type index i))
-                  (let ((conf (svref conflicts i)))
-                    (declare (simple-vector conf))
-                    (dotimes (j last-count)
-                      (declare (type index j))
-                      (clear-bit-vector (svref conf j))))
-                  (clear-bit-vector (svref always-live i)))))))
-
-          (setf (finite-sb-last-block-count sb) nblocks)
-          (setf (finite-sb-current-size sb) (sb-size sb))
-          (setf (finite-sb-last-offset sb) 0)
-          (setf (finite-sb-wired-map sb) 0))))))
+;;; Conflicts are recorded only for the locations and blocks which get
+;;; used, since most components use only a few of the locations.
+(defun init-sb-vectors ()
+  (dovector (sb *backend-sbs*)
+    (unless (eq (sb-kind sb) :non-packed)
+      (let ((size (sb-size sb)))
+        (setf (finite-sb-conflicts sb) (make-array size :initial-element nil)
+              (finite-sb-always-live sb) (make-array size :initial-element nil)
+              (finite-sb-live-tns sb) (make-array size :initial-element nil)
+              (finite-sb-current-size sb) size
+              (finite-sb-last-offset sb) 0
+              (finite-sb-wired-map sb) 0)))))
 
 ;;; Expand the :UNBOUNDED SB backing SC by either the initial size or
 ;;; the SC element size, whichever is larger. If NEEDED-SIZE is
@@ -220,42 +185,17 @@
          (new-size (let ((align-mask (1- (sb-size-alignment sb))))
                      (logandc2 (+  size inc align-mask) align-mask)))
          (conflicts (finite-sb-conflicts sb))
-         (block-size (if (zerop (length conflicts))
-                         (ir2-block-count *component-being-compiled*)
-                         (length (the simple-vector (svref conflicts 0)))))
          (padded-size (ash 1 (integer-length (1- new-size)))))
     (declare (type index inc new-size padded-size))
     (aver (eq (sb-kind sb) :unbounded))
 
     (when (> padded-size (length conflicts))
-      (let ((new-conf (make-array padded-size)))
-        (replace new-conf conflicts)
-        (do ((i size (1+ i)))
-            ((= i padded-size))
-          (declare (type index i))
-          (let ((loc-confs (make-array block-size)))
-            (dotimes (j block-size)
-              (setf (svref loc-confs j)
-                    (make-array local-tn-limit
-                                :initial-element 0
-                                :element-type 'bit)))
-            (setf (svref new-conf i) loc-confs)))
-        (setf (finite-sb-conflicts sb) new-conf))
-
-      (let ((new-live (make-array padded-size)))
-        (replace new-live (finite-sb-always-live sb))
-        (do ((i size (1+ i)))
-            ((= i padded-size))
-          (setf (svref new-live i)
-                (make-array block-size
-                            :initial-element 0
-                            :element-type 'bit)))
-        (setf (finite-sb-always-live sb) new-live))
-
-      (let ((new-tns (make-array padded-size :initial-element nil)))
-        (replace new-tns (finite-sb-live-tns sb))
-        (fill (finite-sb-live-tns sb) nil)
-        (setf (finite-sb-live-tns sb) new-tns)))
+      (flet ((grow (vector)
+               (replace (make-array padded-size :initial-element nil)
+                        (the simple-vector vector))))
+        (setf (finite-sb-conflicts sb) (grow conflicts)
+              (finite-sb-always-live sb) (grow (finite-sb-always-live sb))
+              (finite-sb-live-tns sb) (grow (finite-sb-live-tns sb)))))
 
     (setf (finite-sb-current-size sb) new-size))
   (values))
@@ -1576,7 +1516,7 @@
 ;;; For :UNBOUNDED SCs just find the smallest correctly aligned offset
 ;;; where the TN doesn't conflict with the TNs that have already been
 ;;; packed. For :FINITE SCs try to pack the TN into the most heavily
-;;; used locations first (as estimated in FIND-LOCATION-USAGE).
+;;; used locations first.
 (defun select-location (tn sc &key use-reserved-locs)
   (declare (type tn tn) (type storage-class sc))
   (let* ((sb (sc-sb sc))
@@ -1738,40 +1678,12 @@
 
 (defevent repack-block "Repacked a block due to TN unpacking.")
 
-;;; KLUDGE: Prior to SBCL version 0.8.9.xx, this function was known as
-;;; PACK-BEFORE-GC-HOOK, but was non-functional since approximately
-;;; version 0.8.3.xx since the removal of GC hooks from the system.
-;;; This currently (as of 2004-04-12) runs now after every call to
-;;; PACK, rather than -- as was originally intended -- once per GC
-;;; cycle; this is probably non-optimal, and might require tuning,
-;;; maybe to be called when the data structures exceed a certain size,
-;;; or maybe once every N times.  The KLUDGE is that this rewrite has
-;;; done nothing to improve the reentrance or threadsafety of the
-;;; compiler; it still fails to be callable from several threads at
-;;; the same time.
-;;; But (FIXME) - we should not make new arrays here, just clear the old
-;;; because new ones are made on each call to COMPILE or COMPILE-FILE.
-;;;
-;;; Brief experiments indicate that during a compilation cycle this
-;;; causes about 10% more consing, and takes about 1%-2% more time.
-;;;
-;;; -- CSR, 2004-04-12
 (defun clean-up-pack-structures ()
   (dovector (sb *backend-sbs*)
     (unless (eq (sb-kind sb) :non-packed)
-      (let ((size (sb-size sb)))
-        (fill (finite-sb-always-live sb) nil)
-        (setf (finite-sb-always-live sb)
-              (make-array size :initial-element #*))
-        (setf (finite-sb-wired-map sb) 0)
-
-        (fill (finite-sb-conflicts sb) nil)
-        (setf (finite-sb-conflicts sb)
-              (make-array size :initial-element '#()))
-
-        (fill (finite-sb-live-tns sb) nil)
-        (setf (finite-sb-live-tns sb)
-              (make-array size :initial-element nil))))))
+      (setf (finite-sb-conflicts sb) #()
+            (finite-sb-always-live sb) #()
+            (finite-sb-live-tns sb) #()))))
 
 (defun tn-lexical-depth (tn)
   (let ((path t)) ; dummy initial value
@@ -1809,7 +1721,7 @@
        (let ((optimize nil)
              (speed-3 nil)
              (2comp (component-info component)))
-         (init-sb-vectors component)
+         (init-sb-vectors)
 
          ;; Determine whether we want to do more expensive packing by
          ;; checking whether any blocks in the component have (> SPEED
