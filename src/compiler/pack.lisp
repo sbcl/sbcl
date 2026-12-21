@@ -1496,7 +1496,12 @@
                   tn)
                  (when (> score best-score)
                    (setq best loc best-score score))))))
-      (when (= (sc-element-size sc) 1)
+      (when (and (= (sc-element-size sc) 1)
+                 (block nil
+                   (map-move-partners (lambda (other weight)
+                                        (declare (ignore other weight))
+                                        (return t))
+                                      tn)))
         (if unbounded
             (dotimes (loc (finite-sb-current-size sb))
               (score loc))
