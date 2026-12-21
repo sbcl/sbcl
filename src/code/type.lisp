@@ -969,7 +969,7 @@
             exact)))
 
 ;;; If TYPE isn't a values type, then make it into one.
-(defun-cached (%coerce-to-values :hash-bits 8 :hash-function #'type-%bits)
+(defun-cached (%coerce-to-values :hash-bits 10 :hash-function #'type-%bits)
     ((type eq))
   (cond ((multiple-value-bind (res sure)
              (csubtypep (specifier-type 'null) type)
@@ -1163,7 +1163,7 @@
 ;;; The return convention seems to be analogous to
 ;;; TYPES-EQUAL-OR-INTERSECT. -- WHN 19990910.
 (defun-cached (values-type-union :hash-function #'hash-ctype-pair
-                                 :hash-bits 8)
+                                 :hash-bits 10)
     ((type1 eq) (type2 eq))
   (declare (type ctype type1 type2))
   (cond ((or (eq type1 *wild-type*) (eq type2 *wild-type*)) *wild-type*)
@@ -1173,7 +1173,7 @@
          (values (values-type-op type1 type2 #'type-union #'min)))))
 
 (defun-cached (values-type-intersection :hash-function #'hash-ctype-pair
-                                        :hash-bits 8)
+                                        :hash-bits 10)
     ((type1 eq) (type2 eq))
   (declare (type ctype type1 type2))
   (cond ((eq type1 *wild-type*)
@@ -1211,7 +1211,7 @@
 ;;; a SUBTYPEP-like operation that can be used on any types, including
 ;;; VALUES types
 (defun-cached (values-subtypep :hash-function #'hash-ctype-pair
-                               :hash-bits 8
+                               :hash-bits 10
                                :values 2)
     ((type1 eq) (type2 eq))
   (declare (type ctype type1 type2))
@@ -1266,7 +1266,7 @@
 
 ;;; like SUBTYPEP, only works on CTYPE structures
 (defun-cached (csubtypep :hash-function #'hash-ctype-pair
-                         :hash-bits 10
+                         :hash-bits 12
                          :memoizer memoize
                          :values 2)
               ((type1 eq) (type2 eq))
@@ -1963,14 +1963,14 @@ expansion happened."
           result))))
 
 (defun-cached (type-negation :hash-function #'type-%bits
-                             :hash-bits 8
+                             :hash-bits 10
                              :values 1)
               ((type eq))
   (declare (type ctype type))
   (funcall (type-class-negate (type-class type)) type))
 
 (defun-cached (type-singleton-p :hash-function #'type-%bits
-                             :hash-bits 8
+                             :hash-bits 10
                              :values 2)
               ((type eq))
   (declare (type ctype type))
@@ -2023,7 +2023,7 @@ expansion happened."
 (defun type-intersection (&rest input-types)
   (declare (dynamic-extent input-types))
   (%type-intersection input-types))
-(defun-cached (%type-intersection :hash-bits 10 :hash-function #'hash-ctype-list)
+(defun-cached (%type-intersection :hash-bits 12 :hash-function #'hash-ctype-list)
     ((input-types list-elts-eq (ensure-heap-list input-types)))
   (let ((simplified-types (simplify-intersections input-types)))
     (declare (type list simplified-types))
@@ -2060,7 +2060,7 @@ expansion happened."
 (defun type-union (&rest input-types)
   (declare (dynamic-extent input-types))
   (%type-union input-types))
-(defun-cached (%type-union :hash-bits 8 :hash-function #'hash-ctype-list)
+(defun-cached (%type-union :hash-bits 11 :hash-function #'hash-ctype-list)
     ((input-types list-elts-eq (ensure-heap-list input-types)))
   (let ((simplified-types (simplify-unions input-types)))
     (cond
