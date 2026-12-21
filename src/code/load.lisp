@@ -657,8 +657,14 @@
              ;; you don't get to then ask for report on its coverage.
              (awhen (%fasl-input-codeblobs fasl-input)
                #+sb-xc-host (push it *!xc-covg-instrumented*)
-               #-sb-xc-host (atomic-push (list-to-weak-vector it)
-                                         (cdr *code-coverage-info*))))
+               #-sb-xc-host
+               (progn
+                 ;; Transfer coverage marks recorded at load time before
+                 ;; demoting to a weak vector, so top-level code that becomes
+                 ;; unreachable after LOAD does not lose its marks on GC.
+                 (sb-c:refresh-coverage-bits it)
+                 (atomic-push (list-to-weak-vector it)
+                              (cdr *code-coverage-info*)))))
         ;; Nuke the table and stack to avoid keeping garbage on
         ;; conservatively collected platforms.
         (nuke-fop-vector (%fasl-input-table fasl-input))

@@ -35,23 +35,6 @@
    (sb-kernel:code-component
     (values (sb-c::code-coverage-map code) code))))
 
-#+arm64
-(declaim (ftype (sfunction (t) (simple-array (unsigned-byte 8) (*))) code-coverage-marks))
-;;; Coverage marks are in the raw bytes following the jump tables
-;;; preceding any other unboxed constants. This way we don't have to store
-;;; a pointer to the coverage marks since their location is implicit.
-(defun code-coverage-marks (code)
-  #-arm64
-  (let ((insts (sb-kernel:code-instructions code)))
-    (sb-sys:sap+ insts (ash (sb-kernel:code-jump-table-words code)
-                            sb-vm:word-shift)))
-  #+arm64
-  (let* ((words (sb-kernel:code-header-words code))
-         (last (sb-kernel:code-header-ref code (- words 2))))
-    (if (vectorp last)
-        last
-        (sb-kernel:code-header-ref code (- words 3)))))
-
 ;;;;
 
 (declaim (type (member :whole :car) *source-path-mode*))
@@ -124,52 +107,6 @@
                   (code-coverage-hashtable))
          (do-instrumented-code (code)
            (reset-coverage code)))))
-
-;;; Transfer marks from code-component into a per-file bitmap, making subsequent steps simpler.
-;;; An unnecessarily inefficient detail is that the mapping from index in a code header's byte
-;;; array to the bit array is predetermined at compile-time, yet we wait until now to do it.
-;;; The fact is that paths should not be stored in the code headers- just bit indices.
-(defun refresh-coverage-bits ()
-  ;; NAMESTRING->PATH-TABLES maps a namestring to a hashtable which maps
-  ;; source paths to the per-file parallel arrays
-  ;;   e.g. (1 4 1) -> index into COVERED-FILE-PATHS, COVERED-FILE-EXECUTED
-  (let ((namestring->path-tables (make-hash-table :test 'equal)))
-    (do-instrumented-code (code)
-      (binding* ((map (the (not null) (%find-coverage-map code)))
-                 (namestring
-                  (sb-c::debug-source-namestring
-                          (sb-c::debug-info-source (sb-kernel:%code-debug-info code)))
-                         :exit-if-null)
-                 (covered-file (gethash namestring (code-coverage-hashtable)) :exit-if-null)
-                 (path-lookup-table (gethash namestring namestring->path-tables)))
-        ;; Build the source path -> index table for this file if not seen yet.
-        (unless path-lookup-table
-          (setf path-lookup-table (make-hash-table :test 'equal)
-                (gethash namestring namestring->path-tables) path-lookup-table)
-          (dotimes (i (length (covered-file-paths covered-file)))
-            (let ((path (svref (covered-file-paths covered-file) i)))
-              (setf (gethash path path-lookup-table) i))))
-        #-arm64
-        (sb-sys:with-pinned-objects (code)
-          (let ((sap (code-coverage-marks code)))
-            (dotimes (i (length map))   ; for each recorded mark
-              (when (byte-marked-p (sb-sys:sap-ref-8 sap i))
-                ;; Set the file's EXECUTED bit for each affected source path
-                (dolist (path (svref map i))
-                  (let ((found (gethash path path-lookup-table)))
-                    (if found
-                        (setf (bit (covered-file-executed covered-file) found) 1)
-                        #+nil
-                        (warn "Missing coverage entry for ~S in ~S"
-                              path namestring))))))))
-        #+arm64
-        (let ((marks (code-coverage-marks code)))
-          (dotimes (i (length map))     ; for each recorded mark
-            (when (byte-marked-p (aref marks i))
-              (dolist (path (svref map i))
-                (let ((found (gethash path path-lookup-table)))
-                  (if found
-                      (setf (bit (covered-file-executed covered-file) found) 1)))))))))))
 
 ) ; end MACROLET
 

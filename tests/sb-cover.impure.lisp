@@ -43,14 +43,17 @@
   (sb-cover::make-source-recording-readtable (copy-readtable nil)
                                              (list (make-hash-table :test 'eq) 0)))
 
-(defglobal *new-code* nil)
-(defun preserve-code (underlying-fun object reason)
+(defglobal *n-new-code* 0)
+(defglobal *coverage-maps* nil)
+(defun collect-coverage-maps (underlying-fun object reason)
   (declare (ignore underlying-fun reason))
-  (push object *new-code*)
+  (incf *n-new-code*)
+  (let ((map (sb-cover::%find-coverage-map object)))
+    (when map
+      (push map *coverage-maps*)))
   object)
-(compile 'preserve-code)
-;; Weak pointers to toplevel forms need to survive the entire test run
-(sb-int:encapsulate 'sb-fasl::possibly-log-new-code 'override #'preserve-code)
+(compile 'collect-coverage-maps)
+(sb-int:encapsulate 'sb-fasl::possibly-log-new-code 'override #'collect-coverage-maps)
 
 (with-test (:name :location-codec)
   (dotimes (i 100) (dotimes (j 100)
@@ -63,7 +66,7 @@
     (load (merge-pathnames "tests.lisp" sb-cover-test:*source-directory*))
     (load (merge-pathnames "file-info-tests.lisp" sb-cover-test:*source-directory*))
     (load (merge-pathnames "save-restore-tests.lisp" sb-cover-test:*source-directory*)))
-  (assert (> (length *new-code*) 40)))
+  (assert (> *n-new-code* 40)))
 
 ;;; the return values tested here don't actually need to be as
 ;;; specific as COMPLEX, ARRAY (etc.): probably ATOM would do (though
@@ -82,9 +85,26 @@
     (assert (typep (read-from-string "#a(4 base-char . \"abcd\")") 'array))))
 
 (with-test (:name :no-redundant-form-paths)
-  (dolist (c *new-code*)
-    (let ((map (sb-cover::%find-coverage-map c)))
-      (when map
-        (sb-int:dovector (paths map)
-          (let ((x (remove-duplicates paths :test 'equal)))
-            (assert (= (length x) (length paths)))))))))
+  (assert *coverage-maps*)
+  (dolist (map *coverage-maps*)
+    (sb-int:dovector (paths map)
+      (let ((x (remove-duplicates paths :test 'equal)))
+        (assert (= (length x) (length paths)))))))
+
+(with-test (:name :toplevel-coverage-survives-gc)
+  (test-util:with-test-directory (dir)
+    (let ((src (merge-pathnames "cover-gc.lisp" dir)))
+      (with-open-file (s src :direction :output :if-exists :supersede)
+        (write-line "(defvar *cover-gc-var* (list 1 2))" s))
+      (sb-cover:clear-coverage)
+      (flet ((compile-and-load ()
+               (proclaim '(optimize sb-cover:store-coverage-data))
+               (let ((fasl (unwind-protect (compile-file src)
+                             (proclaim '(optimize (sb-cover:store-coverage-data 0))))))
+                 (load fasl))))
+        (compile-and-load))
+      (sb-ext:gc :full t)
+      (sb-cover:report dir)
+      (assert (plusp (sb-cover::ok-of (getf sb-cover::*counts* :expression))))
+      (assert (= (sb-cover::ok-of (getf sb-cover::*counts* :expression))
+                 (sb-cover::all-of (getf sb-cover::*counts* :expression)))))))

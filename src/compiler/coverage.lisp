@@ -119,10 +119,94 @@
     (values)))
 
 #-sb-xc-host
-(defun code-coverage-map (code &aux (n (code-header-words code)))
-  (declare (type sb-kernel:code-component code))
-  (or (let ((map (code-header-ref code (1- n))))
-        (when (typep map '(cons (eql coverage-map))) (cdr map)))
-      (and (= code-boxed-words-align 2) ; try the next-to-last slot
-           (let ((map (code-header-ref code (- n 2))))
-             (when (typep map '(cons (eql coverage-map))) (cdr map))))))
+(progn
+  (defun code-coverage-map (code &aux (n (code-header-words code)))
+    (declare (type sb-kernel:code-component code))
+    (or (let ((map (code-header-ref code (1- n))))
+          (when (typep map '(cons (eql coverage-map))) (cdr map)))
+        (and (= code-boxed-words-align 2) ; try the next-to-last slot
+             (let ((map (code-header-ref code (- n 2))))
+               (when (typep map '(cons (eql coverage-map))) (cdr map))))))
+
+  #+arm64
+  (declaim (ftype (sfunction (t) (simple-array (unsigned-byte 8) (*))) code-coverage-marks))
+  ;;; Coverage marks are in the raw bytes following the jump tables
+  ;;; preceding any other unboxed constants. This way we don't have to store
+  ;;; a pointer to the coverage marks since their location is implicit.
+  (defun code-coverage-marks (code)
+    #-arm64
+    (let ((insts (code-instructions code)))
+      (sap+ insts (ash (code-jump-table-words code) sb-vm:word-shift)))
+    #+arm64
+    (let* ((words (code-header-words code))
+           (last (code-header-ref code (- words 2))))
+      (if (vectorp last)
+          last
+          (code-header-ref code (- words 3)))))
+
+  ;;; Transfer marks from code-component(s) into a per-file bitmap, making subsequent steps simpler.
+  ;;; When CODEBLOBS is supplied (a list of code components, e.g. from LOAD-AS-FASL), only those
+  ;;; components are scanned; otherwise all surviving components in *CODE-COVERAGE-INFO* are scanned.
+  ;;; An unnecessarily inefficient detail is that the mapping from index in a code header's byte
+  ;;; array to the bit array is predetermined at compile-time, yet we wait until now to do it.
+  ;;; The fact is that paths should not be stored in the code headers- just bit indices.
+  (defun refresh-coverage-bits (&optional codeblobs)
+    ;; NAMESTRING->PATH-TABLES maps a namestring to a hashtable which maps
+    ;; source paths to the per-file parallel arrays
+    ;;   e.g. (1 4 1) -> index into COVERED-FILE-PATHS, COVERED-FILE-EXECUTED
+    (let ((namestring->path-tables (make-hash-table :test 'equal))
+          (hashtable (car *code-coverage-info*)))
+      (flet ((refresh-one (code)
+               (let ((map (the simple-vector (code-coverage-map code)))
+                     covered-file
+                     path-lookup-table)
+                 (flet ((mark (paths)
+                          ;; Look up the file and build its source path -> index table lazily,
+                          ;; so untouched code components (e.g. uncalled DEFUNs at LOAD time)
+                          ;; don't lock the global table or allocate anything.
+                          (unless path-lookup-table
+                            (let* ((namestring (debug-source-namestring
+                                                (debug-info-source (%code-debug-info code))))
+                                   (file (and namestring (gethash namestring hashtable))))
+                              (unless file (return-from refresh-one))
+                              (setq covered-file file
+                                    path-lookup-table
+                                    (or (gethash namestring namestring->path-tables)
+                                        (let* ((file-paths (covered-file-paths file))
+                                               (table (make-hash-table :test 'equal
+                                                                       :size (length file-paths))))
+                                          (setf (gethash namestring namestring->path-tables) table)
+                                          (dotimes (i (length file-paths))
+                                            (setf (gethash (svref file-paths i) table) i))
+                                          table)))))
+                          ;; Set the file's EXECUTED bit for each affected source path
+                          (dolist (path paths)
+                            (let ((found (gethash path path-lookup-table)))
+                              (if found
+                                  (setf (sbit (covered-file-executed covered-file) found) 1)
+                                  #+nil
+                                  (warn "Missing coverage entry for ~S in ~S"
+                                        path (debug-source-namestring
+                                              (debug-info-source (%code-debug-info code)))))))))
+                   (macrolet ((byte-marked-p (byte)
+                                #+(or x86-64 x86) `(/= ,byte 0)
+                                #-(or x86-64 x86) `(/= ,byte #xFF)))
+                     #-arm64
+                     (with-pinned-objects (code)
+                       (let ((sap (code-coverage-marks code)))
+                         (dotimes (i (length map)) ; for each recorded mark
+                           (when (byte-marked-p (sap-ref-8 sap i))
+                             (mark (svref map i))))))
+                     #+arm64
+                     (let ((marks (code-coverage-marks code)))
+                       (dotimes (i (length map)) ; for each recorded mark
+                         (when (byte-marked-p (aref marks i))
+                           (mark (svref map i))))))))))
+        (if codeblobs
+            (dolist (code codeblobs)
+              (refresh-one code))
+            (dolist (v (cdr *code-coverage-info*))
+              (dotimes (i (weak-vector-len v))
+                (let ((code (weak-vector-ref v i)))
+                  (when code
+                    (refresh-one code))))))))))
