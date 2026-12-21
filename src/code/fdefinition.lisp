@@ -233,6 +233,9 @@
   (type nil :type symbol)
   ;; the underlying definition prior to getting wrapped in a closure
   (definition nil :type function)
+  ;; the specialized XEP of DEFINITION when in the innermost
+  ;; encapsulation. Its callers go through a stub until the last
+  ;; encapsulation is removed.
   (specialized-xep nil :type (or null function)))
 (declaim (freeze-type encapsulation-info))
 
@@ -241,6 +244,12 @@
   (truly-the (or encapsulation-info null)
     (when (closurep fun)
       (find-if-in-closure #'encapsulation-info-p fun))))
+
+(defun innermost-encapsulation-info (fun)
+  (do ((info (encapsulation-info fun)
+             (encapsulation-info (encapsulation-info-definition info)))
+       (innermost nil info))
+      ((null info) innermost)))
 
 (flet ((name->fun (name)
          (typecase name
@@ -296,7 +305,7 @@
              (closure (named-lambda "encapsulation" (&rest args)
                         (apply function (encapsulation-info-definition info)
                                args))))
-        (when specialization
+        (when (and specialization (not (encapsulation-info underlying-fun)))
           (let* ((specialized-name `(specialized-xep ,name ,@specialization))
                  (xep-fun (name->fun specialized-name)))
             (when xep-fun
@@ -323,7 +332,10 @@
                     ((equal (%fun-lambda-list next) '($undef$)) (fmakunbound name))
                     (t (fset name next)))
               (when specialized-xep
-                (fset (%fun-name specialized-xep) specialized-xep)))))))))
+                (if predecessor
+                    (setf (encapsulation-info-specialized-xep predecessor)
+                          specialized-xep)
+                    (fset (%fun-name specialized-xep) specialized-xep))))))))))
 
 (defun unencapsulated-function (function)
   "Return the innermost function within any encapsulations of the
@@ -538,9 +550,12 @@
   (declare (type function new-value) (optimize (safety 1)))
   (declare (explicit-check))
   (setq new-value (unencapsulated-function new-value))
-  (when (and (typep name '(cons (eql specialized-xep)))
-             (typep new-value 'interpreted-function))
-    (setq new-value (compile nil (stub-lexpr-for-specialized-name name))))
+  (when (typep name '(cons (eql specialized-xep)))
+    (when (typep new-value 'interpreted-function)
+      (setq new-value (compile nil (stub-lexpr-for-specialized-name name))))
+    (awhen (innermost-encapsulation-info (fboundp (second name)))
+      (setf (encapsulation-info-specialized-xep it) new-value
+            new-value (compile nil (stub-lexpr-for-specialized-name name)))))
   (with-single-package-locked-error (:symbol name "setting fdefinition of ~A")
     (maybe-clobber-ftype name new-value)
 
@@ -563,16 +578,10 @@
       (when clear-specialized-xep
         (remove-specialized-xep name))
       ;; fdefn may be a symbol if #+linkage-space. fdefn-fun vop is fine with that
-      (let ((encap-info (encapsulation-info (fdefn-fun fdefn))))
+      (let ((encap-info (innermost-encapsulation-info (fdefn-fun fdefn))))
         (cond (encap-info
-               (loop
-                (let ((more-info
-                        (encapsulation-info
-                         (encapsulation-info-definition encap-info))))
-                  (if more-info
-                      (setf encap-info more-info)
-                      (return (setf (encapsulation-info-definition encap-info)
-                                    new-value))))))
+               (setf (encapsulation-info-specialized-xep encap-info) nil
+                     (encapsulation-info-definition encap-info) new-value))
               (t
                (fset fdefn new-value)))))))
 

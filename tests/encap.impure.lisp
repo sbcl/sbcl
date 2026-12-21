@@ -92,3 +92,33 @@
   (eq (funcall 'beeboh) 'this-is-outer)
   (sb-int:unencapsulate 'beeboh 'outer)
   (assert (not (fboundp 'beeboh))))
+
+(defun encap-keyword-xep (x &key a) (list x a))
+(defun encap-keyword-xep-caller () (encap-keyword-xep 1 :a 2))
+(defun encap-keyword-xep-with (type)
+  (sb-int:encapsulate 'encap-keyword-xep type
+                      (lambda (f &rest args) (list type (apply f args)))))
+
+(with-test (:name (sb-int:encapsulate :specialized-xep :redefine))
+  (encap-keyword-xep-with :wrapped)
+  (eval '(defun encap-keyword-xep (x &key a) (list :new x a)))
+  (assert (equal (encap-keyword-xep-caller) '(:wrapped (:new 1 2))))
+  (sb-int:unencapsulate 'encap-keyword-xep :wrapped)
+  (assert (equal (encap-keyword-xep-caller) '(:new 1 2))))
+
+(with-test (:name (sb-int:encapsulate :specialized-xep :nested))
+  (let ((plain (encap-keyword-xep-caller)))
+    (encap-keyword-xep-with :inner)
+    (encap-keyword-xep-with :outer)
+    (sb-int:unencapsulate 'encap-keyword-xep :inner)
+    (assert (equal (encap-keyword-xep-caller) (list :outer plain)))
+    (sb-int:unencapsulate 'encap-keyword-xep :outer)
+    (assert (equal (encap-keyword-xep-caller) plain))))
+
+(with-test (:name (sb-int:encapsulate :specialized-xep :replace))
+  (let* ((name '(sb-int:specialized-xep encap-keyword-xep &key 1 :a))
+         (xep (fdefinition name)))
+    (encap-keyword-xep-with :wrapped)
+    (encap-keyword-xep-with :wrapped)
+    (sb-int:unencapsulate 'encap-keyword-xep :wrapped)
+    (assert (eq (fdefinition name) xep))))
