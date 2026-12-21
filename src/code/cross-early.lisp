@@ -326,3 +326,10 @@
     (|STW_end| "/gc_stop_the_world:end")
     (|FutexWait| "futex_wait %p")
     (|FutexWake| "futex_wake %p")))
+
+(in-package "SB-KERNEL")
+
+(define-compiler-macro specifier-type (&whole form specifier &rest context)
+  (if (and (not context) (typep specifier '(cons (eql quote))))
+      `(constant-specifier-type ,specifier)
+      form))

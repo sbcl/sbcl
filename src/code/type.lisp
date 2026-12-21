@@ -1584,7 +1584,8 @@
 
 ;;; The xc host uses an ordinary hash table for memoization.
 #+sb-xc-host
-(let ((table (make-hash-table :test 'equal)))
+(let ((table (make-hash-table :test 'equal))
+      (constants (make-hash-table :test 'eq)))
   (defun !values-specifier-type-memo-wrapper (thunk specifier)
     (or (gethash specifier table)
         (let ((parse (funcall thunk)))
@@ -1592,7 +1593,15 @@
           (aver (not (contains-unknown-type-p parse)))
           (setf (gethash specifier table) parse))))
   (defun values-specifier-type-cache-clear ()
-    (clrhash table)))
+    (clrhash constants)
+    (clrhash table))
+  ;; SPECIFIER is a literal, so its identity is enough to find the parse.
+  (defun constant-specifier-type (specifier)
+    (or (gethash specifier constants)
+        (let ((ctype (specifier-type specifier)))
+          (unless (contains-unknown-type-p ctype)
+            (setf (gethash specifier constants) ctype))
+          ctype))))
 ;;; This cache is sized extremely generously, which has payoff
 ;;; elsewhere: it improves the TYPE= and CSUBTYPEP functions,
 ;;; since EQ types are an immediate win.
