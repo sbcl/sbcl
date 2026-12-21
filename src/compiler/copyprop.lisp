@@ -252,14 +252,11 @@
         ;; Kill any elements in IN that are copies of a TN we are clobbering.
         (do ((res-ref (vop-results vop) (tn-ref-across res-ref)))
             ((null res-ref))
-          ;; DO-SSET-ELEMENTS no longer allows deleting the item you're looking at,
-          ;; because SSET-DELETE rearranges items instead of depositing tombstones.
-          (let ((to-delete nil))
-            (do-sset-elements (tn in)
-              (when (eq (tn-is-copy-of tn) (tn-ref-tn res-ref))
-                (push tn to-delete)))
-            (dolist (tn to-delete)
-              (sset-delete tn in))))
+          (do ((read (tn-reads (tn-ref-tn res-ref)) (tn-ref-next read)))
+              ((null read))
+            (let ((read-vop (tn-ref-vop read)))
+              (when (eq (vop-name read-vop) 'move)
+                (sset-delete (tn-ref-tn (vop-results read-vop)) in)))))
         ;; If this VOP is a copy, add the copy TN to IN.
         (when this-copy (sset-adjoin this-copy in)))))
 
