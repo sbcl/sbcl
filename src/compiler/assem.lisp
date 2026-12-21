@@ -2074,6 +2074,9 @@
 
 (defparameter *show-peephole-transforms-p* nil)
 (defglobal *asm-pattern-matchers* nil)
+;;; An alist from the first opcode of a pattern to the matchers for it, in the
+;;; order of *ASM-PATTERN-MATCHERS*.
+(defglobal *asm-pattern-matchers-by-opcode* nil)
 (defglobal *asm-pattern-matchers-invoked* (make-array 32 :initial-element 0))
 (defun %defpattern (name opcodes1 opcodes2 applicator)
   (let ((entry (find name *asm-pattern-matchers* :test #'string= :key #'fifth)))
@@ -2083,7 +2086,15 @@
               (third entry) applicator)
         (let* ((index (length *asm-pattern-matchers*))
                (entry (list opcodes1 opcodes2  applicator index name)))
-          (push entry *asm-pattern-matchers*)))))
+          (push entry *asm-pattern-matchers*))))
+  (let (alist)
+    (dolist (matcher (reverse *asm-pattern-matchers*))
+      (dolist (opcode (first matcher))
+        (let ((matchers (assoc opcode alist)))
+          (if matchers
+              (push matcher (cdr matchers))
+              (push (list opcode matcher) alist)))))
+    (setq *asm-pattern-matchers-by-opcode* alist)))
 
 (defun combine-instructions (section)
   ;; Triply nested loop:
@@ -2109,12 +2120,12 @@
           (let ((op (stmt-op stmt))
                 (next-op (stmt-op next)))
             ;; Look for a rule that can be applied
-            (dolist (rule *asm-pattern-matchers*)
-              (destructuring-bind (opcodes1 opcodes2 . action) rule
+            (dolist (rule (cdr (assoc op *asm-pattern-matchers-by-opcode*)))
+              (destructuring-bind (opcodes2 . action) (cdr rule)
                 ;; Don't return from the innermost loop until finding a rule that accepts
                 ;; the statement. If the match on opcodes alone is deemed a hit, but the
                 ;; rule fails, we would not try other rules that could have applied.
-                (when (and (member op opcodes1) (member next-op opcodes2))
+                (when (member next-op opcodes2)
                   (let ((new-next (funcall (car action) stmt next)))
                     (when new-next
                       (incf (aref *asm-pattern-matchers-invoked* (cadr action)))
