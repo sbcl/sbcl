@@ -1817,3 +1817,16 @@
            (declare (ignore a))
            (values b c)))
     (() (values 3 nil))))
+
+(with-test (:name :mv-bind-unused-values)
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (n m)
+         (multiple-value-call
+             (lambda (&optional a b &rest r)
+               (declare (ignore r))
+               (declare (fixnum a) (float b))
+               (+ a b))
+           n m))
+    ((2 1.0) 3.0)
+    ((2 1) (condition 'type-error))))

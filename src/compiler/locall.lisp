@@ -632,24 +632,22 @@
         (sset-adjoin ep (lambda-calls-or-closes (node-home-lambda call)))
         (merge-tail-sets call ep)
         (change-ref-leaf ref ep)
-        (if (singleton-p args)
-            (assert-lvar-type
-             (first args)
-             (make-short-values-type (mapcar #'leaf-type (lambda-vars ep)))
-             (lexenv-policy (node-lexenv call)))
-            (let ((vars (lambda-vars ep)))
+        (let ((vars (lambda-vars ep))
+              (policy (lexenv-policy (node-lexenv call))))
+          (if (singleton-p args)
+              (assert-lvar-type
+               (first args)
+               (make-short-values-type (mapcar #'leaf-type vars))
+               policy)
               (loop for arg in args
                     while vars
-                    do
-                    (assert-lvar-type
-                     arg
-                     (make-short-values-type
-                      (and vars
-                       (loop for var in vars
-                             repeat (nth-value 1 (values-types
-                                                  (lvar-derived-type arg)))
-                             collect (leaf-type var))))
-                     (lexenv-policy (node-lexenv call)))))))))
+                    do (assert-lvar-type
+                        arg
+                        (make-short-values-type
+                         (loop repeat (nth-value 1 (values-types (lvar-derived-type arg)))
+                               while vars
+                               collect (leaf-type (pop vars))))
+                        policy)))))))
   (values))
 
 ;;; Convenience function to mark local calls as known bad.
