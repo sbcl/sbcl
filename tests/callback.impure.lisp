@@ -540,3 +540,11 @@
     (assert (eql *got-arg* 0d0))
     (assert (= result 42.0d0))
     (assert (eql (tan (opaque-identity 0d0)) 0d0))))) ; back to normal
+
+(with-test (:name :many-callbacks)
+  (let ((callbacks (loop for i below 400
+                         collect (let ((i i))
+                                   (sb-alien::alien-lambda int ((x int)) (+ x i))))))
+    (loop for callback in callbacks
+          for i from 0
+          do (assert (= (alien-funcall callback 1000) (+ 1000 i))))))

@@ -765,7 +765,7 @@ of specialized arrays is supported."
 of specialized arrays is supported."
   (let ((vector (allocate-static-code-vector simple-array-unsigned-byte-8-widetag
                                              length
-                                             (* length n-word-bytes))))
+                                             (ceiling length n-word-bytes))))
     (with-pinned-objects (initial-contents)
       (jit-memcpy (vector-sap vector) (vector-sap initial-contents) length))
     vector))
