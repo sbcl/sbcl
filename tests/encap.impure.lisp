@@ -115,7 +115,9 @@
     (sb-int:unencapsulate 'encap-keyword-xep :outer)
     (assert (equal (encap-keyword-xep-caller) plain))))
 
-(with-test (:name (sb-int:encapsulate :specialized-xep :replace))
+;;; Interpreted functions have no specialized XEPs.
+(with-test (:name (sb-int:encapsulate :specialized-xep :replace)
+                  :skipped-on :interpreter)
   (let* ((name '(sb-int:specialized-xep encap-keyword-xep &key 1 :a))
          (xep (fdefinition name)))
     (encap-keyword-xep-with :wrapped)
