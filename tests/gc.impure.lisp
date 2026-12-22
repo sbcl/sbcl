@@ -489,8 +489,7 @@
                (/ sb-vm:large-object-size sb-vm:n-word-bytes)))
 (gc)
 (with-test (:name :page-protected-p
-                  :fails-on (or (and :big-endian :ppc64)
-                                (and :mark-region-gc :darwin))
+                  :fails-on (and :mark-region-gc :darwin)
                   :broken-on (or :x86 (and :mark-region-gc (not :darwin)))
                   :skipped-on :gc-stress)
   (if (= (sb-kernel:generation-of *vvv*) 0) (gc))

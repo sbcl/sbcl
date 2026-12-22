@@ -433,7 +433,7 @@ statistics are appended to it."
 (macrolet ((addr->mark (addr)
              `(sap-ref-8 (extern-alien "gc_card_mark" system-area-pointer)
                          (logand (ash ,addr (- (integer-length (1- sb-vm:gencgc-card-bytes))))
-                                 (extern-alien "gc_card_table_mask" int))))
+                                 (extern-alien "gc_card_table_mask" unsigned))))
            (markedp (val)
              #+soft-card-marks `(eql ,val 0)
              ;; With physical protection there are 2 single-bit fields packed in the mark byte.
