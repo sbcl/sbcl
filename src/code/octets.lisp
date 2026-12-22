@@ -137,9 +137,7 @@
 ;;; Utilities used in both to-string and to-octet conversions
 
 (defmacro instantiate-octets-definition (definer)
-  `(progn
-    (,definer aref (simple-array (unsigned-byte 8) (*)))
-    (,definer sap-ref-8 system-area-pointer)))
+  `(,definer aref (simple-array (unsigned-byte 8) (*))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defun make-od-name (sym1 sym2)
