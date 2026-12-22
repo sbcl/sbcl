@@ -1085,8 +1085,8 @@ default-value-8
     (cond ((zerop index)
            (inst beq count done))
           (t
-           (inst subu temp (fixnumize index) count)
-           (inst bgez temp done)))
+           (inst addu temp count (fixnumize (- index)))
+           (inst blez temp done)))
     (move value null-tn)
     (loadw value object index)
     done))

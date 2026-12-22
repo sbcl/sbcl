@@ -2567,8 +2567,7 @@
                   (f count))))))
    ((1) nil)))
 
-(with-test (:name (:mv-call :more-arg)
-            :fails-on :mips)
+(with-test (:name (:mv-call :more-arg))
   (checked-compile-and-assert
    ()
    '(lambda (&rest rest)
@@ -2577,8 +2576,7 @@
        (list a b)))
    ((1 3) '(1 3) :test #'equal)))
 
-(with-test (:name (:mv-call :more-arg-unused)
-            :fails-on :mips)
+(with-test (:name (:mv-call :more-arg-unused))
   (checked-compile-and-assert
    ()
    '(lambda (&rest rest)
