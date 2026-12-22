@@ -1541,6 +1541,7 @@
        (define-unibyte-to-string-functions ,canonical-name ,string-name ,->code-name ,invalid-bytes-p)
        (register-unibyte-mapping-external-format
         ',canonical-name ',other-names #',->code-name #',code->-name
+        ,(reduce #'min exceptions :key #'car)
         ',->string-aref-name ',string->-name
         ',->string-aref/cr-name ',string->/cr-name
         ',->string-aref/crlf-name ',string->/crlf-name))))

@@ -246,15 +246,23 @@
 ;;; variants. All of them share the code of the stream routines here,
 ;;; which reach the mapping through the two functions.
 (defun register-unibyte-mapping-external-format
-    (name other-names ->code code->
+    (name other-names ->code code-> lowest
      ->string string-> ->string/cr string/cr-> ->string/crlf string/crlf->)
-  (declare (function ->code code->))
+  (declare (function ->code code->)
+           (type (unsigned-byte 8) lowest))
   (let ((cr-byte (funcall code-> 13))
         (lf-byte (funcall code-> 10))
         (names (cons name other-names)))
     (declare (type (unsigned-byte 8) cr-byte lf-byte))
-    (flet ((->code (byte) (funcall ->code byte))
-           (code-> (code) (funcall code-> code)))
+    ;; Codes below LOWEST are their own bytes.
+    (flet ((->code (byte)
+             (if (< byte lowest)
+                 byte
+                 (truly-the (or null %char-code) (funcall ->code byte))))
+           (code-> (code)
+             (if (< code lowest)
+                 code
+                 (truly-the (or null (unsigned-byte 8)) (funcall code-> code)))))
       (declare (inline ->code code->))
       (define-unibyte-external-format-with-newline-variants unibyte ()
         (->code code->)
