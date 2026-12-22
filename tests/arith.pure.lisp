@@ -1050,8 +1050,7 @@
    ((2 2) t)
    ((3 2) nil)))
 
-(with-test (:name :ash-signed-negation-overflow
-            :fails-on (or :sparc :arm))
+(with-test (:name :ash-signed-negation-overflow)
   (checked-compile-and-assert
       ()
       `(lambda (a b)
@@ -1059,6 +1058,15 @@
                   (sb-vm:signed-word b))
          (truly-the sb-vm:signed-word (ash a b)))
     ((-44 (- (expt 2 (1- sb-vm:n-word-bits)))) -1)
+    ((44 2) 176))
+  (checked-compile-and-assert
+      ()
+      `(lambda (a b)
+         (declare (word a)
+                  (sb-vm:signed-word b))
+         (truly-the word (ash a b)))
+    ((44 (- (expt 2 (1- sb-vm:n-word-bits)))) 0)
+    ((44 -2) 11)
     ((44 2) 176)))
 
 (with-test (:name :-constant-mnf)

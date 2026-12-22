@@ -370,10 +370,10 @@
       (inst cmp ndesc 31)
       (if (member :sparc-v9 *backend-subfeatures*)
           (progn
-            (inst cmove :ge ndesc 31)
+            (inst cmove :geu ndesc 31)
             (inst sra result number ndesc))
           (progn
-            (inst b :le done)
+            (inst b :leu done)
             (inst sra result number ndesc)
             (inst sra result number 31)))
       DONE))
@@ -413,9 +413,9 @@
       (if (member :sparc-v9 *backend-subfeatures*)
           (progn
             (inst srl result number ndesc)
-            (inst cmove :ge result zero-tn))
+            (inst cmove :geu result zero-tn))
           (progn
-            (inst b :lt done)
+            (inst b :ltu done)
             (inst srl result number ndesc)
             (move result zero-tn)))
       DONE))
@@ -458,7 +458,9 @@
            (immediate
             (let ((amount (tn-value amount)))
               (aver (>= amount 0))
-              (inst sll result number amount))))))))
+              (if (> amount 31)
+                  (move result zero-tn)
+                  (inst sll result number amount)))))))))
   (def ash-left/signed=>signed signed-reg signed-num signed-reg 3)
   (def ash-left/fixnum=>fixnum any-reg tagged-num any-reg 2)
   (def ash-left/unsigned=>unsigned unsigned-reg unsigned-num unsigned-reg 3))

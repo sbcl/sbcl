@@ -1391,8 +1391,7 @@
      (ash x y))
    (integer * 0)))
 
-(with-test (:name :ash-overflow
-            :fails-on (or :sparc :ppc :ppc64))
+(with-test (:name :ash-overflow)
   (checked-compile-and-assert
       ()
       `(lambda (a)

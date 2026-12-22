@@ -491,7 +491,9 @@
                      (immediate
                       (let ((amount (tn-value amount)))
                         (aver (> amount 0))
-                        (inst slwi result number amount))))))))
+                        (if (> amount 31)
+                            (inst li result 0)
+                            (inst slwi result number amount)))))))))
   ;; FIXME: There's the opportunity for a sneaky optimization here, I
   ;; think: a ash-LEFT-C/FIXNUM=>SIGNED vop.  -- CSR, 2003-09-03
   (def ash-left/fixnum=>fixnum any-reg tagged-num any-reg 2)
@@ -572,10 +574,12 @@
 
       (immediate
        (let ((amount (tn-value amount)))
-         (if (minusp amount)
-             (let ((amount (min 31 (- amount))))
-               (inst srawi result number amount))
-             (inst slwi result number amount)))))))
+         (cond ((minusp amount)
+                (inst srawi result number (min 31 (- amount))))
+               ((> amount 31)
+                (inst li result 0))
+               (t
+                (inst slwi result number amount))))))))
 
 (define-vop (%ash/right/unsigned)
   (:translate %ash/right)

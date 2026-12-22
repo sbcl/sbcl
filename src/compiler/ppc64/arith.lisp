@@ -312,7 +312,9 @@
                      (immediate
                       (let ((amount (tn-value amount)))
                         (aver (>= amount 0))
-                        (inst sldi result number amount))))))))
+                        (if (> amount 63)
+                            (inst li result 0)
+                            (inst sldi result number amount)))))))))
   ;; FIXME: There's the opportunity for a sneaky optimization here, I
   ;; think: a ash-LEFT-C/FIXNUM=>SIGNED vop.  -- CSR, 2003-09-03
   (def ash-left/fixnum=>fixnum any-reg tagged-num any-reg 2)
@@ -392,10 +394,12 @@
 
       (immediate
        (let ((amount (tn-value amount)))
-         (aver (typep amount '(integer * 63)))
-         (if (minusp amount)
-             (inst sradi result number (min 63 (- amount)))
-             (inst sldi result number amount)))))))
+         (cond ((minusp amount)
+                (inst sradi result number (min 63 (- amount))))
+               ((> amount 63)
+                (inst li result 0))
+               (t
+                (inst sldi result number amount))))))))
 
 (define-vop (%ash/right/unsigned)
   (:translate %ash/right)

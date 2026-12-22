@@ -346,7 +346,7 @@
     (inst b :ge LEFT)
     (inst rsb temp temp 0) ;; negate
     (inst cmp temp n-word-bits)
-    (inst mov :gt temp n-word-bits)
+    (inst mov :hi temp n-word-bits)
     (inst mov result (ecase variant
                        (:signed (asr number temp))
                        (:unsigned (lsr number temp))))

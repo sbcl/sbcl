@@ -199,7 +199,7 @@
   (:generator 3
     (inst bgez amount positive)
     (inst subu ndesc zero-tn amount)
-    (inst slt temp ndesc 32) ; FIXME: should be sltu here ?
+    (inst sltu temp ndesc 32)
     (inst bne temp done)
     (inst srl result number ndesc)
     (inst b done)
