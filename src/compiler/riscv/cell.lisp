@@ -292,12 +292,13 @@
      TLS-VALID
      (inst add lip thread-base-tn tls-index)
      (loadw value-temp lip)
-     (storew value lip)
      (load-binding-stack-pointer bsp-temp)
      (inst addi bsp-temp bsp-temp (* binding-size n-word-bytes))
      (store-binding-stack-pointer bsp-temp)
      (storew value-temp bsp-temp (- binding-value-slot binding-size))
-     (storew tls-index bsp-temp (- binding-symbol-slot binding-size))))
+     (storew tls-index bsp-temp (- binding-symbol-slot binding-size))
+     ;; An interrupt must not see the new value without its binding.
+     (storew value lip)))
 
 #-sb-thread
 (define-vop (dynbind)
