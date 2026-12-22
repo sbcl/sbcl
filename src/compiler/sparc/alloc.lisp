@@ -33,6 +33,9 @@
                         temp)))))
       (let ((dx-p (node-stack-allocate-p node))
             (alloc (* (pad-data-block cons-size) cons-cells)))
+        (unless (typep alloc '(signed-byte 13))
+          (inst li ptr alloc)
+          (setf alloc ptr))
         (pseudo-atomic (temp)
                  (allocation 'list alloc list-pointer-lowtag res
                              :stack-p dx-p

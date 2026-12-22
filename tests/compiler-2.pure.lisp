@@ -5498,3 +5498,9 @@
                                     (list ,@specials)))))
                             10 20 30 40 50 60 70 80)
                    '(11 21 31 41 51 61 71 81)))))
+
+(with-test (:name :list-of-many-arguments)
+  (let ((elements (loop for i from 1 to 600 collect i)))
+    (checked-compile-and-assert ()
+        `(lambda () (list ,@elements))
+      (() elements))))
