@@ -443,7 +443,7 @@ x:
 	store(reg_CFP,reg_NL2,CSYMBOL(current_control_frame_pointer))
 
 	/* No longer in Lisp. */
-	store(reg_NL1,reg_NL2,CSYMBOL(foreign_function_call_active))
+	store(reg_CSP,reg_NL2,CSYMBOL(foreign_function_call_active))
 #endif
 
 	/* Check for interrupt */

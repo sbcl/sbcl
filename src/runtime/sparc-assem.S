@@ -98,7 +98,7 @@ call_into_lisp:
         store(reg_CFP,current_control_frame_pointer)
 
         /* No longer in Lisp. */
-        store(reg_NL1,foreign_function_call_active)
+        store(reg_CSP,foreign_function_call_active)
 
         /* Were we interrupted? */
 	END_PSEUDO_ATOMIC(reg_NL1)

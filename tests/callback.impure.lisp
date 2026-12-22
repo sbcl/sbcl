@@ -81,6 +81,21 @@
 
 (compile-so "callback.c" "callback.so")
 
+#-win32
+(with-test (:name (:callback :signal-after-return))
+  (let ((handled 0))
+    (sb-sys:enable-interrupt sb-unix:sigusr1
+                             (lambda (&rest args)
+                               (declare (ignore args))
+                               (incf handled)))
+    (with-alien-callable ((zero int () 0))
+      (assert (= (alien-funcall (extern-alien "raise_after_callback"
+                                              (function int (function int) int))
+                                zero sb-unix:sigusr1)
+                 0)))
+    (sb-sys:enable-interrupt sb-unix:sigusr1 :default)
+    (assert (= handled 1))))
+
 (define-alien-callable max-unsigned-int unsigned-int ()
   #xffffffff)
 (sb-alien-internals:ensure-kcfi-callable 'max-unsigned-int "return_uint")
