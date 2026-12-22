@@ -813,6 +813,10 @@
   (define shift-towards-start sll)
   (define shift-towards-end   srl))
 
+(deftransform fastrem-32 ((dividend c divisor))
+  '(values (sb-bignum:%multiply (logand (* dividend c) most-positive-word)
+                                divisor)))
+
 (in-package "SB-C")
 
 (deftransform * ((x y)
