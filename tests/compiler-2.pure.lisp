@@ -5503,7 +5503,7 @@
         `(lambda () (list ,@elements))
       (() elements))))
 
-(with-test (:name (eq :word :no-consing))
+(with-test (:name (eq :word :no-consing) :skipped-on :interpreter)
   (loop for (type value) in `((word ,most-positive-word)
                               (sb-vm:signed-word ,(- (expt 2 (1- sb-vm:n-word-bits)))))
         do (dolist (constant '(0 5))
