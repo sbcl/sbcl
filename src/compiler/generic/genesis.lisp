@@ -2920,6 +2920,17 @@ Legal values for OFFSET are -4, -8, -12, ..."
       (error "unaligned function entry ~S ~S" code-object fun-index))
     (make-descriptor (logior fun sb-vm:fun-pointer-lowtag))))
 
+;;; Without threads, every allocation writes to the first page of static space.
+;;; Emulators are very slow at writing to a page that has code.
+#-sb-thread
+(defun pad-static-space-to-page ()
+  (let ((n-bytes (mod (- (ash (gspace-free-word-index *static*) sb-vm:word-shift))
+                      4096)))
+    (when (plusp n-bytes)
+      (let ((n-words (- (ash n-bytes (- sb-vm:word-shift)) sb-vm:vector-data-offset)))
+        (allocate-vector sb-vm:simple-array-unsigned-byte-8-widetag
+                         (ash n-words sb-vm:word-shift) n-words *static*)))))
+
 (define-cold-fop (fop-assembler-code)
   (aver (not *assembler-routines*))
   (let* ((n-routines (read-word-arg (fasl-input-stream)))
@@ -2936,10 +2947,12 @@ Legal values for OFFSET are -4, -8, -12, ..."
                         *read-only*
                         *static*)))
          (asm-code
-          (allocate-cold-descriptor
-                  space
-                  (+ (ash header-n-words sb-vm:word-shift) rounded-length)
-                  sb-vm:other-pointer-lowtag)))
+          (progn
+            #-sb-thread (when (eq space *static*) (pad-static-space-to-page))
+            (allocate-cold-descriptor
+             space
+             (+ (ash header-n-words sb-vm:word-shift) rounded-length)
+             sb-vm:other-pointer-lowtag))))
     (setf *assembler-routines* asm-code)
     (write-code-header-words asm-code header-n-words rounded-length)
     (let ((start (+ (descriptor-byte-offset asm-code)
