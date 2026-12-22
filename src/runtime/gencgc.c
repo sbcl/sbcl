@@ -2559,7 +2559,7 @@ static page_index_t scan_mixed_root_cards(page_index_t page, generation_index_t 
                     // heap_scavenge doesn't take kindly to inverted start+end
                     if (start < limit) {
                         heap_scavenge(start,  limit);
-                        if (!card_stickymarked_p(card) && !range_dirty_p(start, limit, gen))
+                        if (!card_stickymarked_p(card) && !range_dirty_p(start, end, gen))
                             gc_card_mark[card] = CARD_UNMARKED;
                     } else
                         gc_card_mark[card] = CARD_UNMARKED;
