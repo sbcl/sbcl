@@ -188,12 +188,7 @@
          (funcall fun)))
 
   (with-test (:name (:backtrace :undefined-function :bug-346)
-              :skipped-on :interpreter
-              ;; Failures on SPARC are due to
-              ;; not having a full and valid stack frame for the
-              ;; undefined function frame.  See PPC
-              ;; undefined_tramp for details.
-              :fails-on :sparc)
+              :skipped-on :interpreter)
     (assert-backtrace
      (lambda () (test #'optimized))
      (list (append *undefined-function-frame* '(42))
@@ -202,7 +197,6 @@
   ;; bug 353: This test fails at least most of the time for x86/linux
   ;; ca. 0.8.20.16. -- WHN
   (with-test (:name (:backtrace :undefined-function :bug-353)
-              :fails-on :sparc
               :skipped-on :interpreter)
     (assert-backtrace
      (lambda () (test #'not-optimized))

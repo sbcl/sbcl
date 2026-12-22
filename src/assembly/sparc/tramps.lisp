@@ -17,6 +17,11 @@
     (dotimes (i (- simple-fun-insts-offset 2))
       (inst word nil-value))
 
+    ;; Make a frame for the debugger, which regards a function pointer
+    ;; in CODE that isn't in a code object as an undefined function.
+    (move code-tn lip-tn)
+    (storew ocfp-tn cfp-tn ocfp-save-offset)
+    (storew lra-tn cfp-tn lra-save-offset)
     (error-call nil 'undefined-fun-error cname-tn)))
 
 (define-assembly-routine
