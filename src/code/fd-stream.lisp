@@ -1588,10 +1588,25 @@
         (t (body form))))
     `(labels ,(funs) ,@(body)))))
 
+;;; Put INSTEAD into VECTOR at INDEX, returning a longer copy of VECTOR if
+;;; there is no space for that and for LEFT more elements.
+(defun replace-growing (vector index instead left)
+  (declare (type index index left)
+           (type (simple-array * (*)) vector)
+           (type vector instead))
+  (let* ((length (length vector))
+         (needed (+ index (length instead) left)))
+    (when (> needed length)
+      (setf vector (replace (make-array (max needed (* 2 length))
+                                        :element-type (array-element-type vector))
+                            vector :end2 index)))
+    (replace vector instead :start1 index)))
+
 (defmacro define-external-format/variable-width
     (external-format output-restart replacement-character
      out-size-expr out-expr in-size-expr in-expr
-     octets-to-string-sym string-to-octets-sym
+     ;; Made from the expressions above if not given
+     &optional octets-to-string-sym string-to-octets-sym
      &key base-string-direct-mapping
           (handle-size t)
           fd-stream-read-n-characters
@@ -1626,6 +1641,10 @@
                            ((:lf :cr) nil)
                            (:crlf
                             (symbolicate "COUNT-ONE-CHAR/" suffix))))
+         (octets-to-string (or octets-to-string-sym
+                               (symbolicate "OCTETS->STRING/" suffix)))
+         (string-to-octets (or string-to-octets-sym
+                               (symbolicate "STRING->OCTETS/" suffix)))
          (n-buffer (gensym "BUFFER")))
     (funcall
      (if local
@@ -1957,6 +1976,109 @@
                                   ,out-expr)))
                             ,n-buffer))))))))
 
+       ,@(unless octets-to-string-sym
+           (let ((unit (if (consp in-size-expr) (car in-size-expr) in-size-expr)))
+             `((defun ,octets-to-string (octets start end replacement)
+                 (declare (optimize speed (safety 0) (sb-c:verify-arg-count 0))
+                          (type (simple-array (unsigned-byte 8) (*)) octets)
+                          (type index start end))
+                 (let ((string (make-string (ceiling (- end start) ,unit)))
+                       (head start)
+                       (tail end)
+                       (index 0)
+                       (bad 0))
+                   (declare (type index head tail index bad)
+                            (type (simple-array character (*)) string))
+                   (loop
+                    ;; Decode until the end or a sequence of BAD octets.
+                    (with-pinned-objects (octets)
+                      (loop with sap = (vector-sap octets)
+                            until (= head tail)
+                            do (let ((left (- tail head))
+                                     (size ,unit))
+                                 (declare (type index left size))
+                                 ,@(when (consp in-size-expr)
+                                     `((when (>= left size)
+                                         (setf size ,(cadr in-size-expr)))))
+                                 (when (< left size)
+                                   (setf bad left)
+                                   (return))
+                                 (let ((reason
+                                         (block decode-break-reason
+                                           (setf (aref string index) ,in-expr)
+                                           nil)))
+                                   (when reason
+                                     (setf bad reason)
+                                     (return)))
+                                 (incf index)
+                                 (incf head size))))
+                    (when (= head tail)
+                      (return))
+                    (let ((instead (decoding-error octets head (+ head bad) ,name-form replacement
+                                                   'octet-decoding-error head)))
+                      (declare (type string instead))
+                      (incf head bad)
+                      (setf string (replace-growing string index instead
+                                                    (ceiling (- tail head) ,unit)))
+                      (incf index (length instead))))
+                   (if (= index (length string))
+                       string
+                       (subseq string 0 index)))))))
+       ,@(unless string-to-octets-sym
+           (let ((unit (if (consp in-size-expr) (car in-size-expr) in-size-expr)))
+             `((defun ,string-to-octets (string start end null-padding replacement)
+                 (declare (optimize speed (safety 0) (sb-c:verify-arg-count 0))
+                          (type index start end null-padding))
+                 (let* ((null-padding (* null-padding ,unit))
+                        (octets (make-array (+ (* (- end start) ,unit) null-padding)
+                                            :element-type '(unsigned-byte 8)))
+                        (tail 0)
+                        (bad nil))
+                   (declare (type index tail null-padding)
+                            (type (simple-array (unsigned-byte 8) (*)) octets))
+                   (loop
+                    ;; Encode until the end, a BAD character or running
+                    ;; out of space.
+                    (string-dispatch (simple-base-string
+                                      #+sb-unicode (simple-array character (*)))
+                                     string
+                      (with-pinned-objects (octets)
+                        (loop with sap = (vector-sap octets)
+                              with length of-type index = (- (length octets) null-padding)
+                              until (= start end)
+                              do (let* ((|ch| (aref string start))
+                                        (bits (char-code |ch|))
+                                        (size ,out-size-expr))
+                                   (declare (ignorable bits)
+                                            (type index size))
+                                   (when (> size (- length tail))
+                                     (return))
+                                   (macrolet ((external-format-encoding-error (stream code)
+                                                (declare (ignore stream code))
+                                                '(progn
+                                                   (setf bad t)
+                                                   (return))))
+                                     ,out-expr)
+                                   (incf tail size)
+                                   (incf start)))))
+                    (when (= start end)
+                      (return))
+                    (let ((instead (cond (bad
+                                          (setf bad nil)
+                                          (prog1 (encoding-error ,name-form replacement string start)
+                                            (incf start)))
+                                         (t
+                                          (load-time-value
+                                           (make-array 0 :element-type '(unsigned-byte 8)) t)))))
+                      (declare (type (simple-array (unsigned-byte 8) (*)) instead))
+                      (setf octets (replace-growing octets tail instead
+                                                    (+ (* (- end start) ,unit) null-padding 8)))
+                      (incf tail (length instead))))
+                   (fill octets 0 :start tail :end (+ tail null-padding))
+                   (incf tail null-padding)
+                   (if (= tail (length octets))
+                       octets
+                       (subseq octets 0 tail)))))))
        ,@(unless (or count-chars-p
                      (integerp in-size-expr))
            `((defun ,count-chars-function (stream)
@@ -2019,10 +2141,10 @@
         :write-c-string-fun #',output-c-string-function
         :octets-to-string-fun (lambda (&rest rest)
                                 (declare (dynamic-extent rest))
-                                (apply ,(if local octets-to-string-sym `',octets-to-string-sym) rest))
+                                (apply ,(if local octets-to-string `',octets-to-string) rest))
         :string-to-octets-fun (lambda (&rest rest)
                                 (declare (dynamic-extent rest))
-                                (apply ,(if local string-to-octets-sym `',string-to-octets-sym) rest))
+                                (apply ,(if local string-to-octets `',string-to-octets) rest))
         :count-chars ,(if (integerp in-size-expr)
                           in-size-expr
                           `#',count-chars-function)
