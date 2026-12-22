@@ -274,6 +274,16 @@ long long two_structs_sum(struct small_align_8 s1, struct small_align_8 s2) {
   return s1.m0 + s1.m1 + s2.m0 + s2.m1;
 }
 
+/** Structs of floats on the stack, where macOS doesn't pad them to 8 bytes */
+#define STACK_FLOAT_STRUCTS struct four_floats a, struct four_floats b, \
+    struct float_array_3 c, float d, struct two_floats e, double f, struct four_floats g
+int wrong_stack_float_structs(STACK_FLOAT_STRUCTS) {
+  return a.f0 != 1 || a.f3 != 4 || b.f0 != 5 || b.f3 != 8
+    || c.arr[0] != 9 || c.arr[1] != 10 || c.arr[2] != 11 || d != 12
+    || e.f0 != 13 || e.f1 != 14 || f != 15
+    || g.f0 != 16 || g.f1 != 17 || g.f2 != 18 || g.f3 != 19;
+}
+
 /* Callback type taking a struct with floats */
 typedef double (*float_struct_callback)(struct two_doubles s);
 

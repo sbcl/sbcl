@@ -98,11 +98,6 @@
                    (t
                     (make-wired-tn* prim-type stack-sc (truncate frame-size size)))))))))
 
-(defun stack-arg (state prim-type stack-sc &optional (size 8))
-  (let ((frame-size (align-up (arg-state-stack-frame-size state) size)))
-    (setf (arg-state-stack-frame-size state) (+ frame-size size))
-    (make-wired-tn* prim-type stack-sc (truncate frame-size size))))
-
 (define-alien-type-method (integer :arg-tn) (type state)
  (let ((size #+darwin (truncate (alien-type-bits type) n-byte-bits)
              #-darwin n-word-bytes))
@@ -429,15 +424,17 @@
                                              call block sap-tn off target-tn)
                                   (decf bytes 8))))))))
                 (stack
-                 (let* ((words (ceiling (sb-alien::struct-classification-size classification) n-word-bytes))
-                        (arg-tns (loop repeat words
-                                       collect (stack-arg state 'unsigned-byte-64 unsigned-stack-sc-number))))
+                 (let* ((alignment (or #+darwin (when (eq (first slots) :single) 4)
+                                       n-word-bytes))
+                        (frame-offset (align-up (arg-state-stack-frame-size state)
+                                                alignment)))
+                   (setf (arg-state-stack-frame-size state)
+                         (+ frame-offset (align-up bytes alignment)))
                    (sb-c::make-arg-tn-loader
-                    arg-tns
+                    nil
                     (lambda (arg call block nfp)
                       (let ((sap-tn (sb-c::lvar-tn call block arg))
-                            (stack-offset (* (tn-offset (first arg-tns))
-                                             n-word-bytes)))
+                            (stack-offset frame-offset))
                         (loop for temp = (sb-c:make-representation-tn
                                           (primitive-type-or-lose 'unsigned-byte-64)
                                           unsigned-reg-sc-number)

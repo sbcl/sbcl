@@ -501,6 +501,21 @@
     (assert (= (call-with-float-struct (alien-sap cb) 1.5d0 2.5d0) 4.0d0))
     (assert (= (call-with-float-struct (alien-sap cb) 100.0d0 200.0d0) 300.0d0))))
 
+;;; Structs of floats on the stack
+(define-alien-routine wrong-stack-float-structs int
+  (a (struct four-floats)) (b (struct four-floats)) (c (struct float-array-3))
+  (d float) (e (struct two-floats)) (f double) (g (struct four-floats)))
+
+(with-test (:name :struct-by-value-floats-on-stack)
+  (assert (= (wrong-stack-float-structs (four-floats-return 1.0 2.0 3.0 4.0)
+                                        (four-floats-return 5.0 6.0 7.0 8.0)
+                                        (float-array-3-return 9.0 10.0 11.0)
+                                        12.0
+                                        (two-floats-return 13.0 14.0)
+                                        15.0d0
+                                        (four-floats-return 16.0 17.0 18.0 19.0))
+             0)))
+
 ;;; Define alien routines that call callbacks returning structs
 (define-alien-routine call-returning-small-struct (struct small-align-8)
   (cb system-area-pointer) (v0 (integer 64)) (v1 (integer 64)))
