@@ -3102,8 +3102,8 @@ void remap_free_pages (page_index_t from, page_index_t to)
             continue;
 
         last_page = first_page + 1;
-        while (page_free_p(last_page) &&
-               (last_page <= to) &&
+        while ((last_page <= to) &&
+               page_free_p(last_page) &&
                (page_need_to_zero(last_page)))
             last_page++;
 
