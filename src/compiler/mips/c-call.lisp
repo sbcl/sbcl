@@ -142,7 +142,9 @@
   (:results (res :scs (sap-reg)))
   (:result-types system-area-pointer)
   (:generator 2
-    (inst li res (make-fixup foreign-symbol :foreign))))
+    (inst li res (make-fixup foreign-symbol :foreign))
+    ;; The linkage table has addresses, not code.
+    (loadw res res)))
 
 (define-vop (foreign-symbol-dataref-sap)
   (:translate foreign-symbol-dataref-sap)

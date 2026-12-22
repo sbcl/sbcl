@@ -133,8 +133,11 @@ Returns a secondary value T for historical reasons.
 
 The returned address is always a linkage-table address.
 Symbols are entered into the linkage-table if they aren't there already."
-  (let ((index (ensure-alien-linkage-index name datap)))
-    (values (sb-vm::alien-linkage-index-to-addr index datap) t)))
+  (let* ((index (ensure-alien-linkage-index name datap))
+         (addr (sb-vm::alien-linkage-index-to-addr index datap)))
+    ;; The table has only addresses on MIPS, and the entry isn't callable.
+    #+mips (unless datap (setf addr (sap-ref-word (int-sap addr) 0)))
+    (values addr t)))
 
 (defun foreign-symbol-sap (symbol &optional datap)
   "Return a SAP corresponding to the foreign symbol. DATAP must be true if the

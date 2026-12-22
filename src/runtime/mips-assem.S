@@ -250,7 +250,7 @@ symbol:
 
 	/* from the ABI: "When calling position independent functions
 	   $25 must cotain the address of the called function." */
-	lw	$25, (reg_CFUNC) /* linkage-table indirection */
+	move	$25, reg_CFUNC
 
 	END_PSEUDO_ATOMIC(reg_NL4)
 

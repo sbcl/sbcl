@@ -29,6 +29,7 @@
       ;; (alien-linkage-index-to-addr 0) is "call-into-c" in mips-assem.S
       (inst lw tramp null-tn (- (alien-linkage-index-to-addr 0) nil-value))
       (inst li cfunc (make-fixup "debug_print" :foreign))
+      (inst lw cfunc cfunc 0)
       (inst jal tramp)
       (inst subu nsp-tn 16)
       (inst addu nsp-tn 16)

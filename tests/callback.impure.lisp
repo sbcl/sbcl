@@ -13,12 +13,7 @@
 
 (in-package :cl-user)
 
-;;; callbacks only on a few platforms
-;;; (actually, all platforms claim to support them now,
-;;; and :alien-callbacks is almost everywhere defined.
-;;; However mips doesn't seem to correctly implement them,
-;;; making the feature indicator somewhat useless)
-#+(or (not alien-callbacks) mips) (invoke-restart 'run-tests::skip-file)
+#-alien-callbacks (invoke-restart 'run-tests::skip-file)
 
 ;;; simple callback for a function
 
