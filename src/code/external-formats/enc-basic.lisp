@@ -176,7 +176,7 @@
      (->string-name string->name)
      (->string/cr-name string/cr->name)
      (->string/crlf-name string/crlf->name)
-     &optional invalid-bytes-p)
+     &optional invalid-bytes-p local)
   `(progn
      (define-unibyte-external-format ,name ,other-names
        (,code->-name (char-code |ch|))
@@ -189,7 +189,8 @@
               '(if code (code-char code) (return-from decode-break-reason 1))
               '(code-char code)))
        ,->string-name
-       ,string->name)
+       ,string->name
+       ,local)
      (define-external-format/variable-width (,name)
          t #\? 1
          (let* ((newbits (if (= bits 10) 13 bits))
@@ -207,7 +208,8 @@
          ,->string/cr-name
          ,string/cr->name
          :char-encodable-p (,code->-name (char-code |ch|))
-         :newline-variant :cr)
+         :newline-variant :cr
+         :local ,(and local `(,(first local) (list ,(first local)))))
      (define-external-format/variable-width (,name)
          t #\?
          (if (char= |ch| #\Newline) 2 1)
@@ -218,14 +220,14 @@
               ;; FIXME: if we required that CODE->-NAME was required
               ;; to be callable at compile-time, then we could remove
               ;; the LOAD-TIME-VALUEs here and below.
-              (setf (sap-ref-8 sap tail) (load-time-value (,code->-name 13) t))
+              (setf (sap-ref-8 sap tail) ,(if local 'cr-byte `(load-time-value (,code->-name 13) t)))
               (setf (sap-ref-8 sap (1+ tail)) byte))
              (t (setf (sap-ref-8 sap tail) byte))))
          ((2 1)
           (cond
             ((= (- tail head) 1) 1) ; one octet away from EOF, can't possibly be CRLF
-            ((and (= byte (load-time-value (,code->-name 13) t))
-                  (= (sap-ref-8 sap (1+ head)) (load-time-value (,code->-name 10) t)))
+            ((and (= byte ,(if local 'cr-byte `(load-time-value (,code->-name 13) t)))
+                  (= (sap-ref-8 sap (1+ head)) ,(if local 'lf-byte `(load-time-value (,code->-name 10) t))))
              2)
             (t 1)))
          (if (= size 2)
@@ -237,7 +239,29 @@
          ,->string/crlf-name
          ,string/crlf->name
          :char-encodable-p (,code->-name (char-code |ch|))
-         :newline-variant :crlf)))
+         :newline-variant :crlf
+         :local ,(and local `(,(first local) (list ,(first local)))))))
+
+;;; Make the external format of a unibyte mapping, and its newline
+;;; variants. All of them share the code of the stream routines here,
+;;; which reach the mapping through the two functions.
+(defun register-unibyte-mapping-external-format
+    (name other-names ->code code->
+     ->string string-> ->string/cr string/cr-> ->string/crlf string/crlf->)
+  (declare (function ->code code->))
+  (let ((cr-byte (funcall code-> 13))
+        (lf-byte (funcall code-> 10))
+        (names (cons name other-names)))
+    (declare (type (unsigned-byte 8) cr-byte lf-byte))
+    (flet ((->code (byte) (funcall ->code byte))
+           (code-> (code) (funcall code-> code)))
+      (declare (inline ->code code->))
+      (define-unibyte-external-format-with-newline-variants unibyte ()
+        (->code code->)
+        (->string string->)
+        (->string/cr string/cr->)
+        (->string/crlf string/crlf->)
+        t (name names)))))
 
 ;;; ASCII
 

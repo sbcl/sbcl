@@ -1539,16 +1539,16 @@
          ,@exceptions)
        (define-unibyte-to-octets-functions ,canonical-name ,get-bytes-name ,string->-name ,code->-name)
        (define-unibyte-to-string-functions ,canonical-name ,string-name ,->code-name ,invalid-bytes-p)
-       (define-unibyte-external-format-with-newline-variants ,canonical-name ,other-names
-         (,->code-name ,code->-name)
-         (,->string-aref-name ,string->-name)
-         (,->string-aref/cr-name ,string->/cr-name)
-         (,->string-aref/crlf-name ,string->/crlf-name)
-         ,invalid-bytes-p))))
+       (register-unibyte-mapping-external-format
+        ',canonical-name ',other-names #',->code-name #',code->-name
+        ',->string-aref-name ',string->-name
+        ',->string-aref/cr-name ',string->/cr-name
+        ',->string-aref/crlf-name ',string->/crlf-name))))
 
 (defmacro define-unibyte-external-format
     (canonical-name (&rest other-names)
-     char-encodable-p out-form in-form octets-to-string-symbol string-to-octets-symbol)
+     char-encodable-p out-form in-form octets-to-string-symbol string-to-octets-symbol
+     &optional local)
   `(define-external-format/variable-width (,canonical-name ,@other-names)
      t #\? 1
      ,out-form
@@ -1556,7 +1556,36 @@
      ,in-form
      ,octets-to-string-symbol
      ,string-to-octets-symbol
-     :char-encodable-p ,char-encodable-p))
+     :char-encodable-p ,char-encodable-p
+     :local ,local))
+
+;;; Turn the definitions of an external format's routines into local
+;;; functions, for a format made at run time.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+(defun external-format-local-functions (forms)
+  (collect ((funs) (body))
+    (dolist (form forms)
+      (case (car form)
+        (defun (funs (cdr form)))
+        (def-output-routines/variable-width
+         (destructuring-bind ((name-fmt size restart ef &rest bufferings) &body b) (cdr form)
+           (declare (ignore ef))
+           (dolist (buffering bufferings)
+             (funs `(,(intern (format nil name-fmt (string (car buffering))))
+                     (stream |ch|)
+                     (output-wrapper/variable-width (stream ,size ,buffering ,restart)
+                       ,@b)
+                     |ch|)))))
+        (def-input-routine/variable-width
+         (destructuring-bind (name (type ef size sap head) &rest b) (cdr form)
+           (declare (ignore type ef))
+           (funs `(,name (stream eof-error eof-value)
+                   (input-wrapper/variable-width (stream ,size eof-error eof-value)
+                     (let ((,sap (buffer-sap ibuf))
+                           (,head (buffer-head ibuf)))
+                       ,@b))))))
+        (t (body form))))
+    `(labels ,(funs) ,@(body)))))
 
 (defmacro define-external-format/variable-width
     (external-format output-restart replacement-character
@@ -1570,8 +1599,13 @@
           (char-encodable-p t)
           (read-c-string-function nil custom-read-c-string-function-p)
           (output-c-string-function nil custom-output-c-string-function)
-          (count-chars nil count-chars-p))
+          (count-chars nil count-chars-p)
+          ;; forms for the name and the list of names of a format
+          ;; made at run time
+          local)
   (let* ((name (first external-format))
+         (name-form (if local (first local) `',name))
+         (names-form (if local (second local) `',external-format))
          (suffix (symbolicate name '/ newline-variant))
          (out-function (or write-n-bytes-fun
                            (symbolicate "OUTPUT-BYTES/" suffix)))
@@ -1592,7 +1626,11 @@
                            (:crlf
                             (symbolicate "COUNT-ONE-CHAR/" suffix))))
          (n-buffer (gensym "BUFFER")))
-    `(progn
+    (funcall
+     (if local
+         #'external-format-local-functions
+         (lambda (forms) `(progn ,@forms)))
+     `(
        (defun ,size-function (|ch|)
          (declare (ignorable |ch|)
                   (optimize (sb-c:verify-arg-count 0)))
@@ -1823,7 +1861,7 @@
                         (optimize (sb-c:verify-arg-count 0)))
                (locally
                    (declare (optimize (speed 3) (safety 0)))
-                 (let* ((stream ,name)
+                 (let* ((stream ,name-form)
                         (size 0) (head 0) (tail (1- array-dimension-limit)) (byte 0) (|ch| nil)
                         (decode-break-reason nil)
                         (length (dotimes (count (1- array-dimension-limit) count)
@@ -1838,7 +1876,7 @@
                                           nil))
                                   (when decode-break-reason
                                     (c-string-decoding-error
-                                     ,name sap head decode-break-reason))
+                                     ,name-form sap head decode-break-reason))
                                   (when (zerop (char-code |ch|))
                                     (return count))))
                         (string (case element-type
@@ -1866,7 +1904,7 @@
                              nil))
                      (when decode-break-reason
                        (c-string-decoding-error
-                        ,name sap head decode-break-reason))
+                        ,name-form sap head decode-break-reason))
                      (setf (aref string index) |ch|)))))))
        ,@(unless custom-output-c-string-function
            `((defun ,output-c-string-function (string)
@@ -1893,7 +1931,7 @@
                                  (,n-buffer (make-array buffer-length
                                                         :element-type '(unsigned-byte 8)))
                                  ;; For external-format-encoding-error
-                                 (stream ',name))
+                                 (stream ,name-form))
                             (declare (type index length buffer-length tail)
                                      (ignorable stream))
                             (with-pinned-objects (,n-buffer)
@@ -1964,7 +2002,7 @@
                               in-size-expr))))
                    nil)))))
        (register-external-format
-        ',external-format
+        ,names-form
         :newline-variant ,newline-variant
         :default-replacement-character ,replacement-character
         :read-n-chars-fun #',in-function
@@ -1980,15 +2018,15 @@
         :write-c-string-fun #',output-c-string-function
         :octets-to-string-fun (lambda (&rest rest)
                                 (declare (dynamic-extent rest))
-                                (apply ',octets-to-string-sym rest))
+                                (apply ,(if local octets-to-string-sym `',octets-to-string-sym) rest))
         :string-to-octets-fun (lambda (&rest rest)
                                 (declare (dynamic-extent rest))
-                                (apply ',string-to-octets-sym rest))
+                                (apply ,(if local string-to-octets-sym `',string-to-octets-sym) rest))
         :count-chars ,(if (integerp in-size-expr)
                           in-size-expr
                           `#',count-chars-function)
         ,@ (when count-one-char
-            `(:count-one-char #',count-one-char))))))
+            `(:count-one-char #',count-one-char)))))))
 
 
 ;;;; utility functions (misc routines, etc)
