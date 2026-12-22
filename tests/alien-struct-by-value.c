@@ -283,6 +283,12 @@ int wrong_stack_float_structs(STACK_FLOAT_STRUCTS) {
     || e.f0 != 13 || e.f1 != 14 || f != 15
     || g.f0 != 16 || g.f1 != 17 || g.f2 != 18 || g.f3 != 19;
 }
+int call_with_stack_float_structs(int (*cb)(STACK_FLOAT_STRUCTS)) {
+  struct four_floats a = {1, 2, 3, 4}, b = {5, 6, 7, 8}, g = {16, 17, 18, 19};
+  struct float_array_3 c = {{9, 10, 11}};
+  struct two_floats e = {13, 14};
+  return cb(a, b, c, 12, e, 15, g);
+}
 
 /* Callback type taking a struct with floats */
 typedef double (*float_struct_callback)(struct two_doubles s);

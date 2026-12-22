@@ -237,105 +237,46 @@
         (inst addi.d nsp-tn nsp-tn delta)))))
 
 ;;; Callback
-#-sb-xc-host
-(defun alien-callback-accessor-form (type sap offset)
-  `(deref (sap-alien (sap+ ,sap ,offset) (* ,type))))
 
-;;; Returns a vector in static space containing machine code for the
-;;; callback wrapper.
+;;; The frame has fa0-fa7, a0-a7 and RA.
+(defconstant callback-frame-size 144)
+
+;;; The offset in the frame of the register or caller's stack slot that
+;;; TN is wired to.
+(defun callback-frame-offset (tn)
+  (let ((offset (tn-offset tn)))
+    (* n-word-bytes
+       (ecase (sb-name (sc-sb (tn-sc tn)))
+         (float-registers (- offset fa0-offset))
+         (registers (+ 8 (- offset ca0-offset)))
+         (non-descriptor-stack (+ (/ callback-frame-size n-word-bytes) offset))))))
+
 #-sb-xc-host
-(defun alien-callback-assembler-wrapper (index result-type argument-types)
-  "Generate code for an alien callback, fixing double alignment for mixed parameters."
-  (flet ((make-gpr (n)
-           (make-random-tn (sc-or-lose 'any-reg) n))
-         (make-fpr (n)
-           (make-random-tn (sc-or-lose 'double-reg) n)))
-    (let* ((segment (make-segment))
-           (n-argument-words
-            (mapcar (lambda (arg)
-                      (ceiling (alien-type-bits arg) n-word-bits))
-                    argument-types))
-           (n-linkage-area-bytes 16)
-           (n-return-area-words
-            (ceiling (or (alien-type-bits result-type) 0) n-word-bits))
-           (n-return-area-bytes (* n-return-area-words n-word-bytes))
-           (n-callee-register-args-bytes 16)
-           (n-frame-bytes (logandc2 (+ n-linkage-area-bytes
-                                       n-return-area-bytes
-                                       n-callee-register-args-bytes
-                                       7)
-                                    7))
-           (words-processed 0)
-           (gprs (mapcar #'make-gpr '(4 5 6 7 8 9 10 11)))  ; a0-a7
-           (fprs (mapcar #'make-fpr '(0 1 2 3 4 5 6 7))))  ; fa0-fa7
-      (flet ((save-arg (type words)
-               (let ((offset (* words-processed n-word-bytes)))
-                 (cond
-                   ((not (alien-float-type-p type))
-                    (loop for i from 0 below words
-                          do (when gprs
-                               (let ((reg (pop gprs)))
-                                 (inst st.d reg nsp-tn offset))
-                               (incf words-processed)
-                               (incf offset n-word-bytes))))
-                   ;; single float
-                   ((alien-single-float-type-p type)
-                    (when fprs
-                      (let ((fpr (pop fprs)))
-                        (inst fst.d fpr nsp-tn offset)
-                        (incf words-processed))))
-                   ;; double float
-                   ((alien-double-float-type-p type)
-                    (when (oddp words-processed)
-                      (when gprs (pop gprs))
-                      (incf words-processed))
-                    (when fprs
-                      (let ((fpr (pop fprs)))
-                        (inst fst.d fpr nsp-tn offset)
-                        (incf words-processed 2)
-                        (incf offset (* 2 n-word-bytes)))))
-                   (t (bug "Unknown alien type: ~S" type))))))
-        (assemble (segment 'nil)
-          (mapc #'save-arg argument-types n-argument-words)
-          (destructuring-bind (a0 a1 a2 a3 ra sp)
-              (mapcar #'make-gpr '(4 5 6 7 1 3))
-            (inst addi.d sp sp (- n-frame-bytes))
-            (inst st.d ra sp (- n-frame-bytes n-word-bytes))
-            (inst li a3 (callback_wrapper_trampoline))
-            (inst li a0 (fixnumize index))
-            (inst addi.d a1 sp n-frame-bytes)
-            (inst addi.d a2 sp n-callee-register-args-bytes)
-            (inst jirl ra a3 0)
-            (inst ld.d ra sp (- n-frame-bytes n-word-bytes))
-            (cond
-              ((alien-single-float-type-p result-type)
-               (let ((fpr (make-fpr 0)))
-                 (inst fld.s fpr sp n-callee-register-args-bytes)
-                 ))
-              ((alien-double-float-type-p result-type)
-               (let ((fpr (make-fpr 0)))
-                 (inst fld.d fpr sp n-callee-register-args-bytes)))
-              ((or (alien-integer-type-p result-type)
-                   (alien-pointer-type-p result-type)
-                   (alien-type-= #.(parse-alien-type 'system-area-pointer nil)
-                                 result-type))
-               (inst ld.d (make-gpr 4) sp n-callee-register-args-bytes))
-              ((alien-void-type-p result-type)))
-            (inst addi.d sp sp n-frame-bytes)
-            (inst jirl zero-tn ra 0))))
-      (let* ((buffer (sb-assem:segment-buffer segment))
-             (vector (make-static-vector (length buffer)
-                                         :element-type '(unsigned-byte 8)
-                                         :initial-contents buffer))
-             (sap (vector-sap vector)))
-        (alien-funcall
-         (extern-alien "os_flush_icache"
-                       (function void
-                                 system-area-pointer
-                                 unsigned-long))
-         sap (length buffer))
-        vector))))
-
+(defun assemble-callback-wrapper (segment index saved-tns result-tns)
+  (assemble (segment 'nil)
+    (inst addi.d nsp-tn nsp-tn (- callback-frame-size))
+    (inst st.d ra-tn nsp-tn 128)
+    (dolist (tn saved-tns)
+      (let ((offset (callback-frame-offset tn)))
+        (sc-case tn
+          (single-reg (inst fst.s tn nsp-tn offset))
+          (double-reg (inst fst.d tn nsp-tn offset))
+          (t (inst st.d tn nsp-tn offset)))))
+    (inst li (make-reg-tn ca0-offset) (fixnumize index))
+    (move (make-reg-tn ca1-offset) nsp-tn)
+    (inst li (make-reg-tn ca3-offset) (callback_wrapper_trampoline))
+    (inst jirl ra-tn (make-reg-tn ca3-offset) 0)
+    (dolist (tn result-tns)
+      (let ((offset (callback-frame-offset tn)))
+        (sc-case tn
+          (single-reg (inst fld.s tn nsp-tn offset))
+          (double-reg (inst fld.d tn nsp-tn offset))
+          ;; :RESULT-TN has the register CALL-INTO-C moves the result to.
+          (t (inst ld.d (make-reg-tn ca0-offset) nsp-tn offset)))))
+    (inst ld.d ra-tn nsp-tn 128)
+    (inst addi.d nsp-tn nsp-tn callback-frame-size)
+    (inst jirl zero-tn ra-tn 0)))
+
 (defknown sign-extend ((signed-byte 64) t) fixnum
     (foldable flushable movable))
 

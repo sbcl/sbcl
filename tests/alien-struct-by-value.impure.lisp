@@ -505,6 +505,7 @@
 (define-alien-routine wrong-stack-float-structs int
   (a (struct four-floats)) (b (struct four-floats)) (c (struct float-array-3))
   (d float) (e (struct two-floats)) (f double) (g (struct four-floats)))
+(define-alien-routine call-with-stack-float-structs int (cb system-area-pointer))
 
 (with-test (:name :struct-by-value-floats-on-stack)
   (assert (= (wrong-stack-float-structs (four-floats-return 1.0 2.0 3.0 4.0)
@@ -515,6 +516,18 @@
                                         15.0d0
                                         (four-floats-return 16.0 17.0 18.0 19.0))
              0)))
+
+(with-test (:name :callback-struct-floats-on-stack)
+  (with-kcfi-callable-like "wrong_stack_float_structs"
+      ((cb int ((a (struct four-floats)) (b (struct four-floats)) (c (struct float-array-3))
+                (d float) (e (struct two-floats)) (f double) (g (struct four-floats)))
+         (if (equal (list (slot a 'f0) (slot a 'f3) (slot b 'f0) (slot b 'f3)
+                          (deref (slot c 'arr) 0) (deref (slot c 'arr) 1) (deref (slot c 'arr) 2)
+                          d (slot e 'f0) (slot e 'f1) f
+                          (slot g 'f0) (slot g 'f1) (slot g 'f2) (slot g 'f3))
+                    '(1.0 4.0 5.0 8.0 9.0 10.0 11.0 12.0 13.0 14.0 15.0d0 16.0 17.0 18.0 19.0))
+             1 0)))
+    (assert (= (call-with-stack-float-structs (alien-sap cb)) 1))))
 
 ;;; Define alien routines that call callbacks returning structs
 (define-alien-routine call-returning-small-struct (struct small-align-8)

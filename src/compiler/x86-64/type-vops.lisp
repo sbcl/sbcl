@@ -1028,7 +1028,7 @@
             (binding* ((disp (valid-memref-byte-disp prev) :exit-if-null)
                        (arg-ref
                         (sb-c:reference-tn (tn-ref-tn (vop-args prev)) nil))
-                       (new (sb-c::emit-and-insert-vop
+                       (new (emit-and-insert-vop
                              (sb-c::vop-node vop) (vop-block vop) (sb-c::vop-info vop)
                              arg-ref nil prev (vop-codegen-info vop))))
               (setf (tn-ref-memory-access arg-ref) `(:read . ,disp))

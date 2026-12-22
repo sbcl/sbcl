@@ -33,11 +33,11 @@ int unsigned_int_result_is_max(unsigned int (*f)(void))
 
 #define DECLARE(type, name, value) , type name
 #define VALUE(type, name, value) , value
-#define CHECK(type, name, value) if (name != value) wrong |= 1u << (#name[0] - 'a');
+#define CHECK(type, name, value) if (name != value) wrong |= 1 << (#name[0] - 'a');
 
-unsigned int wrong_mixed_args(int first MIXED_ARGS(DECLARE))
+int wrong_mixed_args(int first MIXED_ARGS(DECLARE))
 {
-    unsigned int wrong = first != 1000;
+    int wrong = first != 1000;
     MIXED_ARGS(CHECK)
     return wrong;
 }

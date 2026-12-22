@@ -73,7 +73,7 @@
   (let ((tn (float-arg state 'single-float single-reg-sc-number single-stack-sc-number)))
     #+big-endian
     (when (sc-is tn single-stack)
-      (setf tn (sb-c::make-arg-tn-loader
+      (setf tn (make-arg-tn-loader
                 (list tn)
                 (let ((offset (+ (tn-byte-offset tn) 4)))
                   (lambda (arg call block nsp)
@@ -225,245 +225,71 @@
             (t
              (inst ld nsp-tn nsp-tn 0))))))
 
+;;; Callback
+
+;;; The frame has the callee's linkage and parameter save areas, f1-f13
+;;; and r3-r10.
+(defconstant callback-frame-size
+  (align-up (* (+ +stack-frame-size+ 13 8) n-word-bytes) (1+ +stack-alignment-mask+)))
+
+;;; The offset in the frame of the register or caller's stack slot that
+;;; TN is wired to.
+(defun callback-frame-offset (tn)
+  (let ((offset (tn-offset tn)))
+    (ecase (sb-name (sc-sb (tn-sc tn)))
+      (float-registers (* (+ +stack-frame-size+ (- offset 1)) n-word-bytes))
+      (registers (* (+ +stack-frame-size+ 13 (- offset nl0-offset)) n-word-bytes))
+      (non-descriptor-stack
+       (+ callback-frame-size (* offset n-word-bytes)
+          #+big-endian (if (sc-is tn single-stack) 4 0))))))
+
 #-sb-xc-host
 (progn
-  (defun alien-callback-accessor-form (type sap offset)
-    (let (#+big-endian
-          (parsed-type (parse-alien-type type nil)))
-      (cond #+big-endian
-            ((sb-alien::alien-integer-type-p parsed-type)
-             ;; Unaligned access is slower, but possible, so this is nice and
-             ;; simple. Also, we're a big-endian machine, so we need to get
-             ;; byte offsets correct.
-             (let ((bits (sb-alien::alien-type-bits parsed-type)))
-               (let ((byte-offset
-                      (cond ((< bits n-word-bits)
-                             (- n-word-bytes
-                                (ceiling bits n-byte-bits)))
-                            (t 0))))
-                 `(deref (sap-alien (sap+ ,sap
-                                          ,(+ byte-offset offset))
-                                    (* ,type))))))
-            (t
-             `(deref (sap-alien (sap+ ,sap ,offset) (* ,type)))))))
+(defun assemble-callback-wrapper (segment index saved-tns result-tns)
+  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset))
+         ;; The LR macro would put a big constant in the code header.
+         (load-word (reg value)
+           (inst lis reg (ldb (byte 16 16) value))
+           (inst ori reg reg (ldb (byte 16 0) value))))
+    (assemble (segment 'nil)
+      ;; The function descriptor, which FIXUP-CALLBACK-WRAPPER fills in.
+      #+ppc64-elfv1 (dotimes (i 6) (inst nop))
+      (inst mflr (reg 0))
+      (inst std (reg 0) nsp-tn (* 2 n-word-bytes))
+      (inst stdu nsp-tn nsp-tn (- callback-frame-size))
+      (dolist (tn saved-tns)
+        (let ((offset (callback-frame-offset tn)))
+          (sc-case tn
+            (single-reg (inst stfs tn nsp-tn offset))
+            (double-reg (inst stfd tn nsp-tn offset))
+            (t (inst std tn nsp-tn offset)))))
+      (load-word (reg 3) (fixnumize index))
+      (move (reg 4) nsp-tn)
+      (load-word (reg 12) (callback_wrapper_trampoline))
+      #+ppc64-elfv1
+      (progn
+        (inst ld (reg 2) (reg 12) 8)
+        (inst ld (reg 12) (reg 12) 0))
+      (inst mtctr (reg 12))
+      (inst bctrl)
+      (dolist (tn result-tns)
+        (let ((offset (callback-frame-offset tn)))
+          (sc-case tn
+            (single-reg (inst lfs tn nsp-tn offset))
+            (double-reg (inst lfd tn nsp-tn offset))
+            (t (inst ld tn nsp-tn offset)))))
+      (inst addi nsp-tn nsp-tn callback-frame-size)
+      (inst ld (reg 0) nsp-tn (* 2 n-word-bytes))
+      (inst mtlr (reg 0))
+      (inst blr))))
 
-  ;;; Returns a vector in static space containing machine code for the
-  ;;; callback wrapper.
-  (defun alien-callback-assembler-wrapper (index result-type argument-types)
-    (flet ((make-gpr (n)
-             (make-random-tn (sc-or-lose 'any-reg) n))
-           (make-fpr (n)
-             (make-random-tn (sc-or-lose 'double-reg) n)))
-      (let* ((segment (make-segment))
-             #+ppc64-elfv1
-             (function-descriptor-size 24))
-        (assemble (segment 'nil)
-          ;; Copy args from registers or stack to new position
-          ;; on stack.
-          (let* (
-                 ;; Argument store.
-                 (arg-store-size
-                   (* n-word-bytes
-                      (apply '+
-                             (mapcar (lambda (type)
-                                       (ceiling (alien-type-bits type)
-                                                n-word-bits))
-                                     argument-types ))))
-                 ;; Return area allocation.
-                 (n-return-area-words
-                   (ceiling (or (alien-type-bits result-type) 0) n-word-bits))
-                 (n-return-area-bytes (* n-return-area-words
-                                         n-word-bytes))
-                 ;; FIXME: magic constant, and probably n-args-bytes
-                 ;; JRXR: What's this for?  Copied from Darwin.
-                 (args-size (* 3 n-word-bytes))
-                 (frame-size (logandc2
-                              (+ arg-store-size
-                                 n-return-area-bytes
-                                 args-size
-                                 number-stack-displacement
-                                 +stack-alignment-mask+)
-                              +stack-alignment-mask+))
-                 (return-area-pos (- frame-size
-                                     number-stack-displacement
-                                     args-size))
-                 (arg-store-pos (- return-area-pos
-                                   n-return-area-bytes))
-                 (stack-pointer (make-gpr 1))
-                 (r0 (make-gpr 0))
-                 (f0 (make-fpr 0))
-                 (in-words-processed 0)
-                 (out-words-processed 0)
-                 (gprs (mapcar #'make-gpr '(3 4 5 6 7 8 9 10)))
-                 (fprs (mapcar #'make-fpr '(1 2 3 4 5 6 7 8 9 10 11 12 13))))
-            ;; Setup useful functions and then copy all args.
-            (flet ((load-address-into (reg addr)
-                     (let ((high (ldb (byte 16 16) addr))
-                           (low (ldb (byte 16 0) addr)))
-                       (inst lis reg high)
-                       (inst ori reg reg low)))
-                   (save-arg (type words)
-                     (let ((integerp (not (alien-float-type-p type)))
-                           (in-offset (+ (* in-words-processed n-word-bytes)
-                                         (* +stack-frame-size+ n-word-bytes)))
-                           (out-offset (- (* out-words-processed n-word-bytes)
-                                          arg-store-pos)))
-                       (cond (integerp
-                              (if (and
-                                   ;; Only upto long longs are passed
-                                   ;; in registers.
-                                   (<= words 2)
-                                   ;; And needs space for whole arg,
-                                   ;; including alignment.
-                                   (<= (+ words
-                                          (rem (length gprs) words))
-                                       (length gprs)))
-                                  (progn
-                                    (if (/= 0
-                                            (rem (length gprs) words))
-                                        (pop gprs))
-                                    (dotimes (k words)
-                                      (let ((gpr (pop gprs)))
-                                        (inst std gpr stack-pointer
-                                              out-offset))
-                                      (incf out-words-processed)
-                                      (incf out-offset n-word-bytes)))
-                                  (progn
-                                    ;; First ensure alignment.
-                                    ;; FIXME!  If passing structures
-                                    ;; becomes allowable, then this is
-                                    ;; broken.
-                                    (if (/= 0
-                                            (rem in-words-processed
-                                                 words))
-                                        (progn
-                                          (incf in-words-processed)
-                                          (incf in-offset
-                                                n-word-bytes)))
-                                    (dotimes (k words)
-                                      ;; Copy from memory to memory.
-                                      (inst ld r0 stack-pointer in-offset)
-                                      (inst std r0 stack-pointer out-offset)
-                                      (incf out-words-processed)
-                                      (incf out-offset n-word-bytes)
-                                      (incf in-words-processed)
-                                      (incf in-offset n-word-bytes)))))
-                             ;; The handling of floats is a little ugly
-                             ;; because we hard-code the number of words
-                             ;; for single- and double-floats.
-                             ((alien-single-float-type-p type)
-                              (let ((fpr (pop fprs)))
-                                (cond (fpr
-                                       (pop gprs)
-                                       (inst stfs fpr stack-pointer out-offset))
-                                      (t
-                                       ;; The ABI says that floats
-                                       ;; stored on the stack are
-                                       ;; promoted to doubles.  gcc
-                                       ;; stores them as floats.
-                                       ;; Follow gcc here.
-                                       ;;  => no alignment needed either.
-                                       (inst lfs f0 stack-pointer in-offset)
-                                       (inst stfs f0 stack-pointer out-offset)
-                                       (incf in-words-processed))))
-                              (incf out-words-processed))
-                             ((alien-double-float-type-p type)
-                              (let ((fpr (pop fprs)))
-                                (pop gprs)
-                                (if fpr
-                                    (inst stfd fpr stack-pointer out-offset)
-                                    (progn
-                                      (inst lfd f0 stack-pointer in-offset)
-                                      (inst stfd f0 stack-pointer out-offset)
-                                      (incf in-words-processed))))
-                              (incf out-words-processed))
-                             (t
-                              (bug "Unknown alien floating point type: ~S" type))))))
-              ;; Leave a gap for a PPC64ELF ABIv1 function descriptor,
-              ;; to be filled in later relative to the SAP.
-              #+ppc64-elfv1
-              (dotimes (k (/ function-descriptor-size 4)) ; nop is 4 bytes
-                (inst nop))
-              (mapc #'save-arg
-                    argument-types
-                    (mapcar (lambda (arg)
-                              (ceiling (alien-type-bits arg) n-word-bits))
-                            argument-types))
-
-              ;; Arranged the args, allocated the return area.
-
-              (destructuring-bind (arg1 arg2 arg3)
-                  (mapcar #'make-gpr '(3 4 5))
-                (inst li arg1 (fixnumize index))
-                (inst addi arg2 stack-pointer (- arg-store-pos))
-                (inst addi arg3 stack-pointer (- return-area-pos)))
-
-              ;; Setup everything.  Now save sp, setup the frame.
-              (inst mflr r0)
-              (inst std r0 stack-pointer (* 2 n-word-bytes)) ; FIXME: magic
-                                        ; constant, copied from Darwin.
-              (inst stdu stack-pointer stack-pointer (- frame-size))
-
-              ;; And make the call.
-              #-ppc64-elfv1
-              (load-address-into r0 (callback_wrapper_trampoline))
-              #+ppc64-elfv1
-              (destructuring-bind (r2 r12) (mapcar #'make-gpr '(2 12))
-                (load-address-into r12 (callback_wrapper_trampoline))
-                (inst ld r0 r12 0)
-                (inst ld r2 r12 8))
-              (inst mtlr r0)
-              (inst blrl)
-
-              ;; We're back!  Restore sp and lr, load the
-              ;; return value from just under sp, and return.
-              (inst ld stack-pointer stack-pointer 0)
-              (inst ld r0 stack-pointer (* 2 n-word-bytes))
-              (inst mtlr r0)
-              (cond
-                ((sb-alien::alien-single-float-type-p result-type)
-                 (let ((f1 (make-fpr 1)))
-                   (inst lfs f1 stack-pointer (- return-area-pos))))
-                ((sb-alien::alien-double-float-type-p result-type)
-                 (let ((f1 (make-fpr 1)))
-                   (inst lfd f1 stack-pointer (- return-area-pos))))
-                ((sb-alien::alien-void-type-p result-type)
-                 ;; Nothing to do
-                 )
-                (t
-                 (loop with gprs = (mapcar #'make-gpr '(3 4))
-                       for gpr = (pop gprs)
-                       for offset from (- return-area-pos)
-                       by n-word-bytes
-                       repeat n-return-area-words
-                       do
-                       (unless gpr
-                         (bug "Out of return registers in alien-callback trampoline."))
-                       (inst ld gpr stack-pointer offset))))
-              (inst blr))))
-        (finalize-segment segment)
-
-        ;; Now that the segment is done, convert it to a static
-        ;; vector we can point foreign code to.
-        (let* ((buffer (sb-assem:segment-buffer segment))
-               (vector (make-static-vector (length buffer)
-                                           :element-type '(unsigned-byte 8)
-                                           :initial-contents buffer))
-               (sap (vector-sap vector)))
-          ;; Fill in the PPC64ELF ABIv1 function descriptor that
-          ;; points just past the end of itself, to the first
-          ;; instruction of the wrapper.  This assembler wrapper only
-          ;; cares about the address, so leave the other descriptor
-          ;; fields filled with no-op instructions.
-          #+ppc64-elfv1
-          (setf (sap-ref-64 sap 0) (+ (sap-int sap) function-descriptor-size))
-          (alien-funcall
-           (extern-alien "ppc_flush_icache"
-                         (function void
-                                   system-area-pointer
-                                   unsigned-long))
-           sap (length buffer))
-          vector)))))
+;;; Only the address in the descriptor matters, as the wrapper doesn't use
+;;; the TOC or environment pointers.
+#+ppc64-elfv1
+(defun fixup-callback-wrapper (segment vector)
+  (declare (ignore segment))
+  (let ((sap (vector-sap vector)))
+    (setf (sap-ref-64 sap 0) (+ (sap-int sap) 24)))))
 
 ;;; For (CAS SAP-REF-{8,16,32})
 (defknown sign-extend ((signed-byte 64) t) fixnum

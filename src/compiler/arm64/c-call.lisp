@@ -76,9 +76,12 @@
              (setf (arg-state-stack-frame-size state) (+ frame-size size))
              (cond #+darwin
                    ((/= size n-word-bytes)
-                    (lambda (value node block nsp)
-                      (move-to-stack-location value size frame-size
-                                              prim-type reg-sc node block nsp)))
+                    (make-arg-tn-loader
+                     nil
+                     (lambda (value node block nsp)
+                       (move-to-stack-location value size frame-size
+                                               prim-type reg-sc node block nsp))
+                     frame-size))
                    (t
                     (make-wired-tn* prim-type stack-sc (truncate frame-size size)))))))))
 
@@ -92,9 +95,12 @@
              (setf (arg-state-stack-frame-size state) (+ frame-size size))
              (cond #+darwin
                    ((/= size n-word-bytes)
-                    (lambda (value node block nsp)
-                      (move-to-stack-location value size frame-size
-                                              prim-type reg-sc node block nsp)))
+                    (make-arg-tn-loader
+                     nil
+                     (lambda (value node block nsp)
+                       (move-to-stack-location value size frame-size
+                                               prim-type reg-sc node block nsp))
+                     frame-size))
                    (t
                     (make-wired-tn* prim-type stack-sc (truncate frame-size size)))))))))
 
@@ -259,7 +265,7 @@
       (cond
         ;; HFA: return in floating-point registers
         (hfa-type
-         (sb-alien::make-struct-classification
+         (make-struct-classification
           :register-slots (make-list hfa-count :initial-element
                                  (if (eq hfa-type 'single-float) :single :double))
           :size byte-size
@@ -267,14 +273,14 @@
           :memory-p nil))
         ;; Small non-HFA: return in x0 (and x1 if 9-16 bytes)
         ((<= byte-size 16)
-         (sb-alien::make-struct-classification
+         (make-struct-classification
           :register-slots (make-list (ceiling byte-size 8) :initial-element :integer)
           :size byte-size
           :alignment alignment
           :memory-p nil))
         ;; Large struct: use x8 indirect result
         (t
-         (sb-alien::make-struct-classification
+         (make-struct-classification
           :register-slots '(:memory)
           :size byte-size
           :alignment alignment
@@ -285,7 +291,7 @@
 (defun record-result-tn (type state)
   "Handle struct return values."
   (let ((classification (classify-struct type)))
-    (if (sb-alien::struct-classification-memory-p classification)
+    (if (struct-classification-memory-p classification)
         ;; Large struct: return via hidden pointer in x8
         ;; The caller allocates space and passes pointer in x8
         (progn
@@ -295,7 +301,7 @@
         (let ((result-tns nil)
               (int-results 0)
               (fp-results 0))
-          (dolist (class (sb-alien::struct-classification-register-slots classification))
+          (dolist (class (struct-classification-register-slots classification))
             (ecase class
               (:integer
                (push (make-wired-tn* 'unsigned-byte-64
@@ -356,14 +362,14 @@
    For large structs (>16 bytes), returns a SAP TN for pointer passing.
    For small structs, returns a function that emits load VOPs."
   (let ((classification (classify-struct type)))
-    (if (sb-alien::struct-classification-memory-p classification)
+    (if (struct-classification-memory-p classification)
         ;; Large struct: pass by pointer
         (int-arg state 'system-area-pointer sap-reg-sc-number sap-stack-sc-number)
         ;; Small struct: allocate target TNs and return a function to load into them
         (let* ((arg-tns nil)
                (offsets nil)
                (offset 0)
-               (slots (sb-alien::struct-classification-register-slots classification))
+               (slots (struct-classification-register-slots classification))
                (n-int (count :integer slots))
                (n-fp (+ (count :single slots) (count :double slots)))
                (bytes (ceiling (sb-alien::alien-type-bits type) n-byte-bits))
@@ -402,7 +408,7 @@
                  (setf arg-tns (nreverse arg-tns))
                  (setf offsets (nreverse offsets))
                  ;; Return arg-tn-loader with TNs exposed for register allocator
-                 (sb-c::make-arg-tn-loader
+                 (make-arg-tn-loader
                   arg-tns
                   (lambda (arg call block nsp)
                     (declare (ignore nsp))
@@ -430,7 +436,7 @@
                                                 alignment)))
                    (setf (arg-state-stack-frame-size state)
                          (+ frame-offset (align-up bytes alignment)))
-                   (sb-c::make-arg-tn-loader
+                   (make-arg-tn-loader
                     nil
                     (lambda (arg call block nfp)
                       (let ((sap-tn (sb-c::lvar-tn call block arg))
@@ -449,9 +455,9 @@
                                      (values 'sap-ref-16-c 2))
                                     (t
                                      (values 'sap-ref-8-c 1)))
-                                (sb-c::emit-and-insert-vop
+                                (emit-and-insert-vop
                                  call block
-                                 (sb-c::template-or-lose sap-ref)
+                                 (template-or-lose sap-ref)
                                  (sb-c::reference-tn sap-tn nil)
                                  (sb-c::reference-tn temp t)
                                  nil
@@ -460,7 +466,8 @@
                                 (when (zerop (decf bytes size))
                                   (return))
                                 (incf offset size)
-                                (incf stack-offset size)))))))))))))
+                                (incf stack-offset size)))))
+                    frame-offset))))))))
 
 (defun make-call-out-tns (type)
   (let ((arg-state (make-arg-state))
@@ -483,7 +490,7 @@
              (large-struct-return-p
                (when (sb-alien::alien-record-type-p result-type)
                  (let ((classification (classify-struct result-type)))
-                   (sb-alien::struct-classification-memory-p classification)))))
+                   (struct-classification-memory-p classification)))))
         (values (make-normal-tn *fixnum-primitive-type*)
                 stack-frame-size
                 (arg-tns)
@@ -659,307 +666,42 @@
         (inst add nsp-tn nsp-tn (add-sub-immediate delta))))))
 
 ;;; Callback
-#-sb-xc-host
-(defun alien-callback-accessor-form (type sap offset)
-  `(deref (sap-alien (sap+ ,sap ,offset) (* ,type))))
+
+;;; The frame has x0-x8, d0-d7, and the saved x29 and x30.
+(defconstant callback-frame-size 160)
+(defconstant callback-stack-args-offset callback-frame-size)
+
+;;; The offset in the frame of the register or caller's stack slot that
+;;; TN is wired to.
+(defun callback-frame-offset (tn)
+  (let ((offset (* (tn-offset tn) n-word-bytes)))
+    (ecase (sb-name (sc-sb (tn-sc tn)))
+      (registers offset)
+      (float-registers (+ 80 offset))
+      (non-descriptor-stack (+ callback-stack-args-offset offset)))))
+
+(defun struct-return-pointer-tn ()
+  (make-random-tn (sc-or-lose 'sap-reg) 8))
 
 #-sb-xc-host
-(defun alien-callback-assembler-wrapper (index result-type argument-types)
-  (labels ((make-tn (offset &optional (sc-name 'any-reg))
-             (make-random-tn (sc-or-lose sc-name) offset))
-           (argument-byte-size (type)
-             "Return the number of bytes this argument occupies in the callback vector."
-             (ceiling (sb-alien::alien-type-bits type) n-byte-bits))
-           (round-up-to-word (bytes)
-             (* n-word-bytes (ceiling bytes n-word-bytes))))
-    ;; Check for struct return type and classify it
-    (let* ((result-classification
-             (when (alien-record-type-p result-type)
-               (classify-struct result-type)))
-           (large-struct-return-p
-             (and result-classification
-                  (sb-alien::struct-classification-memory-p result-classification))))
-      ;; Calculate frame size: sum of all argument sizes
-      (let* ((segment (make-segment))
-             ;; Current byte offset in the argument frame
-             (frame-offset 0)
-             ;; How many bytes have been read from the stack argument area
-             (stack-argument-bytes 0)
-             (r0-tn (make-tn 0))
-             (r1-tn (make-tn 1))
-             (r2-tn (make-tn 2))
-             (r3-tn (make-tn 3))
-             (temp-tn (make-tn 9))
-             (nsp-save-tn (make-tn 10))
-             ;; x8 is used for large struct return pointer
-             (x8-tn (make-tn 8))
-             ;; x12 used to save x8 across the call (x11 is used for ptr-tn in struct arg processing)
-             (x8-save-tn (make-tn 12))
-             (gprs (loop for i below 8
-                         collect (make-tn i)))
-             (fp-registers 0)
-             ;; Calculate frame size from argument types (word-aligned)
-             (frame-size (loop for type in argument-types
-                               sum (round-up-to-word (argument-byte-size type))))
-             ;; Return value slot count - enough for large struct if needed
-             (return-slot-count
-               (if large-struct-return-p
-                   (ceiling (sb-alien::struct-classification-size result-classification) n-word-bytes)
-                   2)))
-      (setf frame-size (logandc2 (+ frame-size +number-stack-alignment-mask+)
-                                 +number-stack-alignment-mask+))
-      ;; Return value allocation size - must be 16-byte aligned for stack alignment
-      (let ((return-bytes (logandc2 (+ (* n-word-bytes return-slot-count) 15) 15)))
-      (assemble (segment 'nil)
-        ;; Reserve 8 bytes before the entrypoint for a KCFI type ID,
-        ;; optionally filled in before passing to foreign code.
-        (inst nop) (inst nop)
-        (inst mov-sp nsp-save-tn nsp-tn)
-        (inst str lr-tn (@ nsp-tn -16 :pre-index))
-        ;; Save x8 (hidden struct return pointer) to stack if returning large struct
-        ;; We save to stack because x8-15 are caller-saved and would be clobbered by the call
-        ;; After the str above, nsp points to saved LR, and [nsp+8] is free space
-        (when large-struct-return-p
-          (inst str x8-tn (@ nsp-tn 8)))
-        ;; Make room on the stack for arguments.
-        (when (plusp frame-size)
-          (inst sub nsp-tn nsp-tn frame-size))
-        ;; Copy arguments
-        (dolist (type argument-types)
-          (let ((target-tn (@ nsp-tn frame-offset))
-                (size #+darwin (truncate (sb-alien::alien-type-bits type) n-byte-bits)
-                      #-darwin n-word-bytes))
-            (cond ((or (alien-integer-type-p type)
-                       (alien-pointer-type-p type)
-                       (alien-type-= #.(parse-alien-type 'system-area-pointer nil)
-                                     type))
-                   (let ((gpr (pop gprs)))
-                     (cond (gpr
-                            (inst str gpr target-tn))
-                           (t
-                            (setf stack-argument-bytes
-                                  (align-up stack-argument-bytes size))
-                            (let ((addr (@ nsp-save-tn stack-argument-bytes)))
-                              (cond #+darwin
-                                    ((/= size 8)
-                                     (let ((signed (and (alien-integer-type-p type)
-                                                        (alien-integer-type-signed type))))
-                                       (ecase size
-                                         (1
-                                          (if signed
-                                              (inst ldrsb temp-tn addr)
-                                              (inst ldrb temp-tn addr)))
-                                         (2
-                                          (if signed
-                                              (inst ldrsh temp-tn addr)
-                                              (inst ldrh temp-tn addr)))
-                                         (4
-                                          (if signed
-                                              (inst ldrsw temp-tn addr)
-                                              (inst ldr (32-bit-reg temp-tn) addr))))))
-                                    (t
-                                     (inst ldr temp-tn addr)))
-                              (inst str temp-tn target-tn))
-                            (incf stack-argument-bytes size))))
-                   (incf frame-offset n-word-bytes))
-                  ((alien-float-type-p type)
-                   (cond ((< fp-registers 8)
-                          (inst str (make-tn fp-registers
-                                             (if (alien-single-float-type-p type)
-                                                 'single-reg
-                                                 'double-reg))
-                                target-tn))
-                         (t
-                          (setf stack-argument-bytes
-                                (align-up stack-argument-bytes size))
-                          (case size
-                            #+darwin
-                            (4
-                             (let ((reg (32-bit-reg temp-tn)))
-                               (inst ldr reg (@ nsp-save-tn stack-argument-bytes))
-                               (inst str reg target-tn)))
-                            (t
-                             (inst ldr temp-tn (@ nsp-save-tn stack-argument-bytes))
-                             (inst str temp-tn target-tn)))
-                          (incf stack-argument-bytes size)))
-                   (incf fp-registers)
-                   (incf frame-offset n-word-bytes))
-                  ;; Handle struct-by-value arguments
-                  ((sb-alien::alien-record-type-p type)
-                   (let* ((struct-bytes (argument-byte-size type))
-                          (struct-bytes-aligned (round-up-to-word struct-bytes))
-                          (classification (classify-struct type))
-                          ;; Use r11 as additional temp for struct pointer
-                          (ptr-tn (make-tn 11)))
-                     (cond
-                       ;; Large struct (>16 bytes): passed by pointer in register
-                       ((sb-alien::struct-classification-memory-p classification)
-                        ;; The struct pointer is in a GPR; copy struct data to frame
-                        (let ((gpr (pop gprs)))
-                          (cond (gpr
-                                 ;; Move pointer from argument register to ptr-tn
-                                 (inst mov ptr-tn gpr))
-                                (t
-                                 ;; Pointer is on stack
-                                 (setf stack-argument-bytes (align-up stack-argument-bytes 8))
-                                 (inst ldr ptr-tn (@ nsp-save-tn stack-argument-bytes))
-                                 (incf stack-argument-bytes 8)))
-                          ;; Copy struct data from pointer to frame
-                          ;; Use temp-tn (r9) for copying, ptr-tn (r11) has source address
-                          (loop for off from 0 below struct-bytes by 8
-                                for remaining = (- struct-bytes off)
-                                do (cond ((>= remaining 8)
-                                          (inst ldr temp-tn (@ ptr-tn off))
-                                          (inst str temp-tn (@ nsp-tn (+ frame-offset off))))
-                                         (t
-                                          (when (>= remaining 4)
-                                            (inst ldr (32-bit-reg temp-tn) (@ ptr-tn off))
-                                            (inst str (32-bit-reg temp-tn) (@ nsp-tn (+ frame-offset off)))
-                                            (decf remaining 4)
-                                            (incf off 4))
-                                          ;; Copy remaining bytes one by one
-                                          (loop for b from 0 below remaining
-                                                do (inst ldrb (32-bit-reg temp-tn) (@ ptr-tn (+ off b)))
-                                                   (inst strb (32-bit-reg temp-tn) (@ nsp-tn (+ frame-offset off b))))
-                                          (return))))))
-                       ;; HFA: passed in floating-point registers
-                       ((multiple-value-bind (hfa-type hfa-count) (hfa-base-type type)
-                          (when hfa-type
-                            (let ((fp-size (if (eq hfa-type 'single-float) 4 8)))
-                              (cond ((<= (+ fp-registers hfa-count) 8)
-                                     (dotimes (i hfa-count)
-                                       (inst str (make-tn fp-registers
-                                                          (if (eq hfa-type 'single-float)
-                                                              'single-reg
-                                                              'double-reg))
-                                             (@ nsp-tn (+ frame-offset (* i fp-size))))
-                                       (incf fp-registers)))
-                                    (t
-                                     (setf fp-registers 8)
-                                     (setf stack-argument-bytes (align-up stack-argument-bytes 8))
-                                     (loop for off below struct-bytes by 8
-                                           for remaining = (- struct-bytes off)
-                                           do (cond ((>= remaining 8)
-                                                     (inst ldr temp-tn (@ nsp-save-tn (+ stack-argument-bytes off)))
-                                                     (inst str temp-tn (@ nsp-tn (+ frame-offset off))))
-                                                    (t
-                                                     (inst ldr (32-bit-reg temp-tn) (@ nsp-save-tn (+ stack-argument-bytes off)))
-                                                     (inst str (32-bit-reg temp-tn) (@ nsp-tn (+ frame-offset off))))))
-                                     (incf stack-argument-bytes (align-up struct-bytes 8)))))
-                            t)))
-                       ;; Small non-HFA struct (<=16 bytes): passed in GPRs
-                       (t
-                        (let ((num-regs (ceiling struct-bytes 8)))
-                          ;; Don't mix stack/registers
-                          (when (< (length gprs) num-regs)
-                            (setf gprs nil))
-                          (dotimes (i num-regs)
-                            (let ((gpr (pop gprs)))
-                              (cond (gpr
-                                     (inst str gpr (@ nsp-tn (+ frame-offset (* i 8)))))
-                                    (t
-                                     (setf stack-argument-bytes (align-up stack-argument-bytes 8))
-                                     (inst ldr temp-tn (@ nsp-save-tn stack-argument-bytes))
-                                     (inst str temp-tn (@ nsp-tn (+ frame-offset (* i 8))))
-                                     (incf stack-argument-bytes 8))))))))
-                     ;; Use word-aligned size for frame offset to match Lisp side
-                     (incf frame-offset struct-bytes-aligned)))
-                  (t
-                   (bug "Unknown alien type: ~S" type)))))
-        ;; arg0 to ENTER-ALIEN-CALLBACK (trampoline index)
-        (inst mov r0-tn (fixnumize index))
-        ;; arg1 to ENTER-ALIEN-CALLBACK (pointer to argument vector)
-        (inst mov-sp r1-tn nsp-tn)
-        ;; add room on stack for return value
-        (inst sub nsp-tn nsp-tn return-bytes)
-        ;; arg2 to ENTER-ALIEN-CALLBACK (pointer to return value)
-        (inst mov-sp r2-tn nsp-tn)
-
-        ;; Call
-        (load-immediate-word r3-tn (callback_wrapper_trampoline))
-        (inst blr r3-tn)
-
-        ;; Result now on top of stack, put it in the right register
-        (cond
-          ((or (alien-integer-type-p result-type)
-               (alien-pointer-type-p result-type)
-               (alien-type-= #.(parse-alien-type 'system-area-pointer nil)
-                             result-type))
-           (loadw r0-tn nsp-tn))
-          ((alien-float-type-p result-type)
-           (loadw (make-tn 0
-                           (if (alien-single-float-type-p result-type)
-                               'single-reg
-                               'double-reg))
-                 nsp-tn))
-          ((alien-void-type-p result-type))
-          ;; Struct return types
-          ((alien-record-type-p result-type)
-           (cond
-             ;; Large struct: copy result to x8 pointer location, return pointer in x0
-             (large-struct-return-p
-              (let ((struct-size (sb-alien::struct-classification-size result-classification))
-                    ;; x8 was saved at [original - 8]
-                    ;; After call: nsp = original - 16 - frame-size - return-bytes
-                    ;; So x8 is at [nsp + 8 + frame-size + return-bytes]
-                    (x8-offset (+ 8 frame-size return-bytes)))
-                ;; Load saved x8 from stack into x8-save-tn (x12)
-                ;; We can't use nsp-save-tn as it may have been clobbered by the call
-                (inst ldr x8-save-tn (@ nsp-tn x8-offset))
-                (loop for off from 0 below struct-size by 8
-                      for remaining = (- struct-size off)
-                      do (cond ((>= remaining 8)
-                                (inst ldr temp-tn (@ nsp-tn off))
-                                (inst str temp-tn (@ x8-save-tn off)))
-                               (t
-                                (when (>= remaining 4)
-                                  (inst ldr (32-bit-reg temp-tn) (@ nsp-tn off))
-                                  (inst str (32-bit-reg temp-tn) (@ x8-save-tn off))
-                                  (decf remaining 4)
-                                  (incf off 4))
-                                (loop for b from 0 below remaining
-                                      do (inst ldrb (32-bit-reg temp-tn) (@ nsp-tn (+ off b)))
-                                         (inst strb (32-bit-reg temp-tn) (@ x8-save-tn (+ off b))))
-                                (return))))
-                ;; Return the pointer in x0
-                (inst mov r0-tn x8-save-tn)))
-             ;; HFA: load into floating-point registers
-             ((multiple-value-bind (hfa-type hfa-count) (hfa-base-type result-type)
-                (when hfa-type
-                  (let ((fp-size (if (eq hfa-type 'single-float) 4 8))
-                        (sc-name (if (eq hfa-type 'single-float) 'single-reg 'double-reg)))
-                    (dotimes (i hfa-count)
-                      (inst ldr (make-tn i sc-name) (@ nsp-tn (* i fp-size)))))
-                  t)))
-             ;; Small non-HFA struct (<=16 bytes): load into x0/x1
-             (t
-              (let* ((struct-size (sb-alien::struct-classification-size result-classification))
-                     (num-regs (ceiling struct-size 8)))
-                (when (>= num-regs 1)
-                  (inst ldr r0-tn (@ nsp-tn 0)))
-                (when (>= num-regs 2)
-                  (inst ldr r1-tn (@ nsp-tn 8)))))))
-          (t
-           (error "Unrecognized alien type: ~A" result-type)))
-        (inst add nsp-tn nsp-tn (+ frame-size return-bytes))
-        (inst ldr lr-tn (@ nsp-tn 16 :post-index))
-        (inst ret))
-      (finalize-segment segment)
-      ;; Now that the segment is done, convert it to a static
-      ;; vector we can point foreign code to.
-      (let* ((buffer (sb-assem:segment-buffer segment))
-             (vector #-darwin-jit
-                     (make-static-vector (length buffer)
-                                         :element-type '(unsigned-byte 8)
-                                         :initial-contents buffer)
-                     #+darwin-jit
-                     (make-static-code-vector (length buffer)
-                                              buffer))
-             (sap (vector-sap vector)))
-        (alien-funcall
-         (extern-alien "os_flush_icache"
-                       (function void
-                                 system-area-pointer
-                                 unsigned-long))
-         sap (length buffer))
-        vector))))))
+(defun assemble-callback-wrapper (segment index saved-tns result-tns)
+  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset))
+         (slot (tn) (@ nsp-tn (callback-frame-offset tn))))
+    (assemble (segment 'nil)
+      ;; Reserve 8 bytes before the entrypoint for a KCFI type ID,
+      ;; optionally filled in before passing to foreign code.
+      (inst nop) (inst nop)
+      (inst sub nsp-tn nsp-tn callback-frame-size)
+      (inst stp (reg 29) lr-tn (@ nsp-tn 144))
+      (inst add (reg 29) nsp-tn 144)
+      (dolist (tn saved-tns)
+        (inst str tn (slot tn)))
+      (load-immediate-word (reg 0) (fixnumize index))
+      (inst mov-sp (reg 1) nsp-tn)
+      (load-immediate-word (reg 3) (callback_wrapper_trampoline))
+      (inst blr (reg 3))
+      (dolist (tn result-tns)
+        (inst ldr tn (slot tn)))
+      (inst ldp (reg 29) lr-tn (@ nsp-tn 144))
+      (inst add nsp-tn nsp-tn callback-frame-size)
+      (inst ret))))

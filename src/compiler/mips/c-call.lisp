@@ -205,199 +205,56 @@
                (inst li temp delta)
                (inst addu nsp-tn temp)))))))
 
+;;; Callback
+
+;;; The frame has the callee's shadow area for a0-a3, f12, f14, GP and
+;;; RA. a0-a3 are saved in the caller's shadow area.
+(defconstant callback-frame-size 40)
+
+;;; The offset in the frame of the register or caller's stack slot that
+;;; TN is wired to.
+(defun callback-frame-offset (tn)
+  (let ((offset (tn-offset tn)))
+    (ecase (sb-name (sc-sb (tn-sc tn)))
+      ;; This also gives F0 a place.
+      (float-registers (+ 16 (* (mod offset 4) n-word-bytes)))
+      (registers (+ callback-frame-size (* (- offset 4) n-word-bytes)))
+      (non-descriptor-stack (+ callback-frame-size (* offset n-word-bytes))))))
+
 #-sb-xc-host
-(defun alien-callback-accessor-form (type sap offset)
-  ;; KLUDGE: OFFSET is given to be word-aligned (32-bit aligned), but
-  ;; double-float and long-long (both 64-bit wide) arguments need to
-  ;; be 64-bit aligned.  And then there's the bit where sub-word-wide
-  ;; values are aligned towards the END of the word on big-endian
-  ;; systems.  For both cases, we need to parse the alien type, but we
-  ;; aren't given the environment that our caller has access to, so we
-  ;; substitute a null lexenv (KLUDGE number one), then we do some bit
-  ;; twiddling to determine how much alignment we need.  Why, oh why
-  ;; can't we have something like the :ARG-TN methods for all of this
-  ;; mess?  -- AB, 2015-Nov-02
-  (let* ((parsed-type (parse-alien-type type nil))
-         (alignment-bits (sb-alien::alien-type-alignment parsed-type))
-         (alignment-bytes (truncate alignment-bits n-byte-bits))
-         ;; OFFSET is at least 32-bit aligned, we're trying to pick
-         ;; out the cases where we need 64-bit alignment.
-         (delta (logand offset (1- alignment-bytes))))
-    (values
-     (ecase *backend-byte-order*
-       (:big-endian
-        (if (alien-integer-type-p parsed-type)
-            (let ((bits (sb-alien::alien-integer-type-bits parsed-type)))
-              (let ((byte-offset
-                     (cond ((< bits n-word-bits)
-                            (- n-word-bytes
-                               (ceiling bits n-byte-bits)))
-                           (t 0))))
-                `(deref (sap-alien (sap+ ,sap
-                                         ,(+ byte-offset offset delta))
-                                   (* ,type)))))
-          `(deref (sap-alien (sap+ ,sap ,(+ offset delta)) (* ,type)))))
-       (:little-endian
-        `(deref (sap-alien (sap+ ,sap ,(+ offset delta)) (* ,type)))))
-     delta)))
-
-;;; FIXME: doesn't actually work (see tests)
-;;; Returns a vector in static space containing machine code for the
-;;; callback wrapper
-#-sb-xc-host
-(defun alien-callback-assembler-wrapper (index result-type argument-types)
-  "Cons up a piece of code which calls enter-alien-callback with INDEX
-and a pointer to the arguments."
-  (flet ((make-gpr (n)
-           (make-random-tn (sc-or-lose 'any-reg) n))
-         (make-fpr (n)
-           (make-random-tn (sc-or-lose 'double-reg) n)))
-    (let* ((segment (make-segment))
-           (n-argument-words
-             (mapcar (lambda (arg) (ceiling (alien-type-bits arg) n-word-bits))
-                     argument-types))
-           (n-linkage-area-bytes 8)
-           (n-return-area-words
-             (ceiling (or (alien-type-bits result-type) 0) n-word-bits))
-           (n-return-area-bytes (* n-return-area-words n-word-bytes))
-           (n-callee-register-args-bytes 16)
-           (n-frame-bytes (logandc2 (+ n-linkage-area-bytes
-                                       n-return-area-bytes
-                                       n-callee-register-args-bytes
-                                       7)
-                                    7))
-           (words-processed 0)
-           (int-seen)
-           (gprs (mapcar #'make-gpr '(4 5 6 7)))
-           (fprs (mapcar #'make-fpr '(12 14))))
-      (flet ((save-arg (type words)
-             (let ((offset (* words-processed n-word-bytes)))
-               (cond ((not (alien-float-type-p type))
-                      (when (and (alien-integer-type-p type)
-                                 (> (sb-alien::alien-integer-type-bits type)
-                                    n-word-bits)
-                                 (oddp words-processed))
-                        (pop gprs)
-                        (incf words-processed)
-                        (incf offset n-word-bytes))
-                      (when gprs
-                        (loop
-                          for gpr = (pop gprs)
-                          repeat words
-                          when gpr do
-                            (inst sw gpr nsp-tn offset)
-                          do
-                            (setf int-seen t)
-                            (incf words-processed)
-                            (incf offset n-word-bytes))))
-                     ((alien-single-float-type-p type)
-                      (when gprs
-                        (let ((gpr (pop gprs))
-                              (fpr (pop fprs)))
-                          (cond
-                           ((and (not int-seen) fpr)
-                            (inst swc1 fpr nsp-tn offset))
-                           (gpr
-                            (inst sw gpr nsp-tn offset))))
-                        (incf words-processed)))
-                     ((alien-double-float-type-p type)
-                      (when (oddp words-processed)
-                        (pop gprs)
-                        (incf words-processed)
-                        (incf offset n-word-bytes))
-                      (when gprs
-                        (let* ((gpr1 (pop gprs))
-                               (gpr2 (pop gprs))
-                               (fpr (pop fprs)))
-                          (cond
-                           ((and (not int-seen) fpr)
-                            (ecase *backend-byte-order*
-                              (:big-endian
-                               (inst swc1 fpr nsp-tn (+ offset n-word-bytes))
-                               (inst swc1-odd fpr nsp-tn offset))
-                              (:little-endian
-                               (inst swc1 fpr nsp-tn offset)
-                               (inst swc1-odd fpr nsp-tn (+ offset n-word-bytes)))))
-                           (gpr1
-                            (ecase *backend-byte-order*
-                              (:big-endian
-                               (inst sw gpr1 nsp-tn offset)
-                               (inst sw gpr2 nsp-tn (+ offset n-word-bytes)))
-                              (:little-endian
-                               (inst sw gpr2 nsp-tn offset)
-                               (inst sw gpr1 nsp-tn (+ offset n-word-bytes)))))))
-                        (incf words-processed 2)))
-                     (t
-                      (bug "Unknown alien floating point type: ~S" type))))))
-        (assemble (segment 'nil)
-          (mapc #'save-arg argument-types n-argument-words)
-          ;; callback_wrapper_trampoline (index, args, return-area)
-          ;;
-          ;; INDEX is fixnumized, ARGS and RETURN-AREA don't need to be
-          ;; because they're word-aligned. Kinda gross, but hey ...
-          (destructuring-bind (v0 v1 a0 a1 a2 t9 gp sp ra)
-              (mapcar #'make-gpr '(2 3 4 5 6 25 28 29 31))
-            ;; Allocate stack frame.
-            (inst subu sp n-frame-bytes)
-
-            ;; Save GP and RA.
-            (inst sw gp sp (- n-frame-bytes (* 2 n-word-bytes)))
-            (inst sw ra sp (- n-frame-bytes n-word-bytes))
-
-            ;; Setup the args and make the call.
-            (inst li t9 (callback_wrapper_trampoline))
-            (inst li a0 (fixnumize index))
-            (inst addu a1 sp n-frame-bytes)
-            (inst jal t9)
-            (inst addu a2 sp n-callee-register-args-bytes)
-
-            ;; We're back! Restore GP.
-            (inst lw gp sp (- n-frame-bytes (* 2 n-word-bytes)))
-
-            ;; Load the return value.
-            (cond
-              ((alien-single-float-type-p result-type)
-               (inst lwc1 (make-fpr 0) sp n-callee-register-args-bytes))
-              ((alien-double-float-type-p result-type)
-               (ecase *backend-byte-order*
-                 (:big-endian
-                  (inst lwc1 (make-fpr 0) sp (+ n-callee-register-args-bytes
-                                                n-word-bytes))
-                  (inst lwc1 (make-fpr 1) sp n-callee-register-args-bytes))
-                 (:little-endian
-                  (inst lwc1 (make-fpr 0) sp n-callee-register-args-bytes)
-                  (inst lwc1 (make-fpr 1) sp (+ n-callee-register-args-bytes
-                                                n-word-bytes)))))
-              ((and (alien-integer-type-p result-type)
-                    (> (sb-alien::alien-integer-type-bits result-type)
-                       n-word-bits))
-               (inst lw v0 sp n-callee-register-args-bytes)
-               (inst lw v1 sp (+ n-callee-register-args-bytes n-word-bytes)))
-              ((or (alien-integer-type-p result-type)
-                   (alien-pointer-type-p result-type)
-                   (alien-type-= #.(parse-alien-type 'system-area-pointer nil)
-                                   result-type))
-               (inst lw v0 sp n-callee-register-args-bytes))
-              ((alien-void-type-p result-type))
+(defun assemble-callback-wrapper (segment index saved-tns result-tns)
+  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset)))
+    (let ((a0 (reg 4)) (a1 (reg 5))
+          (t9 (reg 25)) (gp (reg 28)) (ra (reg 31)))
+      (assemble (segment 'nil)
+        (inst subu nsp-tn callback-frame-size)
+        (inst sw gp nsp-tn 32)
+        (inst sw ra nsp-tn 36)
+        (dolist (tn saved-tns)
+          (let ((offset (callback-frame-offset tn)))
+            (sc-case tn
+              (single-reg (inst swc1 tn nsp-tn offset))
+              (double-reg (str-double tn nsp-tn offset))
               (t
-               (error "unrecognized alien type: ~A" result-type)))
-
-            ;; Restore RA, free stack frame, and return.
-            (inst lw ra sp (- n-frame-bytes n-word-bytes))
-            (inst j ra)
-            (inst addu sp n-frame-bytes))))
-      (finalize-segment segment)
-      ;; Now that the segment is done, convert it to a static
-      ;; vector we can point foreign code to.
-      (let* ((buffer (sb-assem:segment-buffer segment))
-             (vector (make-static-vector (length buffer)
-                                         :element-type '(unsigned-byte 8)
-                                         :initial-contents buffer))
-             (sap (vector-sap vector)))
-        (alien-funcall
-         (extern-alien "os_flush_icache"
-                       (function void
-                                 system-area-pointer
-                                 unsigned-long))
-         sap (length buffer))
-        vector))))
+               (inst sw tn nsp-tn offset)
+               (when (sc-is tn double-int-carg-reg)
+                 (inst sw (reg (1+ (tn-offset tn))) nsp-tn (+ offset n-word-bytes)))))))
+        (inst li t9 (alien-linkage-index-to-addr
+                     (sb-impl::ensure-alien-linkage-index
+                      "callback_wrapper_trampoline" nil)))
+        (inst lw t9 t9 0)
+        (inst li a0 (fixnumize index))
+        (inst jal t9)
+        (inst move a1 nsp-tn)
+        (inst lw gp nsp-tn 32)
+        ;; :RESULT-TN has the registers call_into_c moves integer results to.
+        (loop for tn in result-tns
+              for reg from 2
+              for offset = (callback-frame-offset tn) then (+ offset n-word-bytes)
+              do (sc-case tn
+                   (single-reg (inst lwc1 tn nsp-tn offset))
+                   (double-reg (ld-double tn nsp-tn offset))
+                   (t (inst lw (reg reg) nsp-tn offset))))
+        (inst lw ra nsp-tn 36)
+        (inst j ra)
+        (inst addu nsp-tn callback-frame-size)))))

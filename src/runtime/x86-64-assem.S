@@ -250,10 +250,9 @@ LsingleValue:
 	.align	align_16byte,0x90
 GNAME(funcall_alien_callback):
 /* Specialized call_into_lisp for callbacks
-   rdi arg0
-   rsi arg1
-   rdx arg2
-   rcx thread #+sb-thread
+   rdi index
+   rsi frame
+   rdx thread #+sb-thread
 */
 
 	push	%rbp		# Save old frame pointer.
@@ -261,11 +260,11 @@ GNAME(funcall_alien_callback):
 
 	PUSH_C_NONVOLATILE_REGS
 #ifdef LISP_FEATURE_SB_THREAD
-        mov     %rcx, THREAD_BASE_REG
+        mov     %rdx, THREAD_BASE_REG
 #else
         LOAD_PIC_VAR(all_threads, THREAD_BASE_REG)
 #endif
-        mov     $(3 << N_FIXNUM_TAG_BITS),%rcx
+        mov     $(2 << N_FIXNUM_TAG_BITS),%rcx
 
 #ifdef LISP_FEATURE_NONSTOP_FOREIGN_CALL
         push    THREAD_SAVED_CSP_OFFSET(THREAD_BASE_REG)

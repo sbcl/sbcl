@@ -698,8 +698,8 @@
                     (values (lvar-value sym) t))))))))
       (values `(deport function ',alien-type) nil)))
 
-;;; RISC-V and LoongArch pass an unsigned 32-bit integer sign-extended to
-;;; 64 bits.
+;;; RISC-V and LoongArch pass and return an unsigned 32-bit integer
+;;; sign-extended to 64 bits.
 #+(and 64-bit (or riscv loongarch64))
 (defun sign-extended-unsigned-type-p (type)
   (and (alien-integer-type-p type)
@@ -902,12 +902,15 @@
 
 ;;; arg-tn-loader bundles struct-by-value argument data: TNs for
 ;;; register allocator visibility and a function to emit load VOPs.
+;;; An argument stored without going through a TN has the byte offset
+;;; of its stack slot in STACK-OFFSET.
 (defstruct (arg-tn-loader
-            (:constructor make-arg-tn-loader (tns fn))
+            (:constructor make-arg-tn-loader (tns fn &optional stack-offset))
             (:copier nil)
             (:predicate arg-tn-loader-p))
   (tns nil :type list :read-only t)
-  (fn nil :type function :read-only t))
+  (fn nil :type function :read-only t)
+  (stack-offset nil :type (or null index) :read-only t))
 
 ;;; 32-bit backends pass a 64-bit integer as two words. The first one has
 ;;; the alignment of the whole integer, for the :ARG-TN methods.
@@ -1177,3 +1180,202 @@
 (deftransform sb-alien::string-to-c-string ((string type)
                                             (simple-base-string (constant-arg (eql :utf8))))
   'string)
+
+;;;; Compiler support for callbacks
+
+#-sb-xc-host
+(progn
+
+(defun callback-stack-tn-p (tn)
+  (eq (sb-kind (sc-sb (tn-sc tn))) :unbounded))
+
+;;; Like MAKE-CALL-OUT-TNS, except that a 64-bit integer on a 32-bit
+;;; backend is represented by a  list of two 32-bit TNs.
+(defun callback-tns (type)
+  (let ((*component-being-compiled* (make-empty-component)))
+    (setf (component-info *component-being-compiled*) (make-ir2-component))
+    (multiple-value-bind (nsp stack-frame-size arg-tns result-tns struct-pointer-p)
+        (make-call-out-tns #-64-bit (split-wide-integers type) #+64-bit type)
+      (declare (ignore nsp stack-frame-size))
+      (values #+64-bit arg-tns
+              #-64-bit
+              (loop for arg-type in (alien-fun-type-arg-types type)
+                    collect (if (wide-integer-type-p arg-type)
+                                (list (pop arg-tns) (pop arg-tns))
+                                (pop arg-tns)))
+              (ensure-list result-tns)
+              struct-pointer-p))))
+
+(defun callback-register-tns (location)
+  (etypecase location
+    (tn (unless (callback-stack-tn-p location) (list location)))
+    (arg-tn-loader (callback-register-tns (arg-tn-loader-tns location)))
+    (list (mapcan #'callback-register-tns
+                  (remove-if-not (lambda (x) (or (not (tn-p x)) (tn-offset x)))
+                                 (remove-if #'symbolp location))))))
+
+(defun assemble-callback (index type)
+  (multiple-value-bind (arg-tns result-tns struct-pointer-p) (callback-tns type)
+    (declare (ignorable struct-pointer-p))
+    (let ((segment (sb-assem:make-segment))
+          (saved (callback-register-tns arg-tns)))
+      #+(or arm64 x86-64)
+      (when struct-pointer-p
+        (push (struct-return-pointer-tn) saved))
+      (assemble-callback-wrapper segment index saved
+                                 (callback-register-tns result-tns)
+                                 #+x86 type)
+      (sb-assem:finalize-segment segment)
+      segment)))
+
+(defun callback-location-offset (location)
+  (etypecase location
+    (tn (callback-frame-offset location))
+    (cons (callback-location-offset (first location)))
+    (arg-tn-loader
+     (or #+(or arm64 x86-64)
+         (let ((stack-offset (arg-tn-loader-stack-offset location)))
+           (when stack-offset
+             (+ callback-stack-args-offset stack-offset)))
+         (callback-location-offset (arg-tn-loader-tns location))))))
+
+(defun copy-bytes-forms (to to-offset from from-offset bytes)
+  (if (> bytes 64)
+      `((sb-kernel:system-area-ub8-copy ,from ,from-offset ,to ,to-offset ,bytes))
+      (loop while (plusp bytes)
+            collect (destructuring-bind (size accessor)
+                        (find bytes '((8 sap-ref-64) (4 sap-ref-32) (2 sap-ref-16) (1 sap-ref-8))
+                              :key #'first :test #'>=)
+                      (prog1 `(setf (,accessor ,to ,to-offset) (,accessor ,from ,from-offset))
+                        (incf to-offset size)
+                        (incf from-offset size)
+                        (decf bytes size))))))
+
+;;; Return a list of (FRAME-OFFSET STRUCT-OFFSET SIZE) for a struct whose
+;;; parts are in TNS.
+#+(or arm64 x86-64)
+(defun callback-struct-pieces (type tns)
+  (let ((classification (classify-struct type))
+        (offset 0))
+    (loop with bytes = (struct-classification-size classification)
+          for tn in tns
+          for class in (struct-classification-register-slots classification)
+          for size = (if (eq class :single) 4 8)
+          collect (list (callback-location-offset tn) offset (min size (- bytes offset)))
+          do (incf offset size))))
+
+;;; Return a form for the argument of type TYPE at LOCATION, and a list of
+;;; pieces if it's a struct which has to be put together first.
+(defun callback-argument-form (type specifier location)
+  (flet ((at (sap offset)
+           `(deref (sap-alien (sap+ ,sap ,offset) (* ,specifier)))))
+    (cond
+      #+(or arm64 x86-64)
+      ((alien-record-type-p type)
+       (let ((tns (if (arg-tn-loader-p location)
+                      (arg-tn-loader-tns location)
+                      (list location))))
+         (cond ((and tns (struct-classification-memory-p
+                          (classify-struct type)))
+                ;; A pointer to the struct is passed.
+                (at `(sap-ref-sap frame ,(callback-location-offset location)) 0))
+               ((or (null tns) (callback-stack-tn-p (first tns)))
+                (at 'frame (callback-location-offset location)))
+               (t
+                (let* ((pieces (callback-struct-pieces type tns))
+                       (start (first (first pieces))))
+                  (if (loop for (frame-offset struct-offset) in pieces
+                            always (= frame-offset (+ start struct-offset)))
+                      (at 'frame start)
+                      (values nil pieces)))))))
+      #-(or arm64 x86-64)
+      ((alien-record-type-p type)
+       (error "Passing structs by value is unsupported on this platform."))
+      (t
+       (at 'frame
+           (+ (callback-location-offset location)
+              ;; A small integer is at the end of its slot.
+              #+big-endian
+              (if (alien-integer-type-p type)
+                  (mod (- (ceiling (alien-type-bits type) sb-vm:n-byte-bits)) sb-vm:n-word-bytes)
+                  0)))))))
+
+(defun callback-result-form (type form tns struct-pointer-p)
+  (declare (ignorable struct-pointer-p))
+  (flet ((store (specifier form)
+           `(setf (deref (sap-alien (sap+ frame ,(callback-location-offset (first tns)))
+                                    (* ,specifier)))
+                  ,form)))
+    (cond ((alien-void-type-p type) form)
+          ((alien-integer-type-p type)
+           ;; Integer types should be padded out to a full register width,
+           ;; to comply with most ABI calling conventions, but should be
+           ;; typechecked on the declared type width.
+           (let* ((bits (alien-type-bits type))
+                  (word-bits (align-up bits sb-vm:n-word-bits)))
+             (cond ((alien-integer-type-signed type)
+                    (store `(signed ,word-bits) `(the (signed-byte ,bits) ,form)))
+                   #+(and 64-bit (or riscv loongarch64))
+                   ((sign-extended-unsigned-type-p type)
+                    (store '(signed 64) `(mask-signed-field 32 (the (unsigned-byte 32) ,form))))
+                   (t
+                    (store `(unsigned ,word-bits) `(the (unsigned-byte ,bits) ,form))))))
+          ;; For struct return types, wrap in WITH-OUTER-ALIEN-STACK-CLEANUP
+          ;; so inner WITH-ALIEN forms defer cleanup to this outer binding.
+          ;; This ensures allocations survive until the struct is copied.
+          #+(or arm64 x86-64)
+          ((alien-record-type-p type)
+           `(with-outer-alien-stack-cleanup
+              (let ((result (alien-sap (the (alien ,type) ,form))))
+                ,@(if struct-pointer-p
+                      `((let ((to (sap-ref-sap frame ,(callback-location-offset
+                                                       (struct-return-pointer-tn)))))
+                          ,@(copy-bytes-forms 'to 0 'result 0
+                                              (ceiling (alien-type-bits type) sb-vm:n-byte-bits))
+                          (setf (sap-ref-sap frame ,(callback-location-offset (first tns))) to)))
+                      (loop for (frame-offset struct-offset size)
+                              in (callback-struct-pieces type tns)
+                            append (copy-bytes-forms 'frame frame-offset
+                                                     'result struct-offset size))))))
+          (t
+           (store (unparse-alien-type type) form)))))
+
+;;; Return a lambda expression for the function of a callback of type
+;;; TYPE, which is called with the address of the wrapper's frame.
+(defun callback-lambda (type typed-lambda-list form doc)
+  (multiple-value-bind (arg-locations result-tns struct-pointer-p) (callback-tns type)
+    (collect ((bindings) (copies))
+      (let ((scratch-bytes 0))
+        (loop for (name specifier) in typed-lambda-list
+              for arg-type in (alien-fun-type-arg-types type)
+              for location in arg-locations
+              do (multiple-value-bind (form pieces)
+                     (callback-argument-form arg-type specifier location)
+                   (when pieces
+                     (setf form `(deref (sap-alien (sap+ scratch ,scratch-bytes)
+                                                   (* ,specifier))))
+                     (loop for (frame-offset struct-offset size) in pieces
+                           do (dolist (form (copy-bytes-forms
+                                             'scratch (+ scratch-bytes struct-offset)
+                                             'frame frame-offset size))
+                                (copies form)))
+                     (incf scratch-bytes
+                           (align-up (ceiling (alien-type-bits arg-type) sb-vm:n-byte-bits) 16)))
+                   (bindings `(,name ,form))))
+        (let ((form `(let ,(bindings)
+                       ,(callback-result-form (alien-fun-type-result-type type)
+                                              form result-tns struct-pointer-p))))
+          (when (copies)
+            (setf form
+                  `(with-alien ((scratch-bytes (array (unsigned 8) ,scratch-bytes)))
+                     (let ((scratch (alien-sap scratch-bytes)))
+                       ,@(copies)
+                       ,form))))
+          `(lambda (frame-pointer)
+             ,@(and doc (list doc))
+             (declare (optimize speed (verify-arg-count 0)))
+             (let ((frame (descriptor-sap frame-pointer)))
+               (declare (ignorable frame))
+               ,form)
+             0))))))
+) ; end PROGN

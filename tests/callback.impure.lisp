@@ -128,12 +128,23 @@
 
 (macrolet
     ((test (&rest arguments)
-       `(with-test (:name (:alien-funcall :mixed-arguments))
-          (assert (= (alien-funcall (extern-alien "wrong_mixed_args"
-                                                  (function unsigned-int
-                                                            ,@(mapcar #'first arguments)))
-                                    ,@(mapcar #'second arguments))
-                     0)))))
+       (let ((names (loop for nil in arguments collect (gensym)))
+             (types (mapcar #'first arguments))
+             (values (mapcar #'second arguments)))
+         `(progn
+            (with-test (:name (:alien-funcall :mixed-arguments))
+              (assert (= (alien-funcall (extern-alien "wrong_mixed_args"
+                                                      (function int ,@types))
+                                        ,@values)
+                         0)))
+            (define-alien-callable mixed-arguments int ,(mapcar #'list names types)
+              (if (equal (list ,@names) '(,@values)) 1 0))
+            (sb-alien-internals:ensure-kcfi-callable 'mixed-arguments "wrong_mixed_args")
+            (with-test (:name (:callback :mixed-arguments :foreign-caller))
+              (assert (= (alien-funcall (extern-alien "call_with_mixed_args"
+                                                      (function int system-area-pointer))
+                                        (alien-sap (alien-callable-function 'mixed-arguments)))
+                         1)))))))
   (test (int 1000) (int -1) (double 2.5d0) (long-long -3000000000003)
         (float 4.5) (int 5) (int -6) (long-long 7000000000007)
         (double 8.5d0) (double 9.5d0) (int -10) (double 11.5d0)

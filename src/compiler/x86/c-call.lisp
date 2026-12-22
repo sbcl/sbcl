@@ -321,61 +321,40 @@
               delta)))
     (load-symbol-value result *alien-stack-pointer*)))
 
-#-sb-xc-host
-(defun alien-callback-accessor-form (type sp offset)
-  `(deref (sap-alien (sap+ ,sp ,offset) (* ,type))))
+;;; Callback
+
+;;; The frame has the result, which is all that isn't on the caller's
+;;; stack. The saved EBP and the return address are above it.
+(defun callback-frame-offset (tn)
+  (ecase (sb-name (sc-sb (tn-sc tn)))
+    (stack (+ 16 (* (tn-offset tn) n-word-bytes)))
+    ((registers float-registers) 0)))
 
 #-sb-xc-host
-(defun alien-callback-assembler-wrapper
-    (index return-type arg-types &optional (stack-offset 0))
-  "Cons up a piece of code which calls call-callback with INDEX and a
-pointer to the arguments."
-  (declare (ignore arg-types))
-  (let* ((segment (make-segment))
-         (eax eax-tn)
-         (edx edx-tn)
-         (ebp ebp-tn)
-         (esp esp-tn)
-         ([ebp-8] (make-ea :dword :base ebp :disp -8))
-         ([ebp-4] (make-ea :dword :base ebp :disp -4)))
+(defun assemble-callback-wrapper (segment index saved-tns result-tns type)
+  (aver (null saved-tns))
+  (flet ((slot (index)
+           (make-ea :dword :base ebp-tn :disp (+ -8 (* index n-word-bytes)))))
     (assemble (segment 'nil)
-              (inst push ebp)                       ; save old frame pointer
-              (inst mov  ebp esp)                   ; establish new frame
-              (inst mov  eax esp)                   ;
-              (inst sub  eax 8)                     ; place for result
-              (inst push eax)                       ; arg2
-              (inst add  eax 16)                    ; arguments
-              (inst push eax)                       ; arg1
-              (inst push (ash index 2))             ; arg0
-
-              (inst mov eax (callback_wrapper_trampoline))
-              (inst call eax)
-
-              ;; now put the result into the right register
-              (cond
-                ((and (alien-integer-type-p return-type)
-                      (eql (alien-type-bits return-type) 64))
-                 (inst mov eax [ebp-8])
-                 (inst mov edx [ebp-4]))
-                ((or (alien-integer-type-p return-type)
-                     (alien-pointer-type-p return-type)
-                     (alien-type-= #.(parse-alien-type 'system-area-pointer nil)
-                                   return-type))
-                 (inst mov eax [ebp-8]))
-                ((alien-single-float-type-p return-type)
-                 (inst fld  [ebp-8]))
-                ((alien-double-float-type-p return-type)
-                 (inst fldd [ebp-8]))
-                ((alien-void-type-p return-type))
-                (t
-                 (error "unrecognized alien type: ~A" return-type)))
-              (inst mov esp ebp)                   ; discard frame
-              (inst pop ebp)                       ; restore frame pointer
-              (inst ret stack-offset))
-    (finalize-segment segment)
-    ;; Now that the segment is done, convert it to a static
-    ;; vector we can point foreign code to.
-    (let ((buffer (sb-assem:segment-buffer segment)))
-      (make-static-vector (length buffer)
-                          :element-type '(unsigned-byte 8)
-                          :initial-contents buffer))))
+      (inst push ebp-tn)
+      (inst mov ebp-tn esp-tn)
+      ;; Make room for the frame, and align ESP to 16 bytes at the call.
+      (inst sub esp-tn 16)
+      (inst lea eax-tn (slot 0))
+      (inst push eax-tn)
+      (inst push (fixnumize index))
+      (inst mov eax-tn (callback_wrapper_trampoline))
+      (inst call eax-tn)
+      (loop for tn in result-tns
+            for i from 0
+            do (sc-case tn
+                 (single-reg (inst fld (slot i)))
+                 (double-reg (inst fldd (slot i)))
+                 (t (inst mov tn (slot i)))))
+      (inst mov esp-tn ebp-tn)
+      (inst pop ebp-tn)
+      (inst ret (if (eq (sb-alien::alien-fun-type-convention type) :stdcall)
+                    (loop for arg-type in (alien-fun-type-arg-types type)
+                          sum (* n-word-bytes
+                                 (ceiling (alien-type-bits arg-type) n-word-bits)))
+                    0)))))

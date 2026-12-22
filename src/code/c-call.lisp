@@ -245,7 +245,7 @@
   #+(and (or arm64 x86-64) (not sb-xc-host))
   (let (classification)
     (if (and (alien-record-type-p alien-type)
-             (setf classification (sb-vm::classify-struct alien-type)))
+             (setf classification (classify-struct alien-type)))
         (values (not (struct-classification-memory-p classification))
                 (struct-classification-register-slots classification)
                 (struct-classification-size classification))

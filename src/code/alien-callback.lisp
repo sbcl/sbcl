@@ -58,6 +58,22 @@
                      (sap- sap (int-sap sb-vm:static-space-start)))))
   sap)
 
+(defun make-callback-wrapper (index type)
+  (let* ((segment (assemble-callback index type))
+         (buffer (sb-assem:segment-buffer segment))
+         (vector #-darwin-jit
+                 (make-static-vector (length buffer)
+                                     :element-type '(unsigned-byte 8)
+                                     :initial-contents buffer)
+                 #+darwin-jit
+                 (sb-vm::make-static-code-vector (length buffer) buffer)))
+    #+(or ppc64-elfv1 x86-64) (sb-vm::fixup-callback-wrapper segment vector)
+    #-(or x86 x86-64)
+    (alien-funcall (extern-alien "os_flush_icache"
+                                 (function void system-area-pointer unsigned-long))
+                   (vector-sap vector) (length buffer))
+    vector))
+
 (defun %alien-callback-alien (alien-fun-type specifier function)
   (let ((free-indices (gethash specifier *free-alien-callback-indices*)))
     (cond
@@ -67,59 +83,22 @@
          (aref *alien-callbacks* index)))
       (t
        (let* ((index (fill-pointer *alien-callback-functions*))
-              (argument-types (alien-fun-type-arg-types alien-fun-type))
-              ;; Aside from the INDEX this is known at
-              ;; compile-time, which could be utilized by
-              ;; having the two-stage assembler tramp &
-              ;; wrapper mentioned in [1] above: only the
-              ;; per-function tramp would need assembler at
-              ;; runtime. Possibly we could even pregenerate
-              ;; the code and just patch the index in later.
-              (assembler-wrapper
-                (alien-callback-assembler-wrapper
-                 index
-                 (alien-fun-type-result-type alien-fun-type)
-                 argument-types
-                 #+x86
-                 (if (eq (alien-fun-type-convention alien-fun-type) :stdcall)
-                     (ceiling
-                      (apply #'+
-                             (mapcar 'alien-type-word-aligned-bits
-                                     argument-types))
-                      8)
-                     0)))
-              ;; Assembler-wrapper is static, so sap-taking is safe.
+              (wrapper (make-callback-wrapper index alien-fun-type))
+              ;; The wrapper is static, so sap-taking is safe.
               ;; Skip 8 bytes for KCFI type ID on 2 supported architectures.
-              (sap (sap+ (vector-sap assembler-wrapper)
+              (sap (sap+ (vector-sap wrapper)
                          (or #+(or arm64 x86-64) 8 0))))
          (vector-push-extend function *alien-callback-functions*)
          (let ((alien (%sap-alien (adjustable-sap sap) alien-fun-type)))
            (vector-push-extend alien *alien-callbacks*)
            alien))))))
 
-(defun alien-type-word-aligned-bits (type)
-  (align-offset (alien-type-bits type) sb-vm:n-word-bits))
-
-(defun alien-callback-argument-bytes (spec env)
-  (let ((type (parse-alien-type spec env)))
-    (cond ((or (alien-integer-type-p type)
-               (alien-float-type-p type)
-               (alien-pointer-type-p type)
-               (alien-system-area-pointer-type-p type))
-           (ceiling (alien-type-word-aligned-bits type) sb-vm:n-byte-bits))
-          ;; Struct types: return the struct size rounded up to word alignment
-          ((alien-record-type-p type)
-           (ceiling (alien-type-word-aligned-bits type) sb-vm:n-byte-bits))
-          (t
-           (error "Unsupported callback argument type: ~A" type)))))
-
-(defun enter-alien-callback (index arguments return)
+(defun enter-alien-callback (index frame)
   (declare (optimize speed (safety 0)))
   (funcall (truly-the function
                       (svref (sb-kernel:%array-data *alien-callback-functions*)
                              index))
-           arguments
-           return))
+           frame))
 
 (defun alien-callback-p (alien)
   "Return true if the alien is associated with a Lisp-side callback."
@@ -153,69 +132,10 @@
 
 (defmacro alien-lambda2 (result-type typed-lambda-list &body body
                                                        &environment env)
-  (let* ((result-type
-           (alien-fun-type-result-type
-            (parse-alien-fun-type result-type typed-lambda-list env)))
-         (arguments (mapcar #'first typed-lambda-list))
-         (argument-specs (mapcar #'second typed-lambda-list)))
+  (let ((fun-type (parse-alien-fun-type result-type typed-lambda-list env)))
     (multiple-value-bind (body decls doc) (parse-body body t)
-      `(lambda (args-pointer result-pointer)
-         ,@(and doc (list doc))
-         (declare (optimize speed (sb-c::verify-arg-count 0)))
-         (let ((args-sap (descriptor-sap args-pointer))
-               (res-sap (descriptor-sap result-pointer)))
-           (declare (ignorable args-sap res-sap))
-           (let
-               ,(loop
-                  with offset = 0
-                  for spec in argument-specs
-                  ;; KLUDGE: At least one platform requires additional
-                  ;; alignment beyond a single machine word for certain
-                  ;; arguments.  Accept an additional delta (for the
-                  ;; alignment) to apply to subsequent arguments to
-                  ;; account for the alignment gaps as a secondary
-                  ;; value, so that we don't have to update unaffected
-                  ;; backends.
-                  for (accessor-form alignment)
-                    = (multiple-value-list
-                       (alien-callback-accessor-form spec 'args-sap offset))
-                  collect `(,(pop arguments) ,accessor-form)
-                  do (incf offset (+ (alien-callback-argument-bytes spec env)
-                                     (or alignment 0))))
-             ,(flet ((store (spec real-type)
-                       (if spec
-                           `(setf (deref (sap-alien res-sap (* ,spec)))
-                                  ,(if real-type
-                                       `(the ,real-type
-                                             (locally ,@decls
-                                               ,@body))
-                                       `(locally ,@decls
-                                          ,@body)))
-                           `(locally ,@decls ,@body))))
-                (cond ((alien-void-type-p result-type)
-                       (store nil nil))
-                      ((alien-integer-type-p result-type)
-                       ;; Integer types should be padded out to a full
-                       ;; register width, to comply with most ABI calling
-                       ;; conventions, but should be typechecked on the
-                       ;; declared type width, hence the following:
-                       (if (alien-integer-type-signed result-type)
-                           (store `(signed
-                                    ,(alien-type-word-aligned-bits result-type))
-                                  `(signed-byte ,(alien-type-bits result-type)))
-                           (store
-                            `(unsigned
-                              ,(alien-type-word-aligned-bits result-type))
-                            `(unsigned-byte ,(alien-type-bits result-type)))))
-                      ;; For struct return types, wrap in WITH-OUTER-ALIEN-STACK-CLEANUP
-                      ;; so inner WITH-ALIEN forms defer cleanup to this outer binding.
-                      ;; This ensures allocations survive until the struct is copied.
-                      ((alien-record-type-p result-type)
-                       `(with-outer-alien-stack-cleanup
-                          ,(store (unparse-alien-type result-type) nil)))
-                      (t
-                       (store (unparse-alien-type result-type) nil))))))
-         0))))
+      (callback-lambda fun-type typed-lambda-list
+                       `(locally ,@decls ,@body) doc))))
 
 ;;;; Alien callables
 
@@ -440,13 +360,13 @@ function value."
 
 (in-package "SB-THREAD")
 #+sb-thread
-(defun enter-foreign-callback (index arguments return)
+(defun enter-foreign-callback (index frame)
   (declare (inline !make-foreign-thread make-mutex))
   (dx-let ((startup-info (vector nil ; trampoline is not applicable
                                  nil ; cell in *STARTING-THREADS* is not applicable
                                  nil ; *SESSION* is not applicable
                                  #'sb-alien::enter-alien-callback
-                                 (list index arguments return)
+                                 (list index frame)
                                  nil nil))) ; sigmask + fpu state bits
     ;; Must not try to update consing histogram since *CURRENT-THREAD* is unbound
     (declare (optimize (sb-c::instrument-consing 0)))

@@ -851,15 +851,14 @@ static void detach_os_thread(init_thread_data *scribble)
 }
 
 #if defined(LISP_FEATURE_X86_64) && !defined(LISP_FEATURE_WIN32)
-extern void funcall_alien_callback(lispobj arg0, lispobj arg1, lispobj arg2,
-                                   struct thread* thread)
+extern void funcall_alien_callback(lispobj index, lispobj frame, struct thread* thread)
   __attribute__((sysv_abi));
 #endif
 
 /* This function's address is assigned into a static symbol's value slot,
  * so it has to look like a fixnum. lp#1991485 */
 void __attribute__((aligned(8)))
-callback_wrapper_trampoline(lispobj arg0, lispobj arg1, lispobj arg2)
+callback_wrapper_trampoline(lispobj index, lispobj frame)
 {
     struct thread* th = get_sb_vm_thread();
     if (!th) {                  /* callback invoked in non-lisp thread */
@@ -868,23 +867,23 @@ callback_wrapper_trampoline(lispobj arg0, lispobj arg1, lispobj arg2)
 
         WITH_GC_AT_SAFEPOINTS_ONLY()
         {
-            funcall3(StaticSymbolFunction(ENTER_FOREIGN_CALLBACK), arg0,arg1,arg2);
+            funcall2(StaticSymbolFunction(ENTER_FOREIGN_CALLBACK), index, frame);
         }
         detach_os_thread(&scribble);
         return;
     }
 
 #ifdef LISP_FEATURE_WIN32
-    /* arg2 is the pointer to a return value, which sits on the stack */
-    thread_extra_data(th)->carried_base_pointer = (os_context_register_t) *(((void**)arg2)-1);
+    /* On x86-64, the saved RBP is just below the frame */
+    thread_extra_data(th)->carried_base_pointer = (os_context_register_t) *(((void**)frame)-1);
 #endif
 
     WITH_GC_AT_SAFEPOINTS_ONLY()
     {
 #if defined(LISP_FEATURE_X86_64) && !defined(LISP_FEATURE_WIN32)
-        funcall_alien_callback(arg0, arg1, arg2, th);
+        funcall_alien_callback(index, frame, th);
 #else
-        funcall3(StaticSymbolFunction(ENTER_ALIEN_CALLBACK), arg0,arg1,arg2);
+        funcall2(StaticSymbolFunction(ENTER_ALIEN_CALLBACK), index, frame);
 #endif
     }
 }

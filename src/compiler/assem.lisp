@@ -1669,7 +1669,7 @@
 ;;;     (see e.g. any of the EMIT-COMPUTE-INST definitions).
 ;;;     Rather than forcing choosers to use a different API - perhaps
 ;;;     named ENCODE-INST - they can just use the same old INST macro.
-;;; (2) ALIEN-CALLBACK-ASSEMBLER-WRAPPER uses the assembler backend
+;;; (2) ASSEMBLE-CALLBACK-WRAPPER uses the assembler backend
 ;;;     but not its front-end. This could be changed, but it's not wrong.
 ;;; As such, we must detect that we are emitting directly to machine code.
 ;;;

@@ -4108,7 +4108,7 @@
                      (typep constant '(or word signed-word)))
             (binding* ((disp (valid-memref-byte-disp prev) :exit-if-null)
                        (arg-ref (sb-c:reference-tn (tn-ref-tn (vop-args prev)) nil))
-                       (new (sb-c::emit-and-insert-vop
+                       (new (emit-and-insert-vop
                              (sb-c::vop-node vop) (vop-block vop)
                              (template-or-lose 'logtest-memref)
                              arg-ref nil prev (list constant))))
@@ -4249,7 +4249,7 @@
                             ;; Reading beyond the sign bit is the same as reading the sign bit.
                             (min (+ bit n-fixnum-tag-bits) (1- n-word-bits))
                             bit))
-                       (new (sb-c::emit-and-insert-vop
+                       (new (emit-and-insert-vop
                              (sb-c::vop-node vop) (vop-block vop)
                              (template-or-lose 'logbitp-memref)
                              arg-ref nil prev (list info))))

@@ -305,180 +305,49 @@
       (inst fmsr single bits))))
 
 ;;; Callback
-#-sb-xc-host
-(defun alien-callback-accessor-form (type sap offset)
-  `(deref (sap-alien (sap+ ,sap ,offset) (* ,type))))
+
+;;; The frame has d0-d7, LR and r0-r3.
+(defconstant callback-frame-size 88)
+
+;;; The offset in the frame of the register or caller's stack slot that
+;;; TN is wired to.
+(defun callback-frame-offset (tn)
+  (let ((offset (tn-offset tn)))
+    (ecase (sb-name (sc-sb (tn-sc tn)))
+      (float-registers (* offset n-word-bytes))
+      ;; :ARG-TN has the registers call_into_c moves to r0-r3.
+      (registers (+ 72 (* (loop for i below +max-register-args+
+                                when (= (register-args-offset i) offset) return i)
+                          n-word-bytes)))
+      (non-descriptor-stack (+ callback-frame-size (* offset n-word-bytes))))))
 
 #-sb-xc-host
-(defun alien-callback-assembler-wrapper (index result-type argument-types)
-  (flet ((make-tn (offset &optional (sc-name 'any-reg))
-           (make-random-tn (sc-or-lose sc-name) offset)))
-    (let* ((segment (make-segment))
-           ;; How many arguments have been copied
-           (arg-count 0)
-           ;; How many arguments have been copied from the stack
-           (stack-argument-count 0)
-           (r0-tn (make-tn 0))
-           (r1-tn (make-tn 1))
-           (r2-tn (make-tn 2))
-           (r3-tn (make-tn 3))
-           (temp-tn (make-tn 5))
-           (nsp-save-tn (make-tn 6))
-           #-arm-softfp
-           (fp-registers 0)
-           (gprs (list r0-tn r1-tn r2-tn r3-tn))
-           (frame-size
-             (loop for type in argument-types
-                   sum (* n-word-bytes
-                          (if (or (alien-double-float-type-p type)
-                                  (and (alien-integer-type-p type)
-                                       (eql (alien-type-bits type) 64)))
-                              2
-                              1)))))
-      (setf frame-size (logandc2 (+ frame-size +number-stack-alignment-mask+)
-                                 +number-stack-alignment-mask+))
-      (assemble (segment 'nil)
-        (emit-word segment #xe92d4ff8) ;; stmfd sp!, {r3-r11, lr}
-        (move nsp-save-tn nsp-tn)
-
-        ;; Make room on the stack for arguments.
-        (when (plusp frame-size)
-          (inst sub nsp-tn nsp-tn frame-size))
-        ;; Copy arguments
-        (dolist (type argument-types)
-          (let ((target-tn (@ nsp-tn (* arg-count n-word-bytes)))
-                ;; A TN pointing to the stack location that contains
-                ;; the next argument passed on the stack.
-                ;; 10 is the amount of registers saved by stmfd above.
-                (stack-arg-tn (@ nsp-save-tn (* (+ 10 stack-argument-count)
-                                                n-word-bytes))))
-            (cond ((or (and (alien-integer-type-p type)
-                            (not (eql (alien-type-bits type) 64)))
-                       (alien-pointer-type-p type)
-                       (alien-type-= #.(parse-alien-type 'system-area-pointer nil)
-                                     type)
-                       #+arm-softfp
-                       (alien-single-float-type-p type))
-                   (let ((gpr (pop gprs)))
-                     (cond (gpr
-                            (inst str gpr target-tn))
-                           (t
-                            (incf stack-argument-count)
-                            (inst ldr temp-tn stack-arg-tn)
-                            (inst str temp-tn target-tn))))
-                   (incf arg-count))
-                  ((or #+arm-softfp
-                       (alien-double-float-type-p type)
-                       ;; long-long
-                       (alien-integer-type-p type))
-                   (let ((left (length gprs)))
-                     (case left
-                       ((2 3 4)
-                        (when (= left 3)
-                          (pop gprs))
-                        (inst str (pop gprs) (@ nsp-tn (* arg-count n-word-bytes)))
-                        (incf arg-count)
-                        (inst str (pop gprs) (@ nsp-tn (* arg-count n-word-bytes)))
-                        (incf arg-count))
-                       (t
-                        (pop gprs)
-                        ;; two-word aligned
-                        (setf stack-argument-count
-                              (logandc2 (+ stack-argument-count 1) 1))
-                        (inst ldr temp-tn (@ nsp-save-tn (* (+ 10 stack-argument-count)
-                                                            n-word-bytes)))
-                        (inst str temp-tn (@ nsp-tn (* arg-count n-word-bytes)))
-                        (incf arg-count)
-                        (inst ldr temp-tn (@ nsp-save-tn (* (+ 11 stack-argument-count)
-                                                            n-word-bytes)))
-                        (inst str temp-tn (@ nsp-tn (* arg-count n-word-bytes)))
-                        (incf stack-argument-count 2)
-                        (incf arg-count)))))
-                  #-arm-softfp
-                  ((alien-double-float-type-p type)
-                   (setf fp-registers (logandc2 (+ fp-registers 1) 1))
-                   (cond
-                     ((> fp-registers 15)
-                      ;; align
-                      (setf stack-argument-count
-                            (logandc2 (+ stack-argument-count 1) 1))
-                      (inst ldr temp-tn (@ nsp-save-tn (* (+ 10 stack-argument-count)
-                                                          n-word-bytes)))
-                      (inst str temp-tn (@ nsp-tn (* arg-count n-word-bytes)))
-                      (incf arg-count)
-                      (inst ldr temp-tn (@ nsp-save-tn (* (+ 11 stack-argument-count)
-                                                          n-word-bytes)))
-                      (inst str temp-tn (@ nsp-tn (* arg-count n-word-bytes)))
-                      (incf stack-argument-count 2)
-                      (incf arg-count))
-                     (t
-                      (inst fstd (make-tn fp-registers 'double-reg) target-tn)
-                      (incf fp-registers 2)
-                      (incf arg-count 2))))
-                  #-arm-softfp
-                  ((alien-single-float-type-p type)
-                   (cond ((> fp-registers 15)
-                          (incf stack-argument-count)
-                          (inst ldr temp-tn stack-arg-tn)
-                          (inst str temp-tn target-tn))
-                         (t
-                          (inst fsts (make-tn fp-registers 'single-reg) target-tn)
-                          (incf fp-registers 1)))
-                   (incf arg-count 1))
-                  (t
-                   (bug "Unknown alien floating point type: ~S" type)))))
-        ;; arg0 to ENTER-ALIEN-CALLBACK (trampoline index)
-        (inst mov r0-tn (fixnumize index))
-        ;; arg1 to ENTER-ALIEN-CALLBACK (pointer to argument vector)
-        (inst mov r1-tn nsp-tn)
-        ;; add room on stack for return value
-        (inst sub nsp-tn nsp-tn 8)
-        ;; arg2 to ENTER-ALIEN-CALLBACK (pointer to return value)
-        (inst mov r2-tn nsp-tn)
-
-        ;; Call
-        (load-immediate-word r3-tn (callback_wrapper_trampoline))
-        (inst blx r3-tn)
-
-        ;; Result now on top of stack, put it in the right register
-        (cond
-          ((or (and (alien-integer-type-p result-type)
-                    (not (eql (alien-type-bits result-type) 64)))
-               (alien-pointer-type-p result-type)
-               (alien-type-= #.(parse-alien-type 'system-area-pointer nil)
-                             result-type)
-               #+arm-softfp
-               (alien-single-float-type-p result-type))
-           (loadw r0-tn nsp-tn))
-          ((or #+arm-softfp (alien-double-float-type-p result-type)
-               ;; long-long
-               (alien-integer-type-p result-type))
-           (loadw r0-tn nsp-tn)
-           (loadw r1-tn nsp-tn 1))
-          #-arm-softfp
-          ((alien-single-float-type-p result-type)
-           (inst flds (make-tn 0 'single-reg) (@ nsp-tn)))
-          #-arm-softfp
-          ((alien-double-float-type-p result-type)
-           (inst fldd (make-tn 0 'double-reg) (@ nsp-tn)))
-          ((alien-void-type-p result-type))
-          (t
-           (error "Unrecognized alien type: ~A" result-type)))
-        (move nsp-tn nsp-save-tn)
-        (emit-word segment #xe8bd4ff8) ;; ldmfd sp!, {r3-r11, lr}
-        (inst bx lr-tn))
-      (finalize-segment segment)
-      ;; Now that the segment is done, convert it to a static
-      ;; vector we can point foreign code to.
-      (let* ((buffer (sb-assem:segment-buffer segment))
-             (vector (make-static-vector (length buffer)
-                                         :element-type '(unsigned-byte 8)
-                                         :initial-contents buffer))
-             (sap (vector-sap vector)))
-        (alien-funcall
-         (extern-alien "os_flush_icache"
-                       (function void
-                                 system-area-pointer
-                                 unsigned-long))
-         sap (length buffer))
-        vector))))
+(defun assemble-callback-wrapper (segment index saved-tns result-tns)
+  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset)))
+    (assemble (segment 'nil)
+      (inst sub nsp-tn nsp-tn callback-frame-size)
+      (inst str lr-tn (@ nsp-tn 64))
+      (dolist (tn saved-tns)
+        (let ((offset (callback-frame-offset tn)))
+          (sc-case tn
+            (single-reg (inst fsts tn (@ nsp-tn offset)))
+            (double-reg (inst fstd tn (@ nsp-tn offset)))
+            (t (inst str (reg (floor (- offset 72) n-word-bytes)) (@ nsp-tn offset))))))
+      (load-immediate-word (reg 0) (fixnumize index))
+      (inst mov (reg 1) nsp-tn)
+      ;; Jump to the address in the linkage table entry, because the code
+      ;; in the entry uses NFP-TN, which C expects to be preserved.
+      (load-immediate-word (reg 3) (callback_wrapper_trampoline))
+      (inst ldr (reg 3) (@ (reg 3) 12))
+      (inst blx (reg 3))
+      ;; :RESULT-TN has the registers call_into_c moves r0 and r1 to.
+      (loop for tn in result-tns
+            for reg from 0
+            for offset = (callback-frame-offset tn) then (+ offset n-word-bytes)
+            do (sc-case tn
+                 (single-reg (inst flds tn (@ nsp-tn offset)))
+                 (double-reg (inst fldd tn (@ nsp-tn offset)))
+                 (t (inst ldr (reg reg) (@ nsp-tn offset)))))
+      (inst ldr lr-tn (@ nsp-tn 64))
+      (inst add nsp-tn nsp-tn callback-frame-size)
+      (inst bx lr-tn))))

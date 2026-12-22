@@ -277,7 +277,7 @@
                     (index (tn-ref-tn (tn-ref-across (tn-ref-across args)))))
                ;; Don't eliminate VECTOR-LENGTH if it has more than one read ref
                (unless (tn-ref-next (sb-c::tn-reads limit))
-                 (let ((new (sb-c::emit-and-insert-vop
+                 (let ((new (emit-and-insert-vop
                              (sb-c::vop-node vop) (vop-block vop)
                              (template-or-lose replacement)
                              (sb-c:reference-tn-list (list array index) nil)
@@ -400,7 +400,7 @@
                                   (tn-ref-tn (tn-ref-across (vop-args vop)))
                                   comparand)
                             nil))
-                 (new (sb-c::emit-and-insert-vop
+                 (new (emit-and-insert-vop
                        (sb-c::vop-node vop) (vop-block vop)
                        (template-or-lose 'svref-with-addend+if-eq)
                        new-args nil vop (append (vop-codegen-info vop)
