@@ -112,7 +112,7 @@
     (add-imm csp-tn cfp-tn (* n-word-bytes (sb-allocated-size 'control-stack)) 'xep-setup-sp tmp)
     (let ((nfp (current-nfp-tn vop)))
       (when nfp
-        (inst subi nsp-tn nsp-tn (bytes-needed-for-non-descriptor-stack-frame))
+        (add-imm nsp-tn nsp-tn (- (bytes-needed-for-non-descriptor-stack-frame)) 'xep-setup-sp tmp)
         (move nfp nsp-tn)))))
 
 (define-vop (allocate-frame)
@@ -124,7 +124,7 @@
     (move res csp-tn)
     (add-imm csp-tn csp-tn (* n-word-bytes (sb-allocated-size 'control-stack)) 'allocate-frame tmp)
     (when (ir2-environment-number-stack-p callee)
-      (inst addi nsp-tn nsp-tn (- (bytes-needed-for-non-descriptor-stack-frame)))
+      (add-imm nsp-tn nsp-tn (- (bytes-needed-for-non-descriptor-stack-frame)) 'allocate-frame tmp)
       (move nfp nsp-tn))))
 
 ;;; Allocate a partial frame for passing stack arguments in a full
@@ -618,8 +618,9 @@
                                    (control-stack
                                     (load-stack-tn return-pc-pass return-pc))))
                                 (:frob-nfp
-                                 (inst addi nsp-tn cur-nfp
-                                  (bytes-needed-for-non-descriptor-stack-frame))))
+                                 (add-imm nsp-tn cur-nfp
+                                  (bytes-needed-for-non-descriptor-stack-frame)
+                                  'call tmp-tn)))
                               `((:frob-nfp
                                  (store-stack-tn nfp-save cur-nfp))
                                 (:save-fp
@@ -738,7 +739,7 @@
 (defun clear-number-stack (vop)
   (let ((cur-nfp (current-nfp-tn vop)))
     (when cur-nfp
-      (inst addi nsp-tn cur-nfp (bytes-needed-for-non-descriptor-stack-frame)))))
+      (add-imm nsp-tn cur-nfp (bytes-needed-for-non-descriptor-stack-frame) 'clear-number-stack tmp-tn))))
 
 ;;; Return a single value using the unknown-values convention.
 (define-vop (return-single)
@@ -982,7 +983,7 @@
       ;; number stack frame.
       (let ((cur-nfp (current-nfp-tn vop)))
         (when cur-nfp
-          (inst subi nsp-tn nsp-tn (bytes-needed-for-non-descriptor-stack-frame))
+          (add-imm nsp-tn nsp-tn (- (bytes-needed-for-non-descriptor-stack-frame)) 'copy-more-arg tmp-tn)
           (move cur-nfp nsp-tn))))))
 
 (define-vop (more-arg-or-nil)

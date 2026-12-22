@@ -225,7 +225,7 @@
     (unless (zerop amount)
       (let ((delta (logandc2 (+ amount +number-stack-alignment-mask+)
                              +number-stack-alignment-mask+)))
-        (inst subi nsp-tn nsp-tn delta)))
+        (add-imm nsp-tn nsp-tn (- delta) 'alloc-number-stack-space t8-tn)))
     (move result nsp-tn)))
 
 (define-vop (dealloc-number-stack-space)
@@ -234,7 +234,7 @@
     (unless (zerop amount)
       (let ((delta (logandc2 (+ amount +number-stack-alignment-mask+)
                              +number-stack-alignment-mask+)))
-        (inst addi.d nsp-tn nsp-tn delta)))))
+        (add-imm nsp-tn nsp-tn delta 'dealloc-number-stack-space t8-tn)))))
 
 ;;; Callback
 

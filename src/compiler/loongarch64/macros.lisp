@@ -46,6 +46,20 @@
            (inst add.d tmp base tmp)
            (inst ld.d object tmp 0)))))
 
+;;; Emit an instruction whose last two operands are a base register and
+;;; a byte offset into the number stack, which might not fit an immediate.
+(defmacro number-stack-inst (&rest operands)
+  (destructuring-bind (base offset) (last operands 2)
+    `(multiple-value-bind (base offset) (number-stack-operand ,base ,offset)
+       (inst ,@(butlast operands 2) base offset))))
+
+(defun number-stack-operand (base offset)
+  (cond ((typep offset 'short-immediate)
+         (values base offset))
+        (t
+         (add-imm t8-tn base offset 'number-stack-operand t8-tn)
+         (values t8-tn 0))))
+
 (defun store-frame-word (object base wordindex vop-name tmp)
   (declare (ignore vop-name))
   (let ((imm (ash wordindex word-shift)))

@@ -5463,6 +5463,27 @@
     (loop repeat 1000 do (funcall fun v (lambda () (fill v 7))))
     (assert (every (lambda (x) (= x 2000)) v))))
 
+(with-test (:name (:large-number-stack-frame :floats)
+            :fails-on (or :sparc :arm))
+  (dolist (type '(single-float double-float
+                  (complex single-float) (complex double-float)))
+    (let* ((n 600)
+           (xs (loop repeat n collect (gensym)))
+           (one (coerce 1 type))
+           (fun (checked-compile
+                 `(lambda (v f)
+                    (declare (type (simple-array ,type (*)) v) (function f))
+                    (let ,(loop for x in xs for i from 0 collect `(,x (aref v ,i)))
+                      (funcall f)
+                      ,@(loop for x in xs for i from 0
+                              collect `(setf (aref v ,i) (+ ,x ,one)))))))
+           (v (make-array n :element-type type
+                            :initial-contents (loop for i below n
+                                                    collect (coerce i type)))))
+      (funcall fun v (lambda () (fill v (coerce 7 type))))
+      (assert (loop for x across v for i from 0
+                    always (= x (1+ i)))))))
+
 ;;; The first binding of each symbol allocates its TLS index.
 (with-test (:name :first-binding-keeps-values)
   (let* ((n 8)
