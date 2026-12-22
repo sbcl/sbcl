@@ -557,7 +557,7 @@ static inline lispobj copy_instance(lispobj object)
     if (layout) {
         generation_index_t layout_gen = 0;
 # ifdef LISP_FEATURE_IMMOBILE_SPACE
-        if (find_fixedobj_page_index(layout) => 0)
+        if (find_fixedobj_page_index(layout) >= 0)
             layout_gen = immobile_obj_generation((lispobj*)layout);
 # else
         page_index_t p = find_page_index(layout);
