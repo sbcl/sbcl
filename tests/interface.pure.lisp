@@ -190,9 +190,29 @@
           (string2 (disassembly-text '(lambda (y) (car y)))))
       (assert (string= string1 string2)))))
 
-(with-test (:name :disassemble-assembly-routine
-            :fails-on :riscv)
+(with-test (:name :disassemble-assembly-routine)
   (disassemble sb-fasl:*assembler-routines* :stream (make-broadcast-stream)))
+
+;;; Not emitted by the compiler, but the data in assembly routines can
+;;; look like these.
+#+riscv
+(with-test (:name (disassemble :compressed-instructions))
+  (loop for (code . strings) in '((#x1141 "C.ADDI" "-16") ; addi sp, sp, -16
+                                  (#xe406 "C.SDSP" " 8")  ; sd ra, 8(sp)
+                                  (#x60a2 "C.LDSP" " 8")  ; ld ra, 8(sp)
+                                  (#x6582 "C.LDSP" " 0")  ; ld a1, 0(sp)
+                                  (#x0800 "16")           ; addi s0, sp, 16
+                                  (#x639c "C.LD" "(0)")   ; ld a5, 0(a5)
+                                  (#x679c "C.LD" "(8)")   ; ld a5, 8(a5)
+                                  (#xa001 "C.J" "L0"))    ; j .
+        do (let* ((v (make-array 4 :element-type '(unsigned-byte 16)
+                                   :initial-element code))
+                  (text (with-output-to-string (s)
+                          (sb-sys:with-pinned-objects (v)
+                            (sb-disassem:disassemble-memory
+                             (sb-sys:vector-sap v) 2 :stream s)))))
+             (dolist (string strings)
+               (assert (search string text) () "~x: ~a" code text)))))
 
 (with-test (:name (sb-ext:assert-version->= :ok))
   (sb-ext:assert-version->= 1 1 13))

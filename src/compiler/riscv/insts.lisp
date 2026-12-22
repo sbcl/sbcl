@@ -1267,7 +1267,7 @@
 (define-instruction-format (cj 16 :default-printer cj-printer)
   (funct3 :field (byte 3 13))
   (imm :fields (list (byte 1 12) (byte 1 8) (byte 2 9) (byte 1 6)
-                     (byte 1 7) (byte 1 2) (byte 1 8) (byte 3 3))
+                     (byte 1 7) (byte 1 2) (byte 1 11) (byte 3 3))
        :type 'relative-cj-label)
   (opcode :field (byte 2 0)))
 
@@ -1284,19 +1284,19 @@
                  (ldb (byte 3 1) imm) (ldb (byte 1 5) imm)
                  opcode))
 
-(macrolet ((define-rvc-sp-load-instruction (name funct3 emitter)
+(macrolet ((define-rvc-sp-load-instruction (name funct3 emitter format)
              `(define-instruction ,name (segment rd offset)
-                (:printer ci
+                (:printer ,format
                           ((funct3 ,funct3)
                            (opcode #b10)))
                 (:emitter
                  (,emitter segment ,funct3 rd offset #b10)))))
-  (define-rvc-sp-load-instruction c.lwsp  #b010 emit-ci-load-32-inst)
+  (define-rvc-sp-load-instruction c.lwsp  #b010 emit-ci-load-32-inst ci-load-32)
   #+64-bit
-  (define-rvc-sp-load-instruction c.ldsp  #b011 emit-ci-load-64-inst)
+  (define-rvc-sp-load-instruction c.ldsp  #b011 emit-ci-load-64-inst ci-load-64)
   #+(and (not 64-bit) soft-doubles)
-  (define-rvc-sp-load-instruction c.flwsp #b011 emit-ci-load-32-inst)
-  (define-rvc-sp-load-instruction c.fldsp #b001 emit-ci-load-64-inst))
+  (define-rvc-sp-load-instruction c.flwsp #b011 emit-ci-load-32-inst ci-load-32)
+  (define-rvc-sp-load-instruction c.fldsp #b001 emit-ci-load-64-inst ci-load-64))
 
 (macrolet ((define-rvc-sp-store-instruction (name funct3 size)
              (multiple-value-bind (emitter type)
