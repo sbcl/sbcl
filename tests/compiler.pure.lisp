@@ -4834,13 +4834,12 @@
                          (c ()))
                        x))))
 
-(with-test (:name (compile :copy-more-arg)
-                  :fails-on (or :mips :sparc))
+(with-test (:name (compile :copy-more-arg))
   ;; copy-more-arg might not copy in the right direction
   ;; when there are more fixed args than stack frame slots,
   ;; and thus end up splatting a single argument everywhere.
-  ;; Failing platforms still start their stack frames at 8 slots, so
-  ;; this is less likely to happen.
+  ;; Some platforms start their stack frames at 8 slots, so
+  ;; this is less likely to happen there.
   (let ((limit 33))
     (labels ((iota (n)
                (loop for i below n collect i))

@@ -1000,10 +1000,11 @@ default-value-8
   (:generator 20
     (let ((loop (gen-label))
           (do-regs (gen-label))
-          (done (gen-label)))
-      (when (< fixed register-arg-count)
-        ;; Save a pointer to the results so we can fill in register args.
-        ;; We don't need this if there are more fixed args than reg args.
+          (done (gen-label))
+          ;; The distance the args on the stack have to move.
+          (delta (- (sb-allocated-size 'control-stack) fixed)))
+      (when (or (< fixed register-arg-count) (minusp delta))
+        ;; Save a pointer to the results.
         (move result csp-tn))
       ;; Allocate the space on the stack.
       (cond ((zerop fixed)
@@ -1022,17 +1023,30 @@ default-value-8
       (inst blez count do-regs)
       ;; Initialize dst to be end of stack.
       (emit-nop-or-move dst csp-tn)
-      ;; Initialize src to be end of args.
-      (inst addu src cfp-tn nargs-tn)
+      (cond ((plusp delta)
+             ;; Initialize src to be end of args.
+             (inst addu src cfp-tn nargs-tn)
 
-      (emit-label loop)
-      ;; *--dst = *--src, --count
-      (inst addu src src (- n-word-bytes))
-      (inst addu count count (fixnumize -1))
-      (loadw temp src)
-      (inst addu dst dst (- n-word-bytes))
-      (inst bgtz count loop)
-      (storew temp dst)
+             (emit-label loop)
+             ;; *--dst = *--src, --count
+             (inst addu src src (- n-word-bytes))
+             (inst addu count count (fixnumize -1))
+             (loadw temp src)
+             (inst addu dst dst (- n-word-bytes))
+             (inst bgtz count loop)
+             (storew temp dst))
+            ((minusp delta)
+             ;; The args move down, so copy from the start.
+             (inst addu src cfp-tn (* fixed n-word-bytes))
+
+             (emit-label loop)
+             ;; *result++ = *src++, --count
+             (loadw temp src)
+             (inst addu src src n-word-bytes)
+             (inst addu count count (fixnumize -1))
+             (storew temp result)
+             (inst bgtz count loop)
+             (inst addu result result n-word-bytes)))
 
       (emit-label do-regs)
       (when (< fixed register-arg-count)
