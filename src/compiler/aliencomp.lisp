@@ -913,46 +913,53 @@
   (stack-offset nil :type (or null index) :read-only t))
 
 ;;; 32-bit backends pass a 64-bit integer as two words. The first one has
-;;; the alignment of the whole integer, for the :ARG-TN methods.
+;;; the alignment of the whole integer, for the :ARG-TN methods. SPARC
+;;; passes the words of a float as integers as well.
 #-64-bit
 (progn
 (defun wide-integer-type-p (type)
   (and (alien-integer-type-p type)
        (> (sb-alien::alien-integer-type-bits type) sb-vm:n-word-bits)))
 
-(defun split-wide-integer-types (types)
+(defun split-argument-types (types)
   (flet ((word-type (signed alignment)
            (sb-alien::make-alien-integer-type :bits sb-vm:n-word-bits :signed signed
                                               :alignment alignment)))
     (loop for type in types
-          append (if (wide-integer-type-p type)
-                     (let ((signed (alien-integer-type-signed type))
-                           (alignment (alien-type-alignment type)))
-                       #+little-endian
-                       (list (word-type nil alignment) (word-type signed sb-vm:n-word-bits))
-                       #+big-endian
-                       (list (word-type signed alignment) (word-type nil sb-vm:n-word-bits)))
-                     (list type)))))
+          append (cond ((wide-integer-type-p type)
+                        (let ((signed (alien-integer-type-signed type))
+                              (alignment (alien-type-alignment type)))
+                          #+little-endian
+                          (list (word-type nil alignment) (word-type signed sb-vm:n-word-bits))
+                          #+big-endian
+                          (list (word-type signed alignment) (word-type nil sb-vm:n-word-bits))))
+                       #+sparc
+                       ((alien-single-float-type-p type)
+                        (list (word-type t sb-vm:n-word-bits)))
+                       #+sparc
+                       ((alien-double-float-type-p type)
+                        (list (word-type t sb-vm:n-word-bits) (word-type nil sb-vm:n-word-bits)))
+                       (t (list type))))))
 
-(defun split-wide-integers (fun-type)
-  (let ((arg-types (alien-fun-type-arg-types fun-type))
-        (result-type (alien-fun-type-result-type fun-type)))
-    (if (some #'wide-integer-type-p (cons result-type arg-types))
+(defun split-arguments (fun-type)
+  (let* ((arg-types (alien-fun-type-arg-types fun-type))
+         (split-arg-types (split-argument-types arg-types))
+         (result-type (alien-fun-type-result-type fun-type)))
+    (if (or (wide-integer-type-p result-type) (not (equal split-arg-types arg-types)))
         (make-alien-fun-type
-         :arg-types (split-wide-integer-types arg-types)
+         :arg-types split-arg-types
          :result-type (if (wide-integer-type-p result-type)
                           (sb-alien::make-alien-values-type
-                           :values (split-wide-integer-types (list result-type)))
+                           :values (split-argument-types (list result-type)))
                           result-type)
          :varargs (sb-alien::alien-fun-type-varargs fun-type)
          :convention (sb-alien::alien-fun-type-convention fun-type))
         fun-type))))
 
-;;; SPARC's own transform also splits floats.
-#-(or 64-bit sparc)
+#-64-bit
 (deftransform %alien-funcall ((function type &rest args))
   (let* ((type (lvar-value type))
-         (split-type (split-wide-integers type))
+         (split-type (split-arguments type))
          (vars (make-gensym-list (length args))))
     (when (eq split-type type)
       (give-up-ir1-transform))
@@ -960,12 +967,18 @@
                   function ',split-type
                   ,@(loop for var in vars
                           for arg-type in (alien-fun-type-arg-types type)
-                          append (if (wide-integer-type-p arg-type)
-                                     #+little-endian
-                                     `((logand ,var #xffffffff) (ash ,var -32))
-                                     #+big-endian
-                                     `((ash ,var -32) (logand ,var #xffffffff))
-                                     (list var))))))
+                          append (cond ((wide-integer-type-p arg-type)
+                                        #+little-endian
+                                        `((logand ,var #xffffffff) (ash ,var -32))
+                                        #+big-endian
+                                        `((ash ,var -32) (logand ,var #xffffffff)))
+                                       #+sparc
+                                       ((alien-single-float-type-p arg-type)
+                                        `((single-float-bits ,var)))
+                                       #+sparc
+                                       ((alien-double-float-type-p arg-type)
+                                        `((double-float-high-bits ,var) (double-float-low-bits ,var)))
+                                       (t (list var)))))))
       `(lambda (function type ,@vars)
          (declare (ignore type))
          ,(if (wide-integer-type-p (alien-fun-type-result-type type))
@@ -1189,20 +1202,19 @@
 (defun callback-stack-tn-p (tn)
   (eq (sb-kind (sc-sb (tn-sc tn))) :unbounded))
 
-;;; Like MAKE-CALL-OUT-TNS, except that a 64-bit integer on a 32-bit
-;;; backend is represented by a  list of two 32-bit TNs.
+;;; Like MAKE-CALL-OUT-TNS, except that an argument on a 32-bit
+;;; backend is a list of its words.
 (defun callback-tns (type)
   (let ((*component-being-compiled* (make-empty-component)))
     (setf (component-info *component-being-compiled*) (make-ir2-component))
     (multiple-value-bind (nsp stack-frame-size arg-tns result-tns struct-pointer-p)
-        (make-call-out-tns #-64-bit (split-wide-integers type) #+64-bit type)
+        (make-call-out-tns #-64-bit (split-arguments type) #+64-bit type)
       (declare (ignore nsp stack-frame-size))
       (values #+64-bit arg-tns
               #-64-bit
               (loop for arg-type in (alien-fun-type-arg-types type)
-                    collect (if (wide-integer-type-p arg-type)
-                                (list (pop arg-tns) (pop arg-tns))
-                                (pop arg-tns)))
+                    collect (loop repeat (length (split-argument-types (list arg-type)))
+                                  collect (pop arg-tns)))
               (ensure-list result-tns)
               struct-pointer-p))))
 
@@ -1291,6 +1303,12 @@
       #-(or arm64 x86-64)
       ((alien-record-type-p type)
        (error "Passing structs by value is unsupported on this platform."))
+      #+sparc
+      ((alien-double-float-type-p type)
+       ;; It may be aligned to only four bytes.
+       (let ((offset (callback-location-offset location)))
+         `(sb-kernel:make-double-float (signed-sap-ref-32 frame ,offset)
+                                       (sap-ref-32 frame ,(+ offset 4)))))
       (t
        (at 'frame
            (+ (callback-location-offset location)

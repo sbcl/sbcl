@@ -96,88 +96,6 @@
                (alien-fun-type-result-type type)
                (make-result-state))))))
 
-(deftransform %alien-funcall ((function type &rest args))
-  (aver (sb-c:constant-lvar-p type))
-  (let* ((type (sb-c:lvar-value type))
-         (arg-types (alien-fun-type-arg-types type))
-         (result-type (alien-fun-type-result-type type)))
-    (aver (= (length arg-types) (length args)))
-    ;; We need to do something special for the following argument
-    ;; types: single-float, double-float, and 64-bit integers.  For
-    ;; results, we need something special for 64-bit integer results.
-    (if (or (some #'alien-single-float-type-p arg-types)
-            (some #'alien-double-float-type-p arg-types)
-            (some #'(lambda (type)
-                      (and (alien-integer-type-p type)
-                           (> (sb-alien::alien-integer-type-bits type) 32)))
-                  arg-types)
-            #+long-float (some #'alien-long-float-type-p arg-types)
-            (and (alien-integer-type-p result-type)
-                 (> (sb-alien::alien-integer-type-bits result-type) 32)))
-        (collect ((new-args) (lambda-vars) (new-arg-types))
-                 (dolist (type arg-types)
-                   (let ((arg (gensym)))
-                     (lambda-vars arg)
-                     (cond ((and (alien-integer-type-p type)
-                                 (> (sb-alien::alien-integer-type-bits type) 32))
-                            ;; 64-bit long long types are stored in
-                            ;; consecutive locations, most significant word
-                            ;; first (big-endian).
-                            (new-args `(ash ,arg -32))
-                            (new-args `(logand ,arg #xffffffff))
-                            (if (alien-integer-type-signed type)
-                                (new-arg-types (parse-alien-type '(signed 32) nil))
-                                (new-arg-types (parse-alien-type '(unsigned 32) nil)))
-                            (new-arg-types (parse-alien-type '(unsigned 32) nil)))
-                           ((alien-single-float-type-p type)
-                            (new-args `(single-float-bits ,arg))
-                            (new-arg-types (parse-alien-type '(signed 32) nil)))
-                           ((alien-double-float-type-p type)
-                            (new-args `(double-float-high-bits ,arg))
-                            (new-args `(double-float-low-bits ,arg))
-                            (new-arg-types (parse-alien-type '(signed 32) nil))
-                            (new-arg-types (parse-alien-type '(unsigned 32) nil)))
-                           #+long-float
-                           ((alien-long-float-type-p type)
-                            (new-args `(long-float-exp-bits ,arg))
-                            (new-args `(long-float-high-bits ,arg))
-                            (new-args `(long-float-mid-bits ,arg))
-                            (new-args `(long-float-low-bits ,arg))
-                            (new-arg-types (parse-alien-type '(signed 32) nil))
-                            (new-arg-types (parse-alien-type '(unsigned 32) nil))
-                            (new-arg-types (parse-alien-type '(unsigned 32) nil))
-                            (new-arg-types (parse-alien-type '(unsigned 32) nil)))
-                           (t
-                            (new-args arg)
-                            (new-arg-types type)))))
-                 (cond ((and (alien-integer-type-p result-type)
-                             (> (sb-alien::alien-integer-type-bits result-type) 32))
-                        (let ((new-result-type
-                               (let ((sb-alien::*values-type-okay* t))
-                                 (parse-alien-type
-                                  (if (alien-integer-type-signed result-type)
-                                      '(values (signed 32) (unsigned 32))
-                                      '(values (unsigned 32) (unsigned 32)))
-                                  nil))))
-                          `(lambda (function type ,@(lambda-vars))
-                            (declare (ignore type))
-                            (multiple-value-bind (high low)
-                                (%alien-funcall function
-                                                ',(make-alien-fun-type
-                                                   :arg-types (new-arg-types)
-                                                   :result-type new-result-type)
-                                                ,@(new-args))
-                              (logior low (ash high 32))))))
-                       (t
-                        `(lambda (function type ,@(lambda-vars))
-                          (declare (ignore type))
-                          (%alien-funcall function
-                           ',(make-alien-fun-type
-                              :arg-types (new-arg-types)
-                              :result-type result-type)
-                           ,@(new-args))))))
-        (sb-c::give-up-ir1-transform))))
-
 (define-vop (foreign-symbol-sap)
   (:translate foreign-symbol-sap)
   (:args)
@@ -253,3 +171,42 @@
               (t
                (inst li temp delta)
                (inst add nsp-tn temp)))))))
+
+;;; The wrapper's frame has a place for the trampoline to save its register
+;;; window and arguments in, and one for a float result.
+(defconstant callback-result-offset (align-up (* 23 n-word-bytes) 8))
+(defconstant callback-frame-size (+ callback-result-offset 8))
+
+;;; The offset in the frame of the register or caller's stack slot that
+;;; TN is wired to. The caller leaves room for the argument registers next
+;;; to the arguments on its stack, so an argument split between them is in
+;;; one piece.
+(defun callback-frame-offset (tn)
+  (let ((offset (tn-offset tn)))
+    (ecase (sb-name (sc-sb (tn-sc tn)))
+      (float-registers callback-result-offset)
+      (registers (+ callback-frame-size (* (+ 17 (- offset nl0-offset)) n-word-bytes)))
+      (non-descriptor-stack (+ callback-frame-size (* offset n-word-bytes))))))
+
+#-sb-xc-host
+(defun assemble-callback-wrapper (segment index saved-tns result-tns)
+  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset))
+         ;; The caller's NL registers after SAVE.
+         (in-reg (tn) (make-random-tn (sc-or-lose 'any-reg) (+ (tn-offset tn) 16))))
+    (let ((function (reg a0-offset)))
+      (assemble (segment 'nil)
+        (inst save nsp-tn nsp-tn (- callback-frame-size))
+        (dolist (tn saved-tns)
+          (inst st (in-reg tn) nsp-tn (callback-frame-offset tn)))
+        (inst li (reg nl0-offset) (fixnumize index))
+        (inst li function (callback_wrapper_trampoline))
+        (inst jal lra-tn function)
+        (inst move (reg nl1-offset) nsp-tn)
+        (dolist (tn result-tns)
+          (let ((offset (callback-frame-offset tn)))
+            (sc-case tn
+              (single-reg (inst ldf tn nsp-tn offset))
+              (double-reg (inst lddf tn nsp-tn offset))
+              (t (inst ld (in-reg tn) nsp-tn offset)))))
+        (inst j lip-tn 8)
+        (inst restore zero-tn zero-tn zero-tn)))))
