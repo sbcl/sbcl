@@ -4568,8 +4568,7 @@
     ((0 nil 2) nil)
     ((0 1 2) (condition 'undefined-function))))
 
-(with-test (:name :undefined-system-fun
-            :fails-on (and :ppc64 :big-endian))
+(with-test (:name :undefined-system-fun)
   (checked-compile-and-assert
       (:optimize :safe :allow-warnings t)
       `(lambda ()

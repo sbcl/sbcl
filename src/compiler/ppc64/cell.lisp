@@ -348,9 +348,11 @@
   (:temporary (:scs (descriptor-reg) :from (:argument 0)) obj-temp)
   (:generator 10
     (move obj-temp object)
-    (loadw value obj-temp fdefn-fun-slot other-pointer-lowtag)
-    (inst cmpdi value 0)
     (let ((err-lab (generate-error-code vop 'undefined-fun-error obj-temp)))
+      (inst cmpd obj-temp null-tn) ; NIL doesn't have the slot
+      (inst beq err-lab)
+      (loadw value obj-temp fdefn-fun-slot other-pointer-lowtag)
+      (inst cmpdi value 0)
       (inst beq err-lab))))
 
 ;;;; Binding and Unbinding.
