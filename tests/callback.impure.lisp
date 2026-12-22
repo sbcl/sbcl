@@ -117,6 +117,15 @@
                               #xffffffff)
                1))))
 
+(with-test (:name (:alien-funcall :double-and-integer-arguments))
+  (assert (= (funcall (checked-compile
+                       '(lambda (a b c d e)
+                         (alien-funcall (extern-alien "wrong_double_and_ints"
+                                                      (function int double int int int int))
+                                        a b c d e)))
+                      1.5d0 2 3 4 5)
+             0)))
+
 (macrolet
     ((test (&rest arguments)
        `(with-test (:name (:alien-funcall :mixed-arguments))

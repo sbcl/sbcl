@@ -997,15 +997,6 @@
                   (lvar-value type)
                   (error "Something is broken.")))
         (lvar (node-lvar call))
-        ;; KLUDGE: On ARM systems our register pressure is so high
-        ;; that if we process register args before stack args we end
-        ;; up with all of our non-descriptor regs either
-        ;; component-live (NFP) or wired (everything else) and can't
-        ;; actually process the stack args.  Processing the arguments
-        ;; in reverse order here doesn't change the semantics, but we
-        ;; deal with all of the stack arguments before the wired
-        ;; register arguments become live.
-        (args #-arm args #+arm (reverse args))
         #+c-stack-is-control-stack
         (stack-pointer (make-stack-pointer-tn)))
     (multiple-value-bind (nsp stack-frame-size arg-tns result-tns
@@ -1030,9 +1021,22 @@
       #+c-stack-is-control-stack
       (vop current-stack-pointer call block stack-pointer)
       (vop alloc-number-stack-space call block stack-frame-size nsp)
-      ;; KLUDGE: This is where the second half of the ARM
-      ;; register-pressure change lives (see above).
-      (dolist (tn #-arm arg-tns #+arm (reverse arg-tns))
+      ;; The integer argument registers are all the non-descriptor
+      ;; registers on ARM, besides NFP. Load them last, because moving
+      ;; the other arguments can need a temporary.
+      #+arm
+      (flet ((integer-register-p (tn)
+               (eq (sb-name (sc-sb (tn-sc (first (ensure-list tn)))))
+                   'sb-vm::registers)))
+        (loop for tn in arg-tns
+              for arg in args
+              if (integer-register-p tn)
+              collect tn into register-tns and collect arg into register-args
+              else
+              collect tn into other-tns and collect arg into other-args
+              finally (setf arg-tns (append other-tns register-tns)
+                            args (append other-args register-args))))
+      (dolist (tn arg-tns)
         (cond ((arg-tn-loader-p tn)
                ;; Struct-by-value: call loader, TNs exposed via arg-tn-loader-tns
                (loop for tn in (arg-tn-loader-tns tn)

@@ -54,6 +54,12 @@ __attribute__((optimize("O2")))
 #endif
 int unsigned_int_is_max(unsigned int x) { return x == 0xffffffffu; }
 
+// The integers need all the integer argument registers on ARM.
+int wrong_double_and_ints(double a, int b, int c, int d, int e)
+{
+    return a != 1.5 || b != 2 || c != 3 || d != 4 || e != 5;
+}
+
 // Keep this last, so that reading at &return_uint - 4 probably does not
 // go backwards off a page, for arch/os where KCFI is enabled in Lisp,
 // but the CFLAGS did not specify -fsanitize=kcfi.
