@@ -6334,7 +6334,8 @@
                                  (cast
                                   (if (csubtypep (values-type-nth nth-value (cast-asserted-type node))
                                                  (specifier-type '(or (and float (not (member 0f0 0d0 -0f0 -0d0)))
-                                                                   rational (complex rational))))
+                                                                   rational (complex rational)
+                                                                   (not number))))
                                       (return-from ok)
                                       nth-value))
                                  (t
@@ -6601,18 +6602,20 @@
   '(or rational (complex rational)))
 
 ;;; Fold (+ x 0).
-;;;
-;;; Only safely applicable for exact numbers. For floating-point
-;;; x, one would have to first show that neither x or y are signed
-;;; 0s, and that x isn't an SNaN.
-(deftransform + ((x y) (exact-number (constant-arg (eql 0))) *)
+(deftransform + ((x y) (t (constant-arg (real 0 0))) * :node node)
   "fold zero arg"
-  'x)
+  (if (and (not-more-contagious y x)
+           (minus-zero-ignored-p node))
+      'x
+      (give-up-ir1-transform)))
 
 ;;; Fold (- x 0).
-(deftransform - ((x y) (exact-number (constant-arg (eql 0))) *)
+(deftransform - ((x y) (t (constant-arg (real 0 0))) * :node node)
   "fold zero arg"
-  'x)
+  (if (and (not-more-contagious y x)
+           (minus-zero-ignored-p node))
+      'x
+      (give-up-ir1-transform)))
 
 ;;; Fold (OP x +/-1)
 ;;; If a signaling nan somehow got here without signaling anything then
