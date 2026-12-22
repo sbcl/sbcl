@@ -1,2 +1,2 @@
-:gencgc :alien-callbacks :use-cons-region :soft-card-marks
+:gencgc :use-cons-region :soft-card-marks
 

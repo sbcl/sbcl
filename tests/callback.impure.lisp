@@ -13,8 +13,6 @@
 
 (in-package :cl-user)
 
-#-alien-callbacks (invoke-restart 'run-tests::skip-file)
-
 ;;; simple callback for a function
 
 (define-alien-callable thunk c-string ()

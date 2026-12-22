@@ -2,5 +2,5 @@
 ; and [fast-]symbol-[global-]value and CAS create extra maintenance burden.
 :64-bit :linkage-space :sb-thread :soft-card-marks
 :gencgc
-:compare-and-swap-vops :alien-callbacks
+:compare-and-swap-vops
 

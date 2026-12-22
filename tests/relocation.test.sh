@@ -44,7 +44,7 @@ run_sbcl <<EOF
   ;; there's no point in testing for #-x86-64. While arm64 allows #+relocatable-static-space
   ;; it only does so if #+immobile-space which is not the default config
   #+x86-64
-  (when (member :alien-callbacks sb-impl:+internal-features+)
+  (progn
     (push :do-test *features*)
     (sb-alien:define-alien-callable foo int () 42))
   (save-lisp-and-die "$tmpcore")

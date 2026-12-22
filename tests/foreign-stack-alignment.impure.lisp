@@ -58,7 +58,6 @@
   (load-shared-object *soname*)
 
   (define-alien-routine stack-alignment-offset int (alignment int))
-  #+alien-callbacks
   (define-alien-routine trampoline int (callback (function int))))
 
 ;;;; Now get the offset by calling from lisp, first with a regular foreign function
@@ -67,7 +66,6 @@
 (with-test (:name :regular)
   (assert (= *good-offset* (stack-alignment-offset *required-alignment*))))
 
-#+alien-callbacks
 (with-test (:name :callback)
   (assert (= *good-offset*
              (with-alien-callable ((callback int ()

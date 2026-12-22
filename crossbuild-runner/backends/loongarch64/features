@@ -2,5 +2,5 @@
 :gencgc
 :64-bit
 :linux
-:compare-and-swap-vops :memory-barrier-vops :alien-callbacks
+:compare-and-swap-vops :memory-barrier-vops
 

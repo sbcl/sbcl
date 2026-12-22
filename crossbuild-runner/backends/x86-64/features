@@ -10,7 +10,6 @@
 :compare-and-swap-vops
 :unwind-to-frame-and-call-vop
 :fp-and-pc-standard-save
-:alien-callbacks
 :cycle-counter
 :undefined-fun-restarts
 :call-symbol
