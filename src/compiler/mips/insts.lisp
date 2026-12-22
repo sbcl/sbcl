@@ -71,7 +71,7 @@
   (map 'vector
        (lambda (name)
          (and name
-              (make-symbol (concatenate 'string "$" name))))
+              (make-symbol (concatenate 'base-string "$" name))))
        sb-vm::*register-names*))
 
 (define-arg-type reg

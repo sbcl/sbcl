@@ -37,7 +37,7 @@ function addresses and register values.")
 (defconstant-eqx lisp-reg-symbols
   (map 'vector
        (lambda (name)
-         (and name (make-symbol (concatenate 'string "$" name))))
+         (and name (make-symbol (concatenate 'base-string "$" name))))
        sb-vm::*register-names*)
   #'equalp)
 

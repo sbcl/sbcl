@@ -92,7 +92,7 @@ Otherwise, use the Sparc register names")
   (map 'vector
        (lambda (name)
            (cond ((null name) nil)
-                 (t (make-symbol (concatenate 'string "%" name)))))
+                 (t (make-symbol (concatenate 'base-string "%" name)))))
        sb-vm::*register-names*)
   "The Lisp names for the Sparc integer registers")
 
@@ -248,7 +248,7 @@ Otherwise, use the Sparc register names")
 (defparameter integer-condition-reg-symbols
   (map 'vector
        (lambda (name)
-           (make-symbol (concatenate 'string "%" (string name))))
+           (make-symbol (concatenate 'base-string "%" (string name))))
        integer-condition-registers))
 
 (define-arg-type integer-condition-register
@@ -308,7 +308,7 @@ Otherwise, use the Sparc register names")
 (defparameter fp-condition-reg-symbols
   (map 'vector
        (lambda (name)
-           (make-symbol (concatenate 'string "%" (string name))))
+           (make-symbol (concatenate 'base-string "%" (string name))))
        fp-condition-registers))
 
 (define-arg-type fp-condition-register
@@ -488,7 +488,7 @@ Otherwise, use the Sparc register names")
 (defparameter cond-move-condition-reg-symbols
   (map 'vector
        (lambda (name)
-           (make-symbol (concatenate 'string "%" (string name))))
+           (make-symbol (concatenate 'base-string "%" (string name))))
        cond-move-condition-registers))
 
 (define-arg-type cond-move-condition-register
