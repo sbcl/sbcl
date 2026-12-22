@@ -9,6 +9,8 @@
 # provided with absolutely no warranty. See the COPYING and CREDITS
 # files for more information.
 
+# Lisp code keeps doubles in pairs of 32-bit registers.
+CFLAGS += -mfp32
 LINKFLAGS += -Wl,--export-dynamic
 
 ASSEM_SRC = mips-assem.S
