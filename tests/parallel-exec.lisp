@@ -170,6 +170,9 @@
                                  (name (subseq line 8)))
                              (incf (gethash name aggregate-vop-usage 0) count))))
                    (when deletep (delete-file f))))))
+      ;; Otherwise (gc :gen 7) in each child writes to every page of garbage.
+      ;; Many children copying pages at once is very slow on arm64.
+      (gc :full t)
       (dolist (file files)
         (when (>= subprocess-count max-jobs)
           (wait))
@@ -230,7 +233,6 @@
                                                   (make-broadcast-stream)
                                                   *standard-output*))
                      #+tlsf-stress (cl-user::tlsf-dump)
-                     #-arm64 ;; causes crashes
                      (gc :gen 7)
                      (when (and (not (unexpected-failures)) *delete-logs*) (delete-file mylog))
                      (exit :code (if (unexpected-failures) 1 104))))))
