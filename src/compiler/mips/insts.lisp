@@ -93,8 +93,12 @@
              ;; (which I didn't think was allowed at all)
              (when stream
                (destructuring-bind (reg offset) value
-                 (when (= reg sb-vm::code-offset)
-                   (note-code-constant offset dstate))))))
+                 (cond ((= reg sb-vm::code-offset)
+                        (note-code-constant offset dstate))
+                       ;; a static function
+                       ((= reg null-offset)
+                        (maybe-note-assembler-routine
+                         (+ sb-vm:nil-value offset) nil dstate)))))))
 
 (defparameter *float-reg-symbols*
   #.(coerce

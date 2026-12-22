@@ -126,7 +126,7 @@
      ;; A reference to a static symbol or static function (reg =
      ;; %NULL)
      (or (maybe-note-nil-indexed-symbol-slot-ref immed-val dstate)
-         #+nil (sb-disassem::maybe-note-static-function immed-val dstate)))
+         (maybe-note-assembler-routine (+ sb-vm:nil-value immed-val) nil dstate)))
     (t
      (let ((sethi (assoc rs1 (seen-sethi dstate))))
        (when sethi

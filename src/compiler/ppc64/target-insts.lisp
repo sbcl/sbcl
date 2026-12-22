@@ -44,7 +44,11 @@
          (case (ldb (byte 5 16) inst)
            ;; reg_CODE
            (#.sb-vm::code-offset
-            (note-code-constant (ldb (byte 16 0) inst) dstate)))))
+            (note-code-constant (ldb (byte 16 0) inst) dstate))
+           ;; a static function
+           (#.null-offset
+            (maybe-note-assembler-routine
+             (+ sb-vm:nil-value (ldb (byte 16 0) inst)) nil dstate)))))
       (ld
        (when (= regno (ldb (byte 5 16) inst) sb-vm::code-offset)
          ;; FIXME: should be sign-extended, but we only access words
