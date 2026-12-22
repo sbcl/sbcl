@@ -1,5 +1,9 @@
 ;;;; -*- coding: utf-8; fill-column: 78 -*-
 
+changes relative to sbcl 2.7.0:
+  * platform support: alien callbacks are now supported on loongarch and
+    sparc. All platforms are now supported.
+
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and
     UTF8-DECODE-FROM-SAP symbols are no longer exported from SB-UNICODE.
