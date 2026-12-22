@@ -303,7 +303,10 @@
   (:temporary (:scs (descriptor-reg) :offset l1-offset) value-temp)
   (:temporary (:scs (non-descriptor-reg) :offset nl0-offset) tls-index)
   (:temporary (:scs (non-descriptor-reg) :offset nl1-offset) bsp-temp)
+  ;; Clobbered by ALLOC-TLS-INDEX.
+  (:temporary (:scs (non-descriptor-reg) :offset nl2-offset) const)
   (:temporary (:sc any-reg :offset lip-offset) lip)
+  (:ignore const)
   (:generator 5
      (load-tls-index tls-index symbol)
      (inst bne tls-index zero-tn TLS-VALID)

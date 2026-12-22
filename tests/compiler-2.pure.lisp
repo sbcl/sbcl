@@ -5462,3 +5462,19 @@
          (v (make-array n :element-type 'sb-ext:word :initial-element 0)))
     (loop repeat 1000 do (funcall fun v (lambda () (fill v 7))))
     (assert (every (lambda (x) (= x 2000)) v))))
+
+;;; The first binding of each symbol allocates its TLS index.
+(with-test (:name :first-binding-keeps-values)
+  (let* ((n 8)
+         (vars (loop repeat n collect (gensym)))
+         (specials (loop repeat n collect (gensym))))
+    (assert (equal (funcall (checked-compile
+                             `(lambda ,vars
+                                (declare (type (unsigned-byte 32) ,@vars))
+                                (let ,(loop for var in vars
+                                            collect `(,var (logxor ,var 1)))
+                                  (let ,(mapcar #'list specials vars)
+                                    (declare (special ,@specials))
+                                    (list ,@specials)))))
+                            10 20 30 40 50 60 70 80)
+                   '(11 21 31 41 51 61 71 81)))))
