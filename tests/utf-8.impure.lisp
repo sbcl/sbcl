@@ -477,3 +477,29 @@
            (assert-error (sb-ext:utf8-decode-from-sap sap len)
                          sb-int:c-string-decoding-error)
         (free-protected-sap sap)))))
+
+(with-test (:name :lone-cr-then-split-crlf)
+  ;; A CR without an LF in the middle of the buffer isn't a reason to
+  ;; refill it. The invalid byte leaves the CR to the scalar loop.
+  (let ((filler (- sb-impl::+bytes-per-buffer+ 5)))
+    (with-scratch-file (file)
+      (with-open-file (stream file :direction :output :if-exists :supersede
+                                   :element-type '(unsigned-byte 8))
+        (write-sequence '(#xC3 #xA9 13 #xC3 #xA9 #xFF) stream)
+        (write-sequence (make-array filler :initial-element 97) stream)
+        (write-sequence '(13 10 98) stream))
+      (let ((expected (concatenate 'string
+                                   '(#.(code-char #xE9) #.(code-char 13) #.(code-char #xE9) #\?)
+                                   (make-string filler :initial-element #\a)
+                                   '(#\Newline #\b)))
+            (format '(:utf-8 :newline :crlf :replacement #\?)))
+        (with-open-file (stream file :external-format format)
+          (let* ((string (make-string (+ filler 100)))
+                 (end (read-sequence string stream)))
+            (assert (string= (subseq string 0 end) expected))))
+        (with-open-file (stream file :external-format format)
+          (assert (string= (with-output-to-string (out)
+                             (loop for char = (read-char stream nil)
+                                   while char
+                                   do (write-char char out)))
+                           expected)))))))

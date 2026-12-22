@@ -747,17 +747,16 @@
               (cond
                 ,@(and crlf
                        `(((and (= byte 13)
-                               (let ((new-head (+ head 2)))
-                                 (cond ((and (<= new-head tail)
-                                             (= (sap-ref-8 sap (1+ head)) 10))
+                               (cond ((<= (+ head 2) tail)
+                                      (when (= (sap-ref-8 sap (1+ head)) 10)
                                         (incf head 2)
-                                        10)
-                                       ,@(and eof
-                                              `((eof nil)))
-                                       (t
-                                        ,@(and eof
-                                               `((setf requested-refill t)))
-                                        (return))))))))
+                                        10))
+                                     ,@(and eof
+                                            `((eof nil)))
+                                     (t
+                                      ,@(and eof
+                                             `((setf requested-refill t)))
+                                      (return)))))))
                 ((< byte 128)
                  (incf head)
                  byte)
