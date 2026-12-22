@@ -236,67 +236,32 @@
                              +number-stack-alignment-mask+)))
         (add-imm nsp-tn nsp-tn delta 'dealloc-number-stack-space t8-tn)))))
 
-;;; Callback
+;;; Callbacks
 
-;;; The frame has fa0-fa7, a0-a7 and RA.
-(defconstant callback-frame-size 144)
+;;; Where ALIEN-CALLBACK-ENTRY puts the address of the caller's stack arguments.
+;;; It looks like a fixnum to the GC.
+(defun callback-stack-args-tn ()
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number l1-offset))
 
-;;; The offset in the frame of the register or caller's stack slot that
-;;; TN is wired to.
-(defun callback-frame-offset (tn)
-  (let ((offset (tn-offset tn)))
-    (* n-word-bytes
-       (ecase (sb-name (sc-sb (tn-sc tn)))
-         (float-registers (- offset fa0-offset))
-         (registers (+ 8 (- offset ca0-offset)))
-         (non-descriptor-stack (+ (/ callback-frame-size n-word-bytes) offset))))))
+;;; ALIEN-CALLBACK-ENTRY moves the arguments that C passes in descriptor
+;;; registers, where the GC would take them for objects.
+(defun callback-register-offset (offset)
+  (cond ((= offset ca0-offset) nl4-offset)
+        ((= offset ca1-offset) nl5-offset)
+        ((= offset ca4-offset) nargs-offset)
+        ((= offset ca6-offset) cfunc-offset)
+        (t offset)))
+
+(defun move-callback-argument-tn (tn)
+  (when (eq (sb-name (sc-sb (tn-sc tn))) 'registers)
+    (setf (tn-offset tn) (callback-register-offset (tn-offset tn))))
+  tn)
 
 #-sb-xc-host
-(defun assemble-callback-wrapper (segment index saved-tns result-tns)
+(defun assemble-callback-stub (segment index)
   (assemble (segment 'nil)
-    (inst addi.d nsp-tn nsp-tn (- callback-frame-size))
-    (inst st.d ra-tn nsp-tn 128)
-    (dolist (tn saved-tns)
-      (let ((offset (callback-frame-offset tn)))
-        (sc-case tn
-          (single-reg (inst fst.s tn nsp-tn offset))
-          (double-reg (inst fst.d tn nsp-tn offset))
-          (t (inst st.d tn nsp-tn offset)))))
-    (inst li (make-reg-tn ca0-offset) (fixnumize index))
-    (move (make-reg-tn ca1-offset) nsp-tn)
-    (inst li (make-reg-tn ca3-offset) (callback_wrapper_trampoline))
-    (inst jirl ra-tn (make-reg-tn ca3-offset) 0)
-    (dolist (tn result-tns)
-      (let ((offset (callback-frame-offset tn)))
-        (sc-case tn
-          (single-reg (inst fld.s tn nsp-tn offset))
-          (double-reg (inst fld.d tn nsp-tn offset))
-          ;; :RESULT-TN has the register CALL-INTO-C moves the result to.
-          (t (inst ld.d (make-reg-tn ca0-offset) nsp-tn offset)))))
-    (inst ld.d ra-tn nsp-tn 128)
-    (inst addi.d nsp-tn nsp-tn callback-frame-size)
-    (inst jirl zero-tn ra-tn 0)))
-
-(defknown sign-extend ((signed-byte 64) t) fixnum
-    (foldable flushable movable))
-
-(defoptimizer (sign-extend derive-type) ((x size))
-  (when (sb-c:constant-lvar-p size)
-    (make-numeric-type 'signed-byte (sb-c:lvar-value size))))
-
-(define-vop (sign-extend)
-  (:translate sign-extend)
-  (:args (val :scs (signed-reg)))
-  (:arg-types signed-num (:constant fixnum))
-  (:info size)
-  (:results (res :scs (signed-reg)))
-  (:result-types fixnum)
-  (:generator 1
-    (check-type size (member 32))
-    (inst addi.w res val 0)))
-
-#-sb-xc-host
-(defun sign-extend (x size)
-  (declare (type (signed-byte 64) x))
-  (ecase size
-    (32 (sign-extend x size))))
+    (inst li lexenv-tn index)
+    (inst li lip-tn (+ (get-lisp-obj-address 'alien-callback-entry)
+                       (- (ash symbol-value-slot word-shift) other-pointer-lowtag)))
+    (loadw lip-tn lip-tn)
+    (inst jirl zero-tn lip-tn 0)))

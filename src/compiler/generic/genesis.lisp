@@ -3828,8 +3828,10 @@ static inline int hashtable_weakness(struct hash_table* ht) { return ht->uw_flag
 
 (defun init-runtime-routines ()
   (dolist (symbol sb-vm::*runtime-asm-routines*)
-    (let* ((des (cold-intern symbol :gspace *static*)))
-      (cold-set des (make-descriptor (lookup-assembler-reference symbol))))))
+    ;; The code can move, so store the offset for ASM_ROUTINE in the runtime.
+    (cold-set (cold-intern symbol :gspace *static*)
+              (make-descriptor (- (lookup-assembler-reference symbol)
+                                  (descriptor-base-address *assembler-routines*))))))
 
 (defun write-sc+offset-coding (stream)
   (flet ((write-array (name bytes)

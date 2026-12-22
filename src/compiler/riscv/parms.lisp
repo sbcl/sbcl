@@ -79,9 +79,6 @@
   error-trap)
 
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *runtime-asm-routines* '(call-into-lisp do-pending-interrupt)))
-
 ;;;; Static symbols.
 
 ;;; These symbols are loaded into static space directly after NIL so
@@ -98,8 +95,7 @@
     ,@'(*binding-stack-pointer*
         ;; interrupt handling
         *pseudo-atomic-atomic*
-        *pseudo-atomic-interrupted*)
-    ,@*runtime-asm-routines*)
+        *pseudo-atomic-interrupted*))
   #'equalp)
 
 (defconstant-eqx +static-fdefns+ `#(,@common-static-fdefns) #'equalp)

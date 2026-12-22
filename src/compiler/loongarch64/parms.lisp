@@ -63,16 +63,12 @@
   invalid-arg-count-trap
   error-trap)
 
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (defparameter *runtime-asm-routines* '(call-into-lisp do-pending-interrupt)))
-
 (defconstant-eqx +static-symbols+
   `#(,@+common-static-symbols+
      #-sb-thread
      ,@'(*binding-stack-pointer*
          *pseudo-atomic-atomic*
-         *pseudo-atomic-interrupted*)
-     ,@*runtime-asm-routines*)
+         *pseudo-atomic-interrupted*))
   #'equalp)
 (defconstant-eqx +static-fdefns+ `#(,@common-static-fdefns) #'equalp)
 

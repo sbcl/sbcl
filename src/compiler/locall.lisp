@@ -187,11 +187,16 @@
                              (specifier-type `(function ,@(cddr name))))
                             ((and info (ir1-attributep (fun-info-attributes info) fixed-args))
                              (info :function :type name))))
-            (types (when fun-type
-                     (loop for var in (lambda-vars fun)
-                           for type in (fun-type-required fun-type)
-                           for temp in temps
-                           collect `(type ,(type-specifier type) ,temp)))))
+            (types (cond (fun-type
+                          (loop for var in (lambda-vars fun)
+                                for type in (fun-type-required fun-type)
+                                for temp in temps
+                                collect `(type ,(type-specifier type) ,temp)))
+                         ((functional-alien-type fun)
+                          (loop for var in (lambda-vars fun)
+                                for temp in temps
+                                collect `(type ,(type-specifier (lambda-var-type var))
+                                               ,temp))))))
        `(lambda (,n-supplied ,@temps)
           (declare (type index ,n-supplied)
                    (ignore ,n-supplied)

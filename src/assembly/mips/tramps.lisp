@@ -69,3 +69,93 @@
   (inst addu lip-tn code-tn (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag))
   (inst j lip-tn)
   (inst nop))
+
+;;;; Calls from C, see call-in.lisp
+
+;;; The doubles come first, for their alignment.
+(let* ((float-regs (loop for i from 20 to 30 by 2
+                         collect (make-random-tn (sc-or-lose 'double-reg) i)))
+       (regs (loop for i in '(16 17 18 19 20 21 22 23 30 28 31)
+                   collect (make-random-tn (sc-or-lose 'any-reg) i)))
+       (regs-start (* 8 (length float-regs)))
+       (size (align-up (+ regs-start (* n-word-bytes (length regs))) 8)))
+  (defun save-c-registers ()
+    (inst subu nsp-tn size)
+    (loop for tn in float-regs
+          for offset from 0 by 8
+          do (str-double tn nsp-tn offset))
+    (loop for tn in regs
+          for offset from regs-start by n-word-bytes
+          do (inst sw tn nsp-tn offset))
+    (inst addu (make-random-tn (sc-or-lose 'any-reg) cfunc-offset) nsp-tn size)
+    (inst li null-tn nil-value))
+
+  (defun return-to-c (&optional callback)
+    (declare (ignore callback))
+    (loop for tn in float-regs
+          for offset from 0 by 8
+          do (ld-double tn nsp-tn offset))
+    (loop for tn in regs
+          for offset from regs-start by n-word-bytes
+          do (inst lw tn nsp-tn offset))
+    (inst addu nsp-tn size)
+    (inst j lip-tn)
+    (inst nop)))
+
+(defun load-current-thread (label)
+  (declare (ignore label)))
+
+;;; Call the function in LEXENV with NARGS arguments at CFP, or the callback at
+;;; offset LEXENV.
+(defun call-lisp (&optional callback)
+  (let ((temp (make-random-tn (sc-or-lose 'any-reg) nl3-offset))
+        (result (make-random-tn (sc-or-lose 'any-reg) cfunc-offset)))
+    (flet ((c-variable (name)
+             (inst li temp (make-fixup name :foreign-dataref))
+             (loadw temp temp)
+             temp))
+      (dolist (offset boxed-regs)
+        (unless (member offset (list lexenv-offset ocfp-offset))
+          (zeroize (make-random-tn (sc-or-lose 'descriptor-reg) offset))))
+      (pseudo-atomic (temp)
+        (loadw bsp-tn (c-variable "current_binding_stack_pointer"))
+        (loadw csp-tn (c-variable "current_control_stack_pointer"))
+        (loadw ocfp-tn (c-variable "current_control_frame_pointer"))
+        (storew zero-tn (c-variable "foreign_function_call_active"))
+        (loadw cardbase-tn (c-variable "gc_card_mark")))
+      (cond (callback
+             (move cfp-tn csp-tn)
+             (load-symbol-value code-tn sb-alien::*alien-callback-functions*)
+             (inst addu lip-tn code-tn lexenv-tn)
+             (loadw lexenv-tn lip-tn))
+            (t
+             (loop for tn in *register-arg-tns*
+                   for index from 0
+                   do (loadw tn cfp-tn index))))
+      (loadw code-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
+      (inst addu lip-tn code-tn
+            (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag))
+      (inst jal lra-tn lip-tn)
+      (inst nop)
+      (unless callback
+        (without-scheduling ()
+          (inst move csp-tn ocfp-tn)    ; multiple values
+          (inst nop)))
+      (pseudo-atomic (temp)
+        (storew bsp-tn (c-variable "current_binding_stack_pointer"))
+        (storew csp-tn (c-variable "current_control_stack_pointer"))
+        (storew cfp-tn (c-variable "current_control_frame_pointer"))
+        (storew csp-tn (c-variable "foreign_function_call_active")))
+      (cond (callback
+             (inst move result (make-random-tn (sc-or-lose 'any-reg) nl0-offset))
+             (inst move (make-random-tn (sc-or-lose 'any-reg) nl4-offset)
+                   (make-random-tn (sc-or-lose 'any-reg) nl1-offset)))
+            (t
+             (move result (first *register-arg-tns*)))))))
+
+(defun load-function-arguments ()
+  (flet ((arg (offset)
+           (make-random-tn (sc-or-lose 'any-reg) offset)))
+    (move lexenv-tn (arg nl0-offset))
+    (move cfp-tn (arg nl1-offset))
+    (inst sll nargs-tn (arg nl2-offset) n-fixnum-tag-bits)))

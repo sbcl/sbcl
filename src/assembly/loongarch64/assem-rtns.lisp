@@ -219,29 +219,6 @@
     (inst jirl zero-tn temp 0)))
 
 ;;;; Some runtime routines.
-(let* ((n-saved-registers (length c-saved-registers))
-       (n-saved-float-registers (length c-saved-float-registers))
-       (framesize (align-up (+ (* n-word-bytes n-saved-registers)
-                               (* 8 n-saved-float-registers))
-                            (1+ +number-stack-alignment-mask+))))
-  (defun save-c-registers ()
-    (inst subi nsp-tn nsp-tn framesize)
-    (loop for offset from 0
-          for saved-offset in c-saved-registers
-          do (storew (make-reg-tn saved-offset) nsp-tn offset))
-    (loop for offset from (* n-word-bytes n-saved-registers) by 8
-          for saved-offset in c-saved-float-registers
-          do (inst fstore :double (make-reg-tn saved-offset) nsp-tn offset)))
-
-  (defun restore-c-registers ()
-    (loop for offset from 0
-          for saved-offset in c-saved-registers
-          do (loadw (make-reg-tn saved-offset) nsp-tn offset))
-    (loop for offset from (* n-word-bytes n-saved-registers) by 8
-          for saved-offset in c-saved-float-registers
-          do (inst fload :double (make-reg-tn saved-offset) nsp-tn offset))
-    (inst addi.d nsp-tn nsp-tn framesize)))
-
 (defun initialize-boxed-regs (&optional still-live)
   (dolist (boxed-reg-offset boxed-regs)
     (unless (member boxed-reg-offset still-live :key #'tn-offset)
@@ -278,53 +255,6 @@
     (store-foreign-symbol-value frame-pointer "current_control_frame_pointer" temp)
     (store-foreign-symbol-value null-tn "foreign_function_call_active" temp)))
 
-(define-assembly-routine (call-into-lisp (:return-style :none))
-    ((:arg function (descriptor-reg any-reg) ca0-offset)
-     (:arg arg-ptr (descriptor-reg any-reg) ca1-offset)
-     (:arg nargs (any-reg) ca2-offset)
-     #+sb-thread
-     (:arg tls-ptr (any-reg) ca3-offset)
-     (:arg ra (any-reg) ra-offset)
-     (:temp a0 descriptor-reg a0-offset)
-     (:temp value (descriptor-reg any-reg) ca0-offset)
-     (:temp fun (descriptor-reg) l0-offset)
-     (:temp pa-temp non-descriptor-reg nl4-offset)
-     (:temp temp non-descriptor-reg nl5-offset)
-     (:temp tmp non-descriptor-reg t7-offset))
-  (save-c-registers)
-  (initialize-boxed-regs (list function arg-ptr nargs #+sb-thread tls-ptr))
-  #+sb-thread
-  (move thread-base-tn tls-ptr)
-  (inst slli.d nargs-tn nargs n-fixnum-tag-bits)
-
-  (pseudo-atomic (pa-temp)
-    (set-up-lisp-context csp-tn ocfp-tn temp))
-
-  (move lexenv-tn function)
-  (move cfp-tn arg-ptr)
-
-  (loop for arg in *register-arg-tns*
-        for index from 0
-        do (loadw arg cfp-tn index))
-
-  (loadw fun lexenv-tn closure-fun-slot fun-pointer-lowtag)
-
-  (inst addi.d tmp fun (- fun-pointer-lowtag))
-  (inst jirl ra tmp (* simple-fun-insts-offset n-word-bytes))
-
-  (inst blt nargs-tn zero-tn single-value-return)
-  (move csp-tn ocfp-tn)
-
-  SINGLE-VALUE-RETURN
-  (move value a0)
-
-  (pseudo-atomic (pa-temp)
-    (save-lisp-context csp-tn cfp-tn temp))
-
-  (restore-c-registers)
-
-  (inst jirl zero-tn ra 0))
-
 (define-assembly-routine (call-into-c (:return-style :none))
     ((:arg cfunc (any-reg) cfunc-offset)
      (:temp ca0 (any-reg) ca0-offset)
@@ -336,7 +266,7 @@
   (move ocfp-tn cfp-tn)
   (move cfp-tn csp-tn)
   (inst addi.d csp-tn cfp-tn 32)
-  (pseudo-atomic (pa-temp)
+  (pseudo-atomic (pa-temp :sync nil)
     (storew ocfp-tn cfp-tn)
     (storew ra-tn cfp-tn 1)
     (storew code-tn cfp-tn 2)
@@ -347,7 +277,7 @@
 
   (initialize-boxed-regs)
 
-  (pseudo-atomic (pa-temp)
+  (pseudo-atomic (pa-temp :sync nil)
     (set-up-lisp-context csp-tn cfp-tn temp)
     (loadw ocfp-tn cfp-tn 0)
     (loadw ra-tn cfp-tn 1)

@@ -7,7 +7,6 @@
 
 #include "lispregs.h"
 #include "genesis/sbcl.h"
-#include "genesis/closure.h"
 #include "genesis/static-symbols.h"
 #include "genesis/thread.h"
 
@@ -23,91 +22,8 @@
  andcc temp, temp, reg_ZERO ; \
  tne PSEUDO_ATOMIC_TRAP
 
-#define FRAMESIZE 0x48
 #define ST_FLUSH_WINDOWS 0x03
 	.seg    "text"
-        .global call_into_lisp
-call_into_lisp:
-        save    %sp, -FRAMESIZE, %sp
-
-	/* Flush all of C's register windows to the stack. */
-	ta	ST_FLUSH_WINDOWS
-
-        /* Save the return address. */
-        st      %i7, [%fp-4]
-
-        /* Clear the descriptor regs. (See sparc/vm.lisp) */
-        mov     reg_ZERO, reg_A0
-        mov     reg_ZERO, reg_A1
-        mov     reg_ZERO, reg_A2
-        mov     reg_ZERO, reg_A3
-        mov     reg_ZERO, reg_A4
-        mov     reg_ZERO, reg_A5
-        mov     reg_ZERO, reg_OCFP
-        mov     reg_ZERO, reg_LRA
-        mov     reg_ZERO, reg_CODE
-
-        /* Establish NIL */
-        set     NIL, reg_NULL
-	load(all_threads, reg_THREAD)
-
-	/* Set the pseudo-atomic flag. */
-	BEGIN_PSEUDO_ATOMIC
-
-	/* Turn off foreign function call. */
-        sethi   %hi(foreign_function_call_active), reg_NL0
-        st      reg_ZERO, [reg_NL0+%lo(foreign_function_call_active)]
-
-        /* Load the rest of lisp state. */
-        load(current_binding_stack_pointer, reg_BSP)
-        load(current_control_stack_pointer, reg_CSP)
-        load(current_control_frame_pointer, reg_OCFP)
-
-        /* No longer atomic, and check for interrupt. */
-	END_PSEUDO_ATOMIC(reg_NL0)
-
-        /* Pass in the args. */
-        sll     %i2, 2, reg_NARGS
-        mov     %i1, reg_CFP
-	mov	%i0, reg_LEXENV
-        ld      [reg_CFP+0], reg_A0
-        ld      [reg_CFP+4], reg_A1
-        ld      [reg_CFP+8], reg_A2
-        ld      [reg_CFP+12], reg_A3
-        ld      [reg_CFP+16], reg_A4
-        ld      [reg_CFP+20], reg_A5
-
-        /* Indirect closure */
-        ld      [reg_LEXENV+CLOSURE_FUN_OFFSET], reg_LIP
-        jmpl    reg_LIP + SIMPLE_FUN_INSTS_OFFSET, reg_LRA
-        nop
-
-        /* Blow off any extra values. */
-        mov     reg_OCFP, reg_CSP
-        nop
-
-        /* Return the one value. */
-        mov     reg_A0, %i0
-
-        /* Turn on pseudo_atomic */
-	BEGIN_PSEUDO_ATOMIC
-
-        /* Store LISP state */
-        store(reg_BSP,current_binding_stack_pointer)
-        store(reg_CSP,current_control_stack_pointer)
-        store(reg_CFP,current_control_frame_pointer)
-
-        /* No longer in Lisp. */
-        store(reg_CSP,foreign_function_call_active)
-
-        /* Were we interrupted? */
-	END_PSEUDO_ATOMIC(reg_NL1)
-
-        /* Back to C we go. */
-	ld	[%sp+FRAMESIZE-4], %i7
-        ret
-        restore	%sp, FRAMESIZE, %sp
-
         .global call_into_c
 call_into_c:
         /* Build a lisp stack frame */

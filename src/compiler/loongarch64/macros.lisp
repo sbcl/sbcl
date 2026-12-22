@@ -229,14 +229,16 @@
   (inst ld.h reg thread-base-tn
         (+ (* thread-pseudo-atomic-bits-slot n-word-bytes) 2)))
 
-(defmacro pseudo-atomic ((flag-tn) &body forms)
+(defmacro pseudo-atomic ((flag-tn &key (sync t)) &body forms)
+  (declare (ignorable sync))
   `(progn
      (without-scheduling ()
        (set-pseudo-atomic-bit))
      (assemble ()
        ,@forms)
-    #+sb-thread
-     (inst dbar #x14)
+     #+sb-thread
+     (when ,sync
+       (inst dbar #x14))
      (without-scheduling ()
        (clear-pseudo-atomic-bit)
        (load-pseudo-atomic-interrupted ,flag-tn)

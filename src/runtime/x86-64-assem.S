@@ -19,7 +19,6 @@
 #endif
 
 #include "genesis/sbcl.h"
-#include "genesis/closure.h"
 #include "genesis/static-symbols.h"
 #include "genesis/thread.h"
 
@@ -34,10 +33,8 @@
 // Produce position-independent code.
 // macOS does not like the general way we do this, so do something different.
 #if defined(LISP_FEATURE_DARWIN) || defined(LISP_FEATURE_WIN32)
-#define LOAD_PIC_VAR(x,dest) mov GNAME(x)(%rip), dest
 #define LOAD_PIC_UINT(x,reg) mov GNAME(x)(%rip), %e##reg
 #else
-#define LOAD_PIC_VAR(x,dest) mov GNAME(x)@GOTPCREL(%rip), dest ; mov (dest), dest
 #define LOAD_PIC_UINT(x,reg) mov GNAME(x)@GOTPCREL(%rip), %r##reg ; mov (%r##reg), %e##reg
 #endif
 
@@ -70,19 +67,14 @@
 #define TRAP int3
 #endif
 
-#define THREAD_BASE_REG %r13
 #define reg_NULL %r12
-
-#define THREAD_SAVED_CSP_OFFSET (- N_WORD_BYTES)
 
 #ifdef LISP_FEATURE_WIN32
 #define CARG1 %rcx
 #define CARG2 %rdx
-#define CARG3 %r8
 #else
 #define CARG1 %rdi
 #define CARG2 %rsi
-#define CARG3 %rdx
 #endif
 	
 #ifdef LISP_FEATURE_OS_THREAD_STACK
@@ -114,181 +106,7 @@ GNAME(funcall1_switching_stack):
         SIZE(GNAME(funcall1_switching_stack))
 #endif
 
-	.text
-	.globl  GNAME(call_into_lisp_first_time_)
-	TYPE(GNAME(call_into_lisp_first_time_))
-
-/* macros to save and restore the callee-saved regs which are
- * potentially clobbered by Lisp, but which are guaranteed to be
- * preserved across functions calls in accordance with the ABI.
- * I do not understand why this is adequate for Windows calling
- * convention, which additionally specifies RDI and RSI as preserved.
- */
-#define PUSH_C_NONVOLATILE_REGS \
- push %rbx ; push %r12 ; push %r13 ; push %r14 ; push %r15
-#define POP_C_NONVOLATILE_REGS \
- pop %r15 ; pop %r14 ; pop %r13 ; pop %r12 ; pop %rbx
-
-/* We don't worry too much about saving registers
- * here, because we never expect to return from the initial call to lisp
- * anyway */
-
-	.align	align_16byte,0x90
-GNAME(call_into_lisp_first_time_):
-GNAME(lspmain): # so much easier to type 'b lspmain' in gdb
-	push	%rbp		# Save old frame pointer.
-	mov	%rsp,%rbp	# Establish new frame.
-	LOAD_PIC_VAR(all_threads, %rax)
-	mov     THREAD_CONTROL_STACK_END_OFFSET(%rax) ,%rsp
-	jmp     Lstack
 
-	.text
-	.globl  GNAME(call_into_lisp_)
-	TYPE(GNAME(call_into_lisp_))
-
-/*
- * amd64 calling convention: C expects that
- * arguments go in rdi rsi rdx rcx r8 r9
- * return values in rax rdx
- * callee saves rbp rbx r12-15 if it uses them
- */
-#ifdef LISP_FEATURE_WIN32
-# define SUPPORT_FOMIT_FRAME_POINTER
-#endif
-	.align	align_16byte,0x90
-GNAME(call_into_lisp_):
-#ifdef SUPPORT_FOMIT_FRAME_POINTER
-	mov	%rbp,%rax
-#endif
-	push	%rbp		# Save old frame pointer.
-	mov	%rsp,%rbp	# Establish new frame.
-Lstack:
-#ifdef SUPPORT_FOMIT_FRAME_POINTER
-	/* If called through call_into_lisp_first_time, %r15 becomes invalid
-	 * here, but we will not return in that case. */
-	push	%r15
-	mov	%rax,%r15
-#endif
-	/* FIXME x86 saves FPU state here */
-	PUSH_C_NONVOLATILE_REGS
-	push	%rdi	# args from C
-	push	%rsi	#
-	push	%rdx	#
-	movq	%rcx, THREAD_BASE_REG
-	pop	%rcx	# num args
-	pop	%rbx	# arg vector
-	pop	%rax	# function ptr/lexenv
-
-	# Why do we care what goes in unused argument-passing regs?
-	# These just seem like wasted instructions.
-	xor	%rdx,%rdx	# clear any descriptor registers
-	xor	%rdi,%rdi	# that we can't be sure we'll
-	xor	%rsi,%rsi	# initialise properly.  XX do r8-r15 too?
-	cmp	$2,%rcx
-	je	Ltwo
-	cmp	$1,%rcx
-	je	Lone
-	jl	Lzero
-	mov	16(%rbx),%rdx	# arg2
-Ltwo:	mov	8(%rbx),%rsi	# arg1
-Lone:	mov	0(%rbx),%rdi	# arg0
-Lzero:
-	shl	$(N_FIXNUM_TAG_BITS),%rcx	# (fixnumize num-args)
-	
-#ifdef LISP_FEATURE_NONSTOP_FOREIGN_CALL
-	mov     THREAD_SAVED_CSP_OFFSET(THREAD_BASE_REG), %r8
-        push    %r8
-        test    %r8, %r8
-        je      1f
-	movq     $0, THREAD_SAVED_CSP_OFFSET(THREAD_BASE_REG)
-1:
-#endif
-
-	/* Alloc new frame. */
-	push	%rbp            # Dummy for return address
-	push	%rbp		# fp in save location S1
-	mov	%rsp,%rbp	# The current sp marks start of new frame.
-Lcall:
-	LOAD_PIC_VAR(gc_card_mark, reg_NULL)
-	sub	NIL_CARDTABLE_DISP, reg_NULL
-	call	*CLOSURE_FUN_OFFSET(%rax)
-
-#ifndef LISP_FEATURE_TLS_BASED_MV_RETURN
-	/* If the function returned multiple values, the carry flag will be set.
-           Lose them */
-	jnc	LsingleValue
-	mov	%rbx, %rsp
-LsingleValue:
-#endif
-
-#ifdef LISP_FEATURE_NONSTOP_FOREIGN_CALL
-        pop    %r8
-        test   %r8, %r8
-        je     1f
-	movq   %r8, THREAD_SAVED_CSP_OFFSET(THREAD_BASE_REG)
-1:
-#endif
-
-	POP_C_NONVOLATILE_REGS
-
-/* FIXME Restore the NPX state. */
-
-	mov	%rdi,%rax	# c-val
-#ifdef SUPPORT_FOMIT_FRAME_POINTER
-	mov	%r15,%rbp	# orig rbp
-	pop	%r15		# orig r15
-	add	$8,%rsp		# no need for saved (overridden) rbp
-#else
-	leave
-#endif
-	ret
-	SIZE(GNAME(call_into_lisp_))
-
-	.text
-	.globl  GNAME(funcall_alien_callback)
-	TYPE(GNAME(funcall_alien_callback))
-	.align	align_16byte,0x90
-GNAME(funcall_alien_callback):
-/* Specialized call_into_lisp for callbacks
-   rdi index
-   rsi frame
-   rdx thread #+sb-thread
-*/
-
-	push	%rbp		# Save old frame pointer.
-	mov	%rsp,%rbp	# Establish new frame.
-
-	PUSH_C_NONVOLATILE_REGS
-#ifdef LISP_FEATURE_SB_THREAD
-        mov     %rdx, THREAD_BASE_REG
-#else
-        LOAD_PIC_VAR(all_threads, THREAD_BASE_REG)
-#endif
-        mov     $(2 << N_FIXNUM_TAG_BITS),%rcx
-
-#ifdef LISP_FEATURE_NONSTOP_FOREIGN_CALL
-        push    THREAD_SAVED_CSP_OFFSET(THREAD_BASE_REG)
-	movq    $0, THREAD_SAVED_CSP_OFFSET(THREAD_BASE_REG)
-#endif
-
-	/* Alloc new frame. */
-        push	%rbp            # Dummy for return address
-	push	%rbp		# fp in save location S1
-        mov	%rsp,%rbp
-	LOAD_PIC_VAR(gc_card_mark, reg_NULL)
-	sub	NIL_CARDTABLE_DISP, reg_NULL
-	LOAD_PIC_VAR(linkage_space, %rax)
-	call	*(8*ENTER_ALIEN_CALLBACK_fname_index)(%rax)
-
-#ifdef LISP_FEATURE_NONSTOP_FOREIGN_CALL
-	pop   THREAD_SAVED_CSP_OFFSET(THREAD_BASE_REG)
-#endif
-	POP_C_NONVOLATILE_REGS
-
-	leave
-
-	ret
-	SIZE(GNAME(funcall_alien_callback))
 
 /*
  * fun-end breakpoint magic

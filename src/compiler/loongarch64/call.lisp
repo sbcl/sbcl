@@ -94,7 +94,7 @@
 
 (define-vop (xep-allocate-frame)
   (:info start-lab)
-  (:temporary (:scs (non-descriptor-reg)) lip)
+  (:temporary (:sc any-reg :offset lip-offset) lip)
   (:temporary (:scs (descriptor-reg) :offset l0-offset) fn)
   (:generator 1
     ;; Make sure the function is aligned, and drop a label pointing to this
@@ -108,7 +108,8 @@
 
 (define-vop (xep-setup-sp)
   (:vop-var vop)
-  (:temporary (:sc unsigned-reg) tmp)
+  ;; A callback can have arguments in all the registers that PACK uses.
+  (:temporary (:sc unsigned-reg :offset t7-offset) tmp)
   (:generator 1
     (add-imm csp-tn cfp-tn (* n-word-bytes (sb-allocated-size 'control-stack)) 'xep-setup-sp tmp)
     (let ((nfp (current-nfp-tn vop)))

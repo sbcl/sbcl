@@ -166,3 +166,114 @@
   (loadw lexenv-tn lexenv-tn funcallable-instance-function-slot fun-pointer-lowtag)
   (loadw function lexenv-tn closure-fun-slot fun-pointer-lowtag)
   (inst jalr zero-tn function (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag)))
+
+;;;; Calls from C, see call-in.lisp
+
+(defun make-reg-tns (offsets)
+  (mapcar #'make-reg-tn offsets))
+
+(defun save-regs (regs float-regs base)
+  (save-to-stack regs base)
+  (save-to-stack float-regs base (* n-word-bytes (length regs)) t))
+
+(defun restore-regs (regs float-regs base)
+  (pop-from-stack regs base)
+  (pop-from-stack float-regs base (* n-word-bytes (length regs)) t))
+
+(defun saved-regs-size (regs float-regs)
+  (align-up (+ (* n-word-bytes (length regs)) (* 8 (length float-regs)))
+            (1+ +number-stack-alignment-mask+)))
+
+(defun push-regs (regs float-regs)
+  (inst subi nsp-tn nsp-tn (saved-regs-size regs float-regs))
+  (save-regs regs float-regs nsp-tn))
+
+(defun pop-regs (regs float-regs)
+  (restore-regs regs float-regs nsp-tn)
+  (inst addi nsp-tn nsp-tn (saved-regs-size regs float-regs)))
+
+(let ((regs (make-reg-tns c-saved-registers))
+      (float-regs (make-reg-tns c-saved-float-registers)))
+  (defun save-c-registers ()
+    (push-regs regs float-regs)
+    (inst addi nargs-tn nsp-tn (saved-regs-size regs float-regs))
+    (inst li null-tn nil-value))
+
+  (defun return-to-c (&optional callback)
+    (declare (ignore callback))
+    (pop-regs regs float-regs)
+    (inst jalr zero-tn ra-tn 0)))
+
+(defun load-current-thread (label)
+  (declare (ignorable label))
+  #+sb-thread
+  (progn
+    (load-symbol-value lip-tn current-thread-offset)
+    (inst add lip-tn lip-tn (make-reg-tn tp-offset))
+    (loadw thread-base-tn lip-tn)
+    (inst beq thread-base-tn zero-tn label)))
+
+;;; Call the function in LEXENV with NARGS arguments at CFP, or the callback at
+;;; offset LEXENV.
+(defun call-lisp (&optional callback)
+  (let ((fun (make-reg-tn l0-offset 'descriptor-reg)))
+    (when callback
+      (loop for offset from ca0-offset to ca7-offset
+            do (move (make-reg-tn (callback-register-offset offset)) (make-reg-tn offset)))
+      (initialize-boxed-regs (list lexenv-tn)))
+    (pseudo-atomic (nfp-tn :sync nil)
+      (set-up-lisp-context csp-tn ocfp-tn tmp-tn))
+    (cond (callback
+           (move cfp-tn csp-tn)
+           (load-symbol-value fun sb-alien::*alien-callback-functions*)
+           (inst add lip-tn fun lexenv-tn)
+           (loadw lexenv-tn lip-tn))
+          (t
+           (loop for arg in *register-arg-tns*
+                 for index from 0
+                 do (loadw arg cfp-tn index))))
+    (loadw fun lexenv-tn closure-fun-slot fun-pointer-lowtag)
+    (inst jalr ra-tn fun (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag))
+    (unless callback                    ; drop multiple values
+      (assemble ()
+        (inst blt nargs-tn zero-tn SINGLE-VALUE)
+        (move csp-tn ocfp-tn)
+        SINGLE-VALUE))
+    (pseudo-atomic (nfp-tn :sync nil)
+      (save-lisp-context csp-tn cfp-tn tmp-tn))
+    (if callback
+        (loop for i below 2
+              do (move (make-reg-tn (+ ca0-offset i)) (make-reg-tn (result-reg-offset i))))
+        (move (make-reg-tn ca0-offset) (first *register-arg-tns*)))))
+
+(defun load-function-arguments ()
+  (destructuring-bind (function args count thread)
+      (make-reg-tns (list ca0-offset ca1-offset ca2-offset ca3-offset))
+    (declare (ignorable thread))
+    #+sb-thread (move thread-base-tn thread)
+    (move lexenv-tn function)
+    (move cfp-tn args)
+    (inst slli nargs-tn count n-fixnum-tag-bits)
+    (initialize-boxed-regs (list lexenv-tn))))
+
+#+sb-thread
+(let ((regs (make-reg-tns (list* lexenv-offset nargs-offset
+                                 (loop for i from ca0-offset to ca7-offset collect i))))
+      (float-regs (make-reg-tns (loop for i from fa0-offset to fa7-offset collect i))))
+  (defun load-callback-registers ()
+    (inst subi nsp-tn nsp-tn 16)
+    (storew (make-reg-tn ca0-offset) nsp-tn)
+    (move thread-base-tn (make-reg-tn ca1-offset))
+    (move lip-tn (make-reg-tn ca0-offset))
+    (restore-regs regs float-regs lip-tn))
+
+  (defun store-callback-registers ()
+    (loadw lip-tn nsp-tn)
+    (inst addi nsp-tn nsp-tn 16)
+    (save-regs regs float-regs lip-tn))
+
+  (defun call-with-callback-registers (name)
+    (push-regs regs float-regs)
+    (move (make-reg-tn ca0-offset) nsp-tn)
+    (inst jal ra-tn (make-fixup name :foreign))
+    (pop-regs regs float-regs)))

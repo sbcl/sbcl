@@ -316,3 +316,145 @@
   uncontended
   (inst pop rax-tn))
 ) ; end PROGN
+
+;;;; Calls from C, see call-in.lisp
+
+(defun callback-regs ()
+  (append (list r11-tn r10-tn rax-tn)
+          (loop for offset in *c-call-register-arg-offsets*
+                collect (make-random-tn (sc-or-lose 'unsigned-reg) offset))
+          (loop for offset below 8
+                collect (make-random-tn (sc-or-lose 'double-reg) offset))))
+
+(defun store-callback-regs (base)
+  (loop for tn in (callback-regs)
+        for slot from 0
+        do (sc-case tn
+             (double-reg (inst movsd (ea (* slot n-word-bytes) base) tn))
+             (t (storew tn base slot)))))
+
+(defun load-callback-regs (base)
+  (loop for tn in (callback-regs)
+        for slot from 0
+        do (sc-case tn
+             (double-reg (inst movsd tn (ea (* slot n-word-bytes) base)))
+             (t (loadw tn base slot)))))
+
+(defun save-c-registers (&optional switch-stack)
+  ;; Without unwind info, debuggers look for these two instructions.
+  (inst push rbp-tn)
+  (inst mov rbp-tn rsp-tn)
+  (when switch-stack
+    (loadw rsp-tn rcx-tn thread-control-stack-end-slot))
+  (regs-pushlist rbx r12 r13 r14 r15)
+  #+win32
+  (progn
+    (regs-pushlist rdi rsi)
+    (inst sub rsp-tn 168)
+    ;; The stack isn't aligned after ARRANGE_RETURN_TO_C_FUNCTION.
+    (loop for offset from 6 to 15
+          for disp from 0 by 16
+          do (inst movups (ea disp rsp-tn)
+                   (make-random-tn (sc-or-lose 'double-reg) offset))))
+  (inst lea r10-tn (ea (+ 16 #+win32 32) rbp-tn)) ; past the space for registers
+  (inst mov null-tn (rip-relative-ea (make-fixup "gc_card_mark" :foreign-dataref)))
+  (inst mov null-tn (ea null-tn))
+  (inst sub null-tn nil-cardtable-disp))
+
+(defun return-to-c (&optional callback)
+  (declare (ignore callback))
+  #+win32
+  (progn
+    (loop for offset from 6 to 15
+          for disp from 0 by 16
+          do (inst movups (make-random-tn (sc-or-lose 'double-reg) offset)
+                   (ea disp rsp-tn)))
+    (inst add rsp-tn 168)
+    (regs-poplist rdi rsi))
+  (regs-poplist rbx r12 r13 r14 r15)
+  (inst leave)
+  (inst ret))
+
+(defun call-with-callback-registers (name &optional result)
+  (inst sub rsp-tn 136)
+  (store-callback-regs rsp-tn)
+  (inst mov rbx-tn rsp-tn)
+  (inst mov #-win32 rdi-tn #+win32 rcx-tn rsp-tn)
+  #+win32 (inst sub rsp-tn 40)          ; space for C to save its arguments
+  (inst call (make-fixup name :foreign))
+  (when result
+    (inst mov result rax-tn))
+  (load-callback-regs rbx-tn)
+  (inst lea rsp-tn (ea 136 rbx-tn)))
+
+(defun load-current-thread (label)
+  (declare (ignorable label))
+  #-sb-thread
+  (progn
+    (inst mov thread-tn (rip-relative-ea (make-fixup "all_threads" :foreign-dataref)))
+    (inst mov thread-tn (ea thread-tn)))
+  #+sb-thread
+  (progn
+    #+(and gcc-tls (not openbsd))
+    (progn
+      (inst mov rax-tn (static-symbol-value-ea 'current-thread-offset))
+      (inst mov thread-tn (ea #-darwin :fs #+darwin :gs rax-tn)))
+    #-(and gcc-tls (not openbsd))
+    (call-with-callback-registers "find_lisp_thread" thread-tn)
+    (inst test thread-tn thread-tn)
+    (inst jmp :z label)))
+
+;;; Call the function in RAX, or the callback at offset R11.
+(defun call-lisp (&optional callback)
+  #+(or sb-safepoint nonstop-foreign-call)
+  (assemble ()
+    (inst push (thread-slot-ea thread-saved-csp-offset))
+    (inst cmp :qword (ea rsp-tn) 0)
+    (inst jmp :e IN-LISP)
+    (inst mov :qword (thread-slot-ea thread-saved-csp-offset) 0)
+    IN-LISP)
+  (inst push rbp-tn)                    ; dummy for the return address
+  (inst push rbp-tn)
+  (inst mov rbp-tn rsp-tn)
+  (when callback
+    (inst mov rax-tn (static-symbol-value-ea 'sb-alien::*alien-callback-functions*))
+    (inst mov rax-tn (ea rax-tn r11-tn)))
+  (inst call (object-slot-ea rax-tn closure-fun-slot fun-pointer-lowtag))
+  (unless callback
+    #-tls-based-mv-return               ; drop multiple values
+    (inst cmov :c rsp-tn rbx-tn)
+    (inst mov rax-tn (first *register-arg-tns*)))
+  #+(or sb-safepoint nonstop-foreign-call)
+  (assemble ()
+    (inst pop rbx-tn)
+    (inst test rbx-tn rbx-tn)
+    (inst jmp :z IN-LISP)
+    (inst mov (thread-slot-ea thread-saved-csp-offset) rbx-tn)
+    IN-LISP))
+
+;;; RDI = function, RSI = vector of up to 3 arguments, EDX = how many, RCX = thread
+(defun load-function-arguments ()
+  (inst mov thread-tn rcx-tn)
+  (inst mov rax-tn rdi-tn)
+  (inst mov rbx-tn rsi-tn)
+  (inst mov :dword rcx-tn rdx-tn)
+  (mapc #'zeroize *register-arg-tns*)
+  (assemble ()
+    (loop for tn in *register-arg-tns*
+          for i from 0
+          do (inst cmp rcx-tn i)
+             (inst jmp :le CALL)
+             (loadw tn rbx-tn i))
+    CALL)
+  (inst shl rcx-tn n-fixnum-tag-bits))
+
+;;; RDI = frame, RSI = thread
+(defun load-callback-registers ()
+  (inst push rdi-tn)
+  (inst mov thread-tn rsi-tn)
+  (inst mov rbx-tn rdi-tn)
+  (load-callback-regs rbx-tn))
+
+(defun store-callback-registers ()
+  (inst pop rbx-tn)
+  (store-callback-regs rbx-tn))

@@ -291,54 +291,31 @@
               (t
                (inst lwz nsp-tn nsp-tn 0)))))))
 
-;;; Callback
+;;; Callbacks
 
-;;; The frame has the callee's linkage area (and parameter save area on
-;;; Darwin), the FP argument registers and r3-r10.
-(defconstant callback-fprs-offset #-darwin 8 #+darwin 56)
-(defconstant callback-gprs-offset (+ callback-fprs-offset (* #-darwin 8 #+darwin 13 8)))
-(defconstant callback-frame-size (align-up (+ callback-gprs-offset 32) 16))
+;;; Where ALIEN-CALLBACK-ENTRY puts the address of the caller's stack arguments.
+;;; It looks like a fixnum to the GC.
+(defun callback-stack-args-tn ()
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number l0-offset))
 
-;;; The offset in the frame of the register or caller's stack slot that
-;;; TN is wired to.
-(defun callback-frame-offset (tn)
-  (let ((offset (tn-offset tn)))
-    (ecase (sb-name (sc-sb (tn-sc tn)))
-      (float-registers (+ callback-fprs-offset (* (- offset 1) 8)))
-      (registers
-       (+ #-darwin callback-gprs-offset
-          ;; Use the caller's parameter save area, so that a 64-bit integer
-          ;; split between r10 and the stack is in one piece.
-          #+darwin (+ callback-frame-size 24)
-          (* (- offset nl0-offset) n-word-bytes)))
-      (non-descriptor-stack (+ callback-frame-size (* offset n-word-bytes))))))
+;;; ALIEN-CALLBACK-ENTRY moves the argument that C passes in FDEFN, where the
+;;; GC would take it for an object.
+(defun move-callback-argument-tn (tn)
+  (when (and (= (tn-offset tn) fdefn-offset)
+             (eq (sb-name (sc-sb (tn-sc tn))) 'registers))
+    (setf (tn-offset tn) nargs-offset))
+  tn)
 
 #-sb-xc-host
-(defun assemble-callback-wrapper (segment index saved-tns result-tns)
-  (let ((lr-save-offset (* #-darwin 1 #+darwin 2 n-word-bytes)))
-    (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset)))
+(defun assemble-callback-stub (segment index)
+  (let ((fun (make-random-tn (sc-or-lose 'any-reg) 12)))
+    (flet ((load-word (reg value)
+             (inst lis reg (ldb (byte 16 16) value))
+             (inst ori reg reg (ldb (byte 16 0) value))))
       (assemble (segment 'nil)
-        (inst mflr (reg 0))
-        (inst stw (reg 0) nsp-tn lr-save-offset)
-        (inst stwu nsp-tn nsp-tn (- callback-frame-size))
-        (dolist (tn saved-tns)
-          (let ((offset (callback-frame-offset tn)))
-            (sc-case tn
-              (single-reg (inst stfs tn nsp-tn offset))
-              (double-reg (inst stfd tn nsp-tn offset))
-              (t (inst stw tn nsp-tn offset)))))
-        (inst lr (reg 3) (fixnumize index))
-        (move (reg 4) nsp-tn)
-        (inst lr (reg 12) (callback_wrapper_trampoline))
-        (inst mtctr (reg 12))
-        (inst bctrl)
-        (dolist (tn result-tns)
-          (let ((offset (callback-frame-offset tn)))
-            (sc-case tn
-              (single-reg (inst lfs tn nsp-tn offset))
-              (double-reg (inst lfd tn nsp-tn offset))
-              (t (inst lwz tn nsp-tn offset)))))
-        (inst addi nsp-tn nsp-tn callback-frame-size)
-        (inst lwz (reg 0) nsp-tn lr-save-offset)
-        (inst mtlr (reg 0))
-        (inst blr)))))
+        (load-word nargs-tn index)
+        (load-word fun (+ (get-lisp-obj-address 'alien-callback-entry)
+                          (- (ash symbol-value-slot word-shift) other-pointer-lowtag)))
+        (loadw fun fun)
+        (inst mtctr fun)
+        (inst bctr)))))

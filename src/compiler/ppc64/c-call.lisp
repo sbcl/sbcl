@@ -73,12 +73,13 @@
   (let ((tn (float-arg state 'single-float single-reg-sc-number single-stack-sc-number)))
     #+big-endian
     (when (sc-is tn single-stack)
-      (setf tn (make-arg-tn-loader
-                (list tn)
-                (let ((offset (+ (tn-byte-offset tn) 4)))
+      (let ((offset (+ (tn-byte-offset tn) 4)))
+        (setf tn (make-arg-tn-loader
+                  (list tn)
                   (lambda (arg call block nsp)
                     (sb-c::vop store-single-float-arg call block
-                               (sb-c::lvar-tn call block arg) nsp offset))))))
+                               (sb-c::lvar-tn call block arg) nsp offset))
+                  offset))))
     tn))
 
 (define-alien-type-method (double-float :arg-tn) (type state)
@@ -225,71 +226,43 @@
             (t
              (inst ld nsp-tn nsp-tn 0))))))
 
-;;; Callback
+;;; Callbacks
 
-;;; The frame has the callee's linkage and parameter save areas, f1-f13
-;;; and r3-r10.
-(defconstant callback-frame-size
-  (align-up (* (+ +stack-frame-size+ 13 8) n-word-bytes) (1+ +stack-alignment-mask+)))
+;;; Where ALIEN-CALLBACK-ENTRY puts the address of the caller's stack arguments.
+;;; It looks like a fixnum to the GC.
+(defun callback-stack-args-tn ()
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number l0-offset))
 
-;;; The offset in the frame of the register or caller's stack slot that
-;;; TN is wired to.
-(defun callback-frame-offset (tn)
-  (let ((offset (tn-offset tn)))
-    (ecase (sb-name (sc-sb (tn-sc tn)))
-      (float-registers (* (+ +stack-frame-size+ (- offset 1)) n-word-bytes))
-      (registers (* (+ +stack-frame-size+ 13 (- offset nl0-offset)) n-word-bytes))
-      (non-descriptor-stack
-       (+ callback-frame-size (* offset n-word-bytes)
-          #+big-endian (if (sc-is tn single-stack) 4 0))))))
+;;; ALIEN-CALLBACK-ENTRY moves the argument that C passes in FDEFN, where the
+;;; GC would take it for an object.
+(defun move-callback-argument-tn (tn)
+  (when (and (= (tn-offset tn) fdefn-offset)
+             (eq (sb-name (sc-sb (tn-sc tn))) 'registers))
+    (setf (tn-offset tn) nargs-offset))
+  tn)
 
 #-sb-xc-host
-(progn
-(defun assemble-callback-wrapper (segment index saved-tns result-tns)
-  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset))
-         ;; The LR macro would put a big constant in the code header.
-         (load-word (reg value)
-           (inst lis reg (ldb (byte 16 16) value))
-           (inst ori reg reg (ldb (byte 16 0) value))))
-    (assemble (segment 'nil)
-      ;; The function descriptor, which FIXUP-CALLBACK-WRAPPER fills in.
-      #+ppc64-elfv1 (dotimes (i 6) (inst nop))
-      (inst mflr (reg 0))
-      (inst std (reg 0) nsp-tn (* 2 n-word-bytes))
-      (inst stdu nsp-tn nsp-tn (- callback-frame-size))
-      (dolist (tn saved-tns)
-        (let ((offset (callback-frame-offset tn)))
-          (sc-case tn
-            (single-reg (inst stfs tn nsp-tn offset))
-            (double-reg (inst stfd tn nsp-tn offset))
-            (t (inst std tn nsp-tn offset)))))
-      (load-word (reg 3) (fixnumize index))
-      (move (reg 4) nsp-tn)
-      (load-word (reg 12) (callback_wrapper_trampoline))
-      #+ppc64-elfv1
-      (progn
-        (inst ld (reg 2) (reg 12) 8)
-        (inst ld (reg 12) (reg 12) 0))
-      (inst mtctr (reg 12))
-      (inst bctrl)
-      (dolist (tn result-tns)
-        (let ((offset (callback-frame-offset tn)))
-          (sc-case tn
-            (single-reg (inst lfs tn nsp-tn offset))
-            (double-reg (inst lfd tn nsp-tn offset))
-            (t (inst ld tn nsp-tn offset)))))
-      (inst addi nsp-tn nsp-tn callback-frame-size)
-      (inst ld (reg 0) nsp-tn (* 2 n-word-bytes))
-      (inst mtlr (reg 0))
-      (inst blr))))
+(defun assemble-callback-stub (segment index)
+  (let ((fun (make-random-tn (sc-or-lose 'any-reg) 12)))
+    (flet ((load-word (reg value)
+             ;; The LR macro would put a big constant in the code header.
+             (inst lis reg (ldb (byte 16 16) value))
+             (inst ori reg reg (ldb (byte 16 0) value))))
+      (assemble (segment 'nil)
+        ;; The function descriptor, which FIXUP-CALLBACK-STUB fills in.
+        #+ppc64-elfv1 (dotimes (i 6) (inst nop))
+        (load-word nargs-tn index)
+        (load-word fun (+ (get-lisp-obj-address 'alien-callback-entry)
+                          (- (ash symbol-value-slot word-shift) other-pointer-lowtag)))
+        (loadw fun fun)
+        (inst mtctr fun)
+        (inst bctr)))))
 
-;;; Only the address in the descriptor matters, as the wrapper doesn't use
-;;; the TOC or environment pointers.
-#+ppc64-elfv1
-(defun fixup-callback-wrapper (segment vector)
-  (declare (ignore segment))
+;;; The stub doesn't use the TOC or environment pointers of the descriptor.
+#+(and ppc64-elfv1 (not sb-xc-host))
+(defun fixup-callback-stub (vector)
   (let ((sap (vector-sap vector)))
-    (setf (sap-ref-64 sap 0) (+ (sap-int sap) 24)))))
+    (setf (sap-ref-64 sap 0) (+ (sap-int sap) 24))))
 
 ;;; For (CAS SAP-REF-{8,16,32})
 (defknown sign-extend ((signed-byte 64) t) fixnum

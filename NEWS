@@ -1,8 +1,10 @@
 ;;;; -*- coding: utf-8; fill-column: 78 -*-
 
 changes relative to sbcl 2.7.0:
-  * platform support: alien callbacks are now supported on loongarch and
-    sparc. All platforms are now supported.
+  * platform support: alien callables (a.k.a. callbacks) are now supported on
+    loongarch and sparc. All platforms are now supported.
+  * optimization: alien callables are now 2x faster on all backends, and 10x
+    faster on 32-bit x86.
 
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and

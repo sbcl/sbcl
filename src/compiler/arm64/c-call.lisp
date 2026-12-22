@@ -665,43 +665,25 @@
                              +number-stack-alignment-mask+)))
         (inst add nsp-tn nsp-tn (add-sub-immediate delta))))))
 
-;;; Callback
-
-;;; The frame has x0-x8, d0-d7, and the saved x29 and x30.
-(defconstant callback-frame-size 160)
-(defconstant callback-stack-args-offset callback-frame-size)
-
-;;; The offset in the frame of the register or caller's stack slot that
-;;; TN is wired to.
-(defun callback-frame-offset (tn)
-  (let ((offset (* (tn-offset tn) n-word-bytes)))
-    (ecase (sb-name (sc-sb (tn-sc tn)))
-      (registers offset)
-      (float-registers (+ 80 offset))
-      (non-descriptor-stack (+ callback-stack-args-offset offset)))))
+;;; Callbacks
 
 (defun struct-return-pointer-tn ()
-  (make-random-tn (sc-or-lose 'sap-reg) 8))
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number nl8-offset))
+
+;;; Where ALIEN-CALLBACK-ENTRY puts the address of the caller's stack arguments.
+(defun callback-stack-args-tn ()
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number nargs-offset))
 
 #-sb-xc-host
-(defun assemble-callback-wrapper (segment index saved-tns result-tns)
-  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset))
-         (slot (tn) (@ nsp-tn (callback-frame-offset tn))))
+(defun assemble-callback-stub (segment index)
+  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset)))
     (assemble (segment 'nil)
       ;; Reserve 8 bytes before the entrypoint for a KCFI type ID,
       ;; optionally filled in before passing to foreign code.
       (inst nop) (inst nop)
-      (inst sub nsp-tn nsp-tn callback-frame-size)
-      (inst stp (reg 29) lr-tn (@ nsp-tn 144))
-      (inst add (reg 29) nsp-tn 144)
-      (dolist (tn saved-tns)
-        (inst str tn (slot tn)))
-      (load-immediate-word (reg 0) (fixnumize index))
-      (inst mov-sp (reg 1) nsp-tn)
-      (load-immediate-word (reg 3) (callback_wrapper_trampoline))
-      (inst blr (reg 3))
-      (dolist (tn result-tns)
-        (inst ldr tn (slot tn)))
-      (inst ldp (reg 29) lr-tn (@ nsp-tn 144))
-      (inst add nsp-tn nsp-tn callback-frame-size)
-      (inst ret))))
+      (load-immediate-word (reg 17) index)
+      (load-immediate-word (reg 16) (+ (get-lisp-obj-address 'alien-callback-entry)
+                                       (- (ash symbol-value-slot word-shift)
+                                          other-pointer-lowtag)))
+      (inst ldr (reg 16) (@ (reg 16)))
+      (inst br (reg 16)))))

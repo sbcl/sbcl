@@ -697,9 +697,6 @@
      (emit-error-break sb-assem::*current-vop* cerror-trap (error-number-or-lose 'sb-kernel::mprint-error)
                        (list ,value))))
 
-(defmacro callback_wrapper_trampoline ()
-    '(foreign-symbol-address "callback_wrapper_trampoline"))
-
 #+(or arm64 x86-64)
 (defun 128-reg-parts (x)
   (sc-case x

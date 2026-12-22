@@ -857,82 +857,30 @@ Floats are passed in integer registers."
 
 ;;; Callbacks
 
-;;; The frame has the 6 integer argument registers, RAX and XMM0-7. The
-;;; saved RBP and the return address are above it.
-#-win32
-(progn
-(defconstant callback-frame-size 128)
-(defconstant callback-stack-args-offset (+ callback-frame-size 16)))
-
-;;; The frame starts with the return address. The caller's shadow zone
-;;; above it is for the argument registers. CALLBACK_WRAPPER_TRAMPOLINE
-;;; expects the saved RBP just below the frame.
-#+win32
-(defconstant callback-stack-args-offset 40)
-
-;;; The offset in the frame of the register or caller's stack slot that
-;;; TN is wired to.
-(defun callback-frame-offset (tn)
-  (let ((offset (tn-offset tn)))
-    (ecase (sb-name (sc-sb (tn-sc tn)))
-      (registers
-       (let ((arg (position offset *c-call-register-arg-offsets*)))
-         #-win32 (if arg (* arg n-word-bytes) 48)
-         #+win32 (if arg (* (1+ arg) n-word-bytes) 8)))
-      (float-registers
-       (+ #-win32 64 #+win32 8 (* offset 8)))
-      (stack (+ callback-stack-args-offset (* offset n-word-bytes))))))
-
 (defun struct-return-pointer-tn ()
-  (make-random-tn (sc-or-lose 'sap-reg) (first *c-call-register-arg-offsets*)))
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number
+                  (first *c-call-register-arg-offsets*)))
+
+;;; Where ALIEN-CALLBACK-ENTRY puts the address of the caller's stack arguments.
+(defun callback-stack-args-tn ()
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number r10-offset))
 
 #-sb-xc-host
-(defun assemble-callback-wrapper (segment index saved-tns result-tns)
-  (flet ((slot (tn)
-           #-win32 (ea (callback-frame-offset tn) rsp-tn)
-           #+win32 (ea (+ 8 (callback-frame-offset tn)) rbp-tn)))
-    (assemble (segment 'nil)
-      ;; Reserve 8 bytes before the entrypoint for a KCFI type ID,
-      ;; optionally filled in before passing to foreign code.
-      (emit-long-nop segment 8)
-      (inst push rbp-tn)
-      (inst mov rbp-tn rsp-tn)
-      (inst sub rsp-tn #-win32 callback-frame-size #+win32 32)
-      (dolist (tn saved-tns)
-        (sc-case tn
-          (single-reg (inst movss (slot tn) tn))
-          (double-reg (inst movsd (slot tn) tn))
-          (t (inst mov (slot tn) tn))))
-      #-win32
-      (progn
-        (inst mov rdi-tn (fixnumize index))
-        (inst mov rsi-tn rsp-tn))
-      #+win32
-      (progn
-        (inst mov rcx-tn (fixnumize index))
-        (inst lea rdx-tn (ea 8 rbp-tn)))
-      ;; Technically this fixup should have an optional arg of
-      ;;  (- (ASH SYMBOL-VALUE-SLOT WORD-SHIFT) OTHER-POINTER-LOWTAG)
-      ;; but as the fixup is hand-crafted anyway, it doesn't matter.
-      (inst call (rip-relative-ea (make-fixup 'callback-wrapper-trampoline :immobile-symbol)))
-      (dolist (tn result-tns)
-        (sc-case tn
-          (single-reg (inst movss tn (slot tn)))
-          (double-reg (inst movsd tn (slot tn)))
-          (t (inst mov tn (slot tn)))))
-      (inst leave)
-      (inst ret))))
+(defun assemble-callback-stub (segment index)
+  (assemble (segment 'nil)
+    ;; Reserve 8 bytes before the entrypoint for a KCFI type ID,
+    ;; optionally filled in before passing to foreign code.
+    (emit-long-nop segment 8)
+    (inst mov r11-tn index)
+    ;; FIXUP-CALLBACK-STUB fills in the displacement.
+    (inst jmp (rip-relative-ea (make-fixup 'alien-callback-entry :immobile-symbol)))))
 
+;;; The jump at the end of the stub is relative because static space can be
+;;; relocated.
 #-sb-xc-host
-(defun fixup-callback-wrapper (segment vector)
-  ;; This is an ad-hoc substitute for the general fixup logic, due to
-  ;; absence of a code component. Even the machine-dependent part is not
-  ;; useful since it wants to call CODE-INSTRUCTIONS.
-  (let ((note (car (sb-assem::segment-fixup-notes segment))))
-    (aver (eq (fixup-note-kind note) :rel32))
-    ;; +4 is because RIP-relative EA is relative to following instruction
-    (let* ((pc (sap+ (vector-sap vector) (+ (fixup-note-position note) 4)))
-           (fixup (fixup-note-fixup note))
-           (ea (+ nil-value (ea-disp (static-symbol-value-ea (fixup-name fixup))))))
-      (setf (signed-sap-ref-32 (vector-sap vector) (fixup-note-position note))
-            (sap- (int-sap ea) pc)))))
+(defun fixup-callback-stub (vector)
+  (let ((end (sap+ (vector-sap vector) (length vector))))
+    (setf (signed-sap-ref-32 end -4)
+          (sap- (int-sap (+ (get-lisp-obj-address 'alien-callback-entry)
+                            (- (ash symbol-value-slot word-shift) other-pointer-lowtag)))
+                end))))

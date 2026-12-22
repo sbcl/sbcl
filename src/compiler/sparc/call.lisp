@@ -92,7 +92,7 @@
   ;; does not know that it is, and if TEMP collides NARGS and
   ;; COMPUTE-CODE-FROM-LIP needs TEMP then we run into trouble very
   ;; quickly.
-  (:temporary (:scs (non-descriptor-reg) :offset nl5-offset) temp)
+  (:temporary (:scs (non-descriptor-reg) :offset cfunc-offset) temp)
   (:generator 1
     ;; Make sure the function is aligned, and drop a label pointing to this
     ;; function header.

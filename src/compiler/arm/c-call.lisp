@@ -304,50 +304,20 @@
     (:generator 1
       (inst fmsr single bits))))
 
-;;; Callback
+;;; Callbacks
 
-;;; The frame has d0-d7, LR and r0-r3.
-(defconstant callback-frame-size 88)
+;;; Where ALIEN-CALLBACK-ENTRY puts the address of the caller's stack arguments.
+;;; It looks like a fixnum to the GC.
+(defun callback-stack-args-tn ()
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number r8-offset))
 
-;;; The offset in the frame of the register or caller's stack slot that
-;;; TN is wired to.
-(defun callback-frame-offset (tn)
-  (let ((offset (tn-offset tn)))
-    (ecase (sb-name (sc-sb (tn-sc tn)))
-      (float-registers (* offset n-word-bytes))
-      ;; :ARG-TN has the registers call_into_c moves to r0-r3.
-      (registers (+ 72 (* (loop for i below +max-register-args+
-                                when (= (register-args-offset i) offset) return i)
-                          n-word-bytes)))
-      (non-descriptor-stack (+ callback-frame-size (* offset n-word-bytes))))))
-
+;;; C has only one register for this, so the index goes on the stack.
 #-sb-xc-host
-(defun assemble-callback-wrapper (segment index saved-tns result-tns)
-  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset)))
-    (assemble (segment 'nil)
-      (inst sub nsp-tn nsp-tn callback-frame-size)
-      (inst str lr-tn (@ nsp-tn 64))
-      (dolist (tn saved-tns)
-        (let ((offset (callback-frame-offset tn)))
-          (sc-case tn
-            (single-reg (inst fsts tn (@ nsp-tn offset)))
-            (double-reg (inst fstd tn (@ nsp-tn offset)))
-            (t (inst str (reg (floor (- offset 72) n-word-bytes)) (@ nsp-tn offset))))))
-      (load-immediate-word (reg 0) (fixnumize index))
-      (inst mov (reg 1) nsp-tn)
-      ;; Jump to the address in the linkage table entry, because the code
-      ;; in the entry uses NFP-TN, which C expects to be preserved.
-      (load-immediate-word (reg 3) (callback_wrapper_trampoline))
-      (inst ldr (reg 3) (@ (reg 3) 12))
-      (inst blx (reg 3))
-      ;; :RESULT-TN has the registers call_into_c moves r0 and r1 to.
-      (loop for tn in result-tns
-            for reg from 0
-            for offset = (callback-frame-offset tn) then (+ offset n-word-bytes)
-            do (sc-case tn
-                 (single-reg (inst flds tn (@ nsp-tn offset)))
-                 (double-reg (inst fldd tn (@ nsp-tn offset)))
-                 (t (inst ldr (reg reg) (@ nsp-tn offset)))))
-      (inst ldr lr-tn (@ nsp-tn 64))
-      (inst add nsp-tn nsp-tn callback-frame-size)
-      (inst bx lr-tn))))
+(defun assemble-callback-stub (segment index)
+  (assemble (segment 'nil)
+    (load-immediate-word nargs-tn index)
+    (inst str nargs-tn (@ nsp-tn -8 :pre-index))
+    (load-immediate-word nargs-tn
+                         (+ (get-lisp-obj-address 'alien-callback-entry)
+                            (- (ash symbol-value-slot word-shift) other-pointer-lowtag)))
+    (inst ldr pc-tn (@ nargs-tn))))

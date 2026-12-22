@@ -321,40 +321,26 @@
               delta)))
     (load-symbol-value result *alien-stack-pointer*)))
 
-;;; Callback
+;;; Callbacks
 
-;;; The frame has the result, which is all that isn't on the caller's
-;;; stack. The saved EBP and the return address are above it.
-(defun callback-frame-offset (tn)
-  (ecase (sb-name (sc-sb (tn-sc tn)))
-    (stack (+ 16 (* (tn-offset tn) n-word-bytes)))
-    ((registers float-registers) 0)))
+;;; Where ALIEN-CALLBACK-ENTRY puts the address of the arguments.
+(defun callback-stack-args-tn ()
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number edx-offset))
+
+;;; A callback returns this in ECX to tell ALIEN-CALLBACK-ENTRY how to return:
+;;; twice the number of words to pop, plus 1 if the result is in FR0.
+(defun callback-exit-code (type)
+  (logior (if (alien-float-type-p (alien-fun-type-result-type type)) 1 0)
+          (if (eq (sb-alien::alien-fun-type-convention type) :stdcall)
+              (* 2 (loop for arg-type in (alien-fun-type-arg-types type)
+                         sum (ceiling (alien-type-bits arg-type) n-word-bits)))
+              0)))
+
+(defun callback-exit-code-tn ()
+  (make-wired-tn* 'unsigned-byte-32 unsigned-reg-sc-number ecx-offset))
 
 #-sb-xc-host
-(defun assemble-callback-wrapper (segment index saved-tns result-tns type)
-  (aver (null saved-tns))
-  (flet ((slot (index)
-           (make-ea :dword :base ebp-tn :disp (+ -8 (* index n-word-bytes)))))
-    (assemble (segment 'nil)
-      (inst push ebp-tn)
-      (inst mov ebp-tn esp-tn)
-      ;; Make room for the frame, and align ESP to 16 bytes at the call.
-      (inst sub esp-tn 16)
-      (inst lea eax-tn (slot 0))
-      (inst push eax-tn)
-      (inst push (fixnumize index))
-      (inst mov eax-tn (callback_wrapper_trampoline))
-      (inst call eax-tn)
-      (loop for tn in result-tns
-            for i from 0
-            do (sc-case tn
-                 (single-reg (inst fld (slot i)))
-                 (double-reg (inst fldd (slot i)))
-                 (t (inst mov tn (slot i)))))
-      (inst mov esp-tn ebp-tn)
-      (inst pop ebp-tn)
-      (inst ret (if (eq (sb-alien::alien-fun-type-convention type) :stdcall)
-                    (loop for arg-type in (alien-fun-type-arg-types type)
-                          sum (* n-word-bytes
-                                 (ceiling (alien-type-bits arg-type) n-word-bits)))
-                    0)))))
+(defun assemble-callback-stub (segment index)
+  (assemble (segment 'nil)
+    (inst mov eax-tn index)
+    (inst jmp (make-ea-for-symbol-value alien-callback-entry))))

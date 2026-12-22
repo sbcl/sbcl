@@ -85,7 +85,7 @@
 
 (define-vop (xep-allocate-frame)
   (:info start-lab)
-  (:temporary (:scs (non-descriptor-reg) :offset nl6-offset) temp)
+  (:temporary (:scs (non-descriptor-reg) :offset cfunc-offset) temp)
   (:generator 1
     ;; Make sure the function is aligned, and drop a label pointing to this
     ;; function header.

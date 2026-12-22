@@ -68,6 +68,25 @@ extern uword_t immobile_space_lower_bound, immobile_space_max_offset;
 extern uword_t immobile_range_1_max_offset, immobile_range_2_min_offset;
 #endif
 extern uword_t asm_routines_start, asm_routines_end;
+/// Function pointer to a routine in *runtime-asm-routines*, which is a CALL_IN
+/// function
+#ifdef LISP_FEATURE_X86_64
+# define CALL_IN __attribute__((sysv_abi))
+#else
+# define CALL_IN
+#endif
+#ifdef LISP_FEATURE_PPC64_ELFV1
+/// C calls a function through its descriptor, and assumes that the descriptor
+/// never changes.
+static inline uword_t hide_descriptor(uword_t (*descriptor)[3]) {
+    asm("" : "+r" (descriptor) : "m" (*descriptor));
+    return (uword_t)descriptor;
+}
+#define ASM_ROUTINE(symbol) \
+    hide_descriptor(&(uword_t[3]){asm_routines_start + SYMBOL(symbol)->value})
+#else
+#define ASM_ROUTINE(symbol) (asm_routines_start + SYMBOL(symbol)->value)
+#endif
 extern int gc_card_table_nbits;
 
 static inline lispobj points_to_asm_code_p(uword_t ptr) {

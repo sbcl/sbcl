@@ -54,6 +54,26 @@ __attribute__((optimize("O2")))
 #endif
 int unsigned_int_is_max(unsigned int x) { return x == 0xffffffffu; }
 
+// Count the values that change during a call to F. Only optimized code keeps
+// them in registers.
+#ifdef __GNUC__
+__attribute__((optimize("O2")))
+#endif
+int values_changed_by_callback(unsigned int (*f)(void))
+{
+    volatile double doubles[12];
+    volatile long longs[12];
+    int i, changed = 0;
+    for (i = 0; i < 12; i++) { doubles[i] = i + 0.5; longs[i] = i + 100; }
+#define EACH(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11)
+#define LOAD(n) double d##n = doubles[n]; long l##n = longs[n];
+#define COMPARE(n) changed += (d##n != doubles[n]) + (l##n != longs[n]);
+    EACH(LOAD)
+    f();
+    EACH(COMPARE)
+    return changed;
+}
+
 // The integers need all the integer argument registers on ARM.
 int wrong_double_and_ints(double a, int b, int c, int d, int e)
 {

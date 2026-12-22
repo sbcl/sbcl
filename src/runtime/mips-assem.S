@@ -20,7 +20,6 @@
 
 #include "genesis/sbcl.h"
 #include "lispregs.h"
-#include "genesis/closure.h"
 #include "genesis/static-symbols.h"
 #include "genesis/symbol.h"
 
@@ -112,116 +111,6 @@ symbol:
 	.set	reorder
 
 	.text
-
-/*
- * Function to transfer control into lisp.
- */
-#define framesize 16*4
-	NESTED(call_into_lisp, framesize, ra)
-	.set	noreorder
-	.cpload t9
-	.set	reorder
-	subu	sp, framesize
-
-	/* Save all the C regs. */
-	.mask	0xc0ff0000, -8
-	sw	ra, framesize-8(sp)
-	sw	s8, framesize-12(sp)
-	sw	$gp, framesize-16(sp)
-	/* No .cprestore, we don't want automatic gp restoration. */
-	sw	s7, framesize-20(sp)
-	sw	s6, framesize-24(sp)
-	sw	s5, framesize-28(sp)
-	sw	s4, framesize-32(sp)
-	sw	s3, framesize-36(sp)
-	sw	s2, framesize-40(sp)
-	sw	s1, framesize-44(sp)
-	sw	s0, framesize-48(sp)
-
-	li	reg_NIL, NIL
-
-	/* Clear unsaved boxed descriptor regs */
-	li	reg_FDEFN, 0		# t6
-	li	reg_L1, 0		# t8
-
-	BEGIN_PSEUDO_ATOMIC
-
-	/* Load the rest of the LISP state. */
-	lw	reg_BSP, current_binding_stack_pointer
-	lw	reg_CSP, current_control_stack_pointer
-	lw	reg_OCFP, current_control_frame_pointer
-
-	END_PSEUDO_ATOMIC(reg_NL4)
-
-	/* Pass in args */
-	move	reg_LEXENV, a0
-	move	reg_CFP, a1
-	sll	reg_NARGS, a2, 2
-	lw	reg_A0, 0(reg_CFP)
-	lw	reg_A1, 4(reg_CFP)
-	lw	reg_A2, 8(reg_CFP)
-	lw	reg_A3, 12(reg_CFP)
-	lw	reg_A4, 16(reg_CFP)
-	lw	reg_A5, 20(reg_CFP)
-
-	/* Indirect closure */
-	lw	reg_CODE, CLOSURE_FUN_OFFSET(reg_LEXENV)
-
-	addu	reg_LIP, reg_CODE, SIMPLE_FUN_INSTS_OFFSET
-
-	/* Mark us as in Lisp land. */
-	sw	zero, foreign_function_call_active
-	lw	reg_CARDBASE, gc_card_mark
-
-	/* Jump into lisp land. */
-	jalr	reg_LRA, reg_LIP
-        nop
-
-	/* Multiple value return spot, clear stack. */
-	move	reg_CSP, reg_OCFP
-	nop
-
-	/* Single value return spot. */
-
-	/* Nested lisp -> C calls may have clobbered gp. */
-	lw	$gp, framesize-16(sp)
-
-	/* Mark us as in C land. */
-	sw	reg_CSP, foreign_function_call_active
-
-	BEGIN_PSEUDO_ATOMIC
-
-	/* Save LISP state. */
-	sw	reg_BSP, current_binding_stack_pointer
-	sw	reg_CSP, current_control_stack_pointer
-	sw	reg_CFP, current_control_frame_pointer
-
-	END_PSEUDO_ATOMIC(reg_NL4)
-
-	/* Pass one return value back to C land. For a 64bit value, we may
-	   need to clobber v1 aka reg_NL4. */
-	move	v0, reg_A0	# reg_CFUNC
-	move	v1, reg_A1	# reg_NL4
-
-	/* Restore C regs */
-	lw	ra, framesize-8(sp)
-	lw	s8, framesize-12(sp)
-	lw	s7, framesize-20(sp)
-	lw	s6, framesize-24(sp)
-	lw	s5, framesize-28(sp)
-	lw	s4, framesize-32(sp)
-	lw	s3, framesize-36(sp)
-	lw	s2, framesize-40(sp)
-	lw	s1, framesize-44(sp)
-	lw	s0, framesize-48(sp)
-
-	/* Restore C stack. */
-	addu	sp, framesize
-
-	/* Back we go. */
-	jr	ra
-
-	END(call_into_lisp)
 
 /*
  * Transfering control from Lisp into C

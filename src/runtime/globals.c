@@ -129,6 +129,9 @@ unsigned int text_space_size;
 
 #ifdef LISP_FEATURE_GCC_TLS
 __thread struct thread *current_thread;
+#ifdef LISP_FEATURE_DARWIN
+pthread_key_t current_thread_key;
+#endif
 #elif defined LISP_FEATURE_SB_THREAD && !defined LISP_FEATURE_WIN32
 pthread_key_t current_thread = 0;
 #endif

@@ -36,22 +36,42 @@
 (defun alien-callback-index (alien)
   (position alien *alien-callbacks* :test #'eq))
 
-(defun invalid-alien-callback (&rest arguments)
-  (declare (ignore arguments))
-  (error "Invalid alien callback called."))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+(defun parse-alien-fun-type (result-type typed-lambda-list env)
+  (parse-alien-type
+   `(function ,result-type ,@(mapcar #'second typed-lambda-list))
+   env)))
+
+(defmacro alien-lambda2 (result-type typed-lambda-list &body body
+                                                       &environment env)
+  ;; LET keeps EVAL from calling the function below.
+  `(let ()
+     (sb-c::alien-callback ',(parse-alien-fun-type result-type typed-lambda-list env)
+                           (lambda ,(mapcar #'first typed-lambda-list) ,@body))))
+
+;;; Only interpreted code calls this, the compiler transforms it.
+(defun sb-c::alien-callback (type function)
+  (let ((args (make-gensym-list (length (alien-fun-type-arg-types type))))
+        (doc (documentation function 'function)))
+    (funcall (compile nil `(lambda (function)
+                             (sb-c::%alien-callback
+                              ,type (lambda ,args
+                                      ,@(and doc (list doc))
+                                      (funcall (the function function) ,@args)))))
+             function)))
+
+(defglobal *invalid-alien-callback*
+    (alien-lambda2 void () (error "Invalid alien callback called.")))
 
 (define-load-time-global *alien-callback-functions*
-    (make-array 32 :fill-pointer 0 :adjustable t
-                :initial-element #'invalid-alien-callback)
-  "An array of Lisp callback functions associated to aliens of the same index.")
+    (make-array 32 :initial-element *invalid-alien-callback*)
+  "A vector of Lisp callback functions associated to aliens of the same index.")
 
 (defun alien-callback-function (alien)
   (let ((index (alien-callback-index alien)))
     (and index (aref *alien-callback-functions* index))))
 
-(define-load-time-global *free-alien-callback-indices*
-    (make-hash-table :test #'equal)
-  "A cache of free alien callback indices keyed by type specifier.")
+(define-load-time-global *free-alien-callback-indices* nil)
 
 (defun adjustable-sap (sap)
   #+x86-64
@@ -62,84 +82,66 @@
                      (sap- sap (int-sap sb-vm:static-space-start)))))
   sap)
 
-(defun make-callback-wrapper (index type)
-  (let* ((segment (assemble-callback index type))
-         (buffer (sb-assem:segment-buffer segment))
-         (vector #-darwin-jit
-                 (make-static-vector (length buffer)
-                                     :element-type '(unsigned-byte 8)
-                                     :initial-contents buffer)
-                 #+darwin-jit
-                 (sb-vm::make-static-code-vector (length buffer) buffer)))
-    #+(or ppc64-elfv1 x86-64) (sb-vm::fixup-callback-wrapper segment vector)
-    #-(or x86 x86-64)
-    (alien-funcall (extern-alien "os_flush_icache"
-                                 (function void system-area-pointer unsigned-long))
-                   (vector-sap vector) (length buffer))
-    vector))
+(defun make-callback-stub (index)
+  (let ((segment (sb-assem:make-segment)))
+    ;; The runtime wants the offset of the function in the vector.
+    (sb-vm::assemble-callback-stub
+     segment (- (ash (+ index sb-vm:vector-data-offset) sb-vm:word-shift)
+                sb-vm:other-pointer-lowtag))
+    (sb-assem:finalize-segment segment)
+    (let* ((buffer (sb-assem:segment-buffer segment))
+           (vector #-darwin-jit
+                   (make-static-vector (length buffer)
+                                       :element-type '(unsigned-byte 8)
+                                       :initial-contents buffer)
+                   #+darwin-jit
+                   (sb-vm::make-static-code-vector (length buffer) buffer)))
+      #+(or x86-64 ppc64-elfv1) (sb-vm::fixup-callback-stub vector)
+      #-(or x86 x86-64)
+      (alien-funcall (extern-alien "os_flush_icache"
+                                   (function void system-area-pointer unsigned-long))
+                     (vector-sap vector) (length buffer))
+      ;; The vector is static, so sap-taking is safe.
+      ;; Skip 8 bytes for KCFI type ID on 2 supported architectures.
+      (adjustable-sap (sap+ (vector-sap vector) (or #+(or arm64 x86-64) 8 0))))))
 
-(defun %alien-callback-alien (alien-fun-type specifier function)
-  (let ((free-indices (gethash specifier *free-alien-callback-indices*)))
-    (cond
-      (free-indices
-       (let ((index (pop (gethash specifier *free-alien-callback-indices*))))
-         (setf (aref *alien-callback-functions* index) function)
-         (aref *alien-callbacks* index)))
-      (t
-       (let* ((index (fill-pointer *alien-callback-functions*))
-              (wrapper (make-callback-wrapper index alien-fun-type))
-              ;; The wrapper is static, so sap-taking is safe.
-              ;; Skip 8 bytes for KCFI type ID on 2 supported architectures.
-              (sap (sap+ (vector-sap wrapper)
-                         (or #+(or arm64 x86-64) 8 0))))
-         (vector-push-extend function *alien-callback-functions*)
-         (let ((alien (%sap-alien (adjustable-sap sap) alien-fun-type)))
-           (vector-push-extend alien *alien-callbacks*)
-           alien))))))
-
-(defun enter-alien-callback (index frame)
-  (declare (optimize speed (safety 0)))
-  (funcall (truly-the function
-                      (svref (sb-kernel:%array-data *alien-callback-functions*)
-                             index))
-           frame))
+(defun %alien-callback-alien (type function)
+  (let ((index (pop *free-alien-callback-indices*)))
+    (cond (index
+           (setf (aref *alien-callback-functions* index) function
+                 (aref *alien-callbacks* index)
+                 (%sap-alien (alien-sap (aref *alien-callbacks* index)) type)))
+          (t
+           (let* ((index (fill-pointer *alien-callbacks*))
+                  (alien (%sap-alien (make-callback-stub index) type)))
+             (when (= index (length *alien-callback-functions*))
+               (setf *alien-callback-functions*
+                     (adjust-array *alien-callback-functions* (* index 2)
+                                   :initial-element *invalid-alien-callback*)))
+             (setf (aref *alien-callback-functions* index) function)
+             (vector-push-extend alien *alien-callbacks*)
+             alien)))))
 
 (defun alien-callback-p (alien)
   "Return true if the alien is associated with a Lisp-side callback."
   (alien-callback-index alien))
 
 ;;; Invalidate the alien function ALIEN allocated by Lisp and allow
-;;; its entry point to be reused by other callables of the same type.
-(defun free-alien-callable (alien specifier)
+;;; its entry point to be reused.
+(defun free-alien-callable (alien)
   (let ((index (alien-callback-index alien)))
     (unless index
       (error "Trying to free a callable alien ~A not allocated by Lisp." alien))
-    (when (member index (gethash specifier *free-alien-callback-indices*))
+    (when (member index *free-alien-callback-indices*)
       (error "Double free of callable alien ~A." alien))
-    (setf (aref *alien-callback-functions* index) #'invalid-alien-callback)
-    (push index
-          (gethash specifier *free-alien-callback-indices*))))
-
-(defun parse-alien-fun-type (result-type typed-lambda-list env)
-  (parse-alien-type
-   `(function ,result-type ,@(mapcar #'second typed-lambda-list))
-   env))
+    (setf (aref *alien-callback-functions* index) *invalid-alien-callback*)
+    (push index *free-alien-callback-indices*)))
 
 ;;; Needed for old versions of CFFI.
 (defmacro alien-lambda (result-type typed-lambda-list &body body
                                                       &environment env)
-  (let ((fun-type (parse-alien-fun-type result-type typed-lambda-list env)))
-    `(%alien-callback-alien ',fun-type
-                            ',(unparse-alien-type fun-type)
-                            (alien-lambda2 ,result-type ,typed-lambda-list
-                              ,@body))))
-
-(defmacro alien-lambda2 (result-type typed-lambda-list &body body
-                                                       &environment env)
-  (let ((fun-type (parse-alien-fun-type result-type typed-lambda-list env)))
-    (multiple-value-bind (body decls doc) (parse-body body t)
-      (callback-lambda fun-type typed-lambda-list
-                       `(locally ,@decls ,@body) doc))))
+  `(%alien-callback-alien ',(parse-alien-fun-type result-type typed-lambda-list env)
+                          (alien-lambda2 ,result-type ,typed-lambda-list ,@body)))
 
 ;;;; Alien callables
 
@@ -165,12 +167,12 @@
   (setf (documentation (alien-callable-function name) doc-type)
         new-value))
 
-(defun %define-alien-callable (name function alien-fun-type specifier)
+(defun %define-alien-callable (name function alien-fun-type)
   (declare (type symbol name)
            (type function function))
   (flet ((register-new-callable ()
            (setf (gethash name *alien-callables*)
-                 (%alien-callback-alien alien-fun-type specifier function))))
+                 (%alien-callback-alien alien-fun-type function))))
     (let ((existing (alien-callable-function name)))
       (if existing
           (let ((old-type (alien-value-type existing)))
@@ -187,12 +189,12 @@ Attempt to redefine alien callable with incompatible return type.
    Old type was: ~A
     New type is: ~A" old-type alien-fun-type))
                          (c (format nil "~
-Create new alien callable (old alien callable gets freed)."))
-                         (existing-specifier (unparse-alien-type
-                                              (alien-value-type existing))))
+Create new alien callable (old alien callable gets freed).")))
                      (cerror c e)
-                     (free-alien-callable existing existing-specifier)
-                     (register-new-callable)))))
+                     ;; In this order, or the new one would reuse the entry
+                     ;; point of the old one.
+                     (prog1 (register-new-callable)
+                       (free-alien-callable existing))))))
           (register-new-callable)))))
 
 (defmacro define-alien-callable (name result-type typed-lambda-list
@@ -219,8 +221,7 @@ redefinition of callable functions."
         ',lisp-name
         (alien-lambda2 ,result-type ,typed-lambda-list
           ,@body)
-        ',fun-type
-        ',(unparse-alien-type fun-type)))))
+        ',fun-type))))
 
 (defmacro with-alien-callable (definitions
                                &body body
@@ -237,17 +238,15 @@ redefinition of callable functions."
     (dolist (definition definitions)
       (destructuring-bind (name result-type typed-lambda-list &body body)
           definition
-        (let* ((fun-type (parse-alien-fun-type result-type
-                                               typed-lambda-list
-                                               env))
-               (specifier (unparse-alien-type fun-type)))
+        (let ((fun-type (parse-alien-fun-type result-type
+                                              typed-lambda-list
+                                              env)))
           (bindings `(,name (%alien-callback-alien
                              ',fun-type
-                             ',specifier
                              (alien-lambda2 ,result-type ,typed-lambda-list
                                ,@body))))
           (declarations `(declare ((alien ,fun-type) ,name)))
-          (cleanup `(free-alien-callable ,name ',specifier)))))
+          (cleanup `(free-alien-callable ,name)))))
     `(let ,(bindings)
        ,@(declarations)
        (unwind-protect (progn ,@body)
@@ -265,7 +264,7 @@ callable designated by the alien."
     (declare (ignore alien-name))
     (let ((alien (alien-callable-function lisp-name)))
       (when alien
-        (free-alien-callable alien (unparse-alien-type (alien-value-type alien)))))
+        (free-alien-callable alien)))
     (remhash lisp-name *alien-callables*)))
 
 (defun initialize-alien-callable-symbol (name)
@@ -361,14 +360,21 @@ function value."
     (cons address-of-jump-address original-jump-address))))
 
 (in-package "SB-THREAD")
+;;; Call the callback again in a thread that is now known to Lisp.
 #+sb-thread
-(defun enter-foreign-callback (index frame)
+(defun call-alien-callback (frame)
+  (alien-funcall (extern-alien "callback_in_foreign_thread"
+                               (function void system-area-pointer))
+                 (sb-vm::descriptor-sap frame)))
+
+#+sb-thread
+(defun enter-foreign-callback (frame)
   (declare (inline !make-foreign-thread make-mutex))
   (dx-let ((startup-info (vector nil ; trampoline is not applicable
                                  nil ; cell in *STARTING-THREADS* is not applicable
                                  nil ; *SESSION* is not applicable
-                                 #'sb-alien::enter-alien-callback
-                                 (list index frame)
+                                 #'call-alien-callback
+                                 (list frame)
                                  nil nil))) ; sigmask + fpu state bits
     ;; Must not try to update consing histogram since *CURRENT-THREAD* is unbound
     (declare (optimize (sb-c::instrument-consing 0)))

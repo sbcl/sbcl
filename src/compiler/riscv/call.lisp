@@ -107,7 +107,8 @@
 
 (define-vop (xep-setup-sp)
   (:vop-var vop)
-  (:temporary (:sc unsigned-reg) tmp) ; TODO- can :unused-if be based on frame size?
+  ;; A callback can have arguments in all the registers that PACK uses.
+  (:temporary (:sc unsigned-reg :offset tmp-offset) tmp)
   (:generator 1
     (add-imm csp-tn cfp-tn (* n-word-bytes (sb-allocated-size 'control-stack)) 'xep-setup-sp tmp)
     (let ((nfp (current-nfp-tn vop)))

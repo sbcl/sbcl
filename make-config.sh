@@ -605,7 +605,7 @@ case "$sbcl_os" in
     linux)
         printf ' :unix :linux :elf' >> $ltf
         case "$sbcl_arch" in
-          arm64 | ppc64 | x86 | x86-64)
+          arm64 | loongarch64 | ppc | ppc64 | riscv | x86 | x86-64)
 	        printf ' :gcc-tls' >> $ltf
         esac
         case "$sbcl_arch" in

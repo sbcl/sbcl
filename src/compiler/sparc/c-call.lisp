@@ -172,41 +172,20 @@
                (inst li temp delta)
                (inst add nsp-tn temp)))))))
 
-;;; The wrapper's frame has a place for the trampoline to save its register
-;;; window and arguments in, and one for a float result.
-(defconstant callback-result-offset (align-up (* 23 n-word-bytes) 8))
-(defconstant callback-frame-size (+ callback-result-offset 8))
+;;; Callbacks
 
-;;; The offset in the frame of the register or caller's stack slot that
-;;; TN is wired to. The caller leaves room for the argument registers next
-;;; to the arguments on its stack, so an argument split between them is in
-;;; one piece.
-(defun callback-frame-offset (tn)
-  (let ((offset (tn-offset tn)))
-    (ecase (sb-name (sc-sb (tn-sc tn)))
-      (float-registers callback-result-offset)
-      (registers (+ callback-frame-size (* (+ 17 (- offset nl0-offset)) n-word-bytes)))
-      (non-descriptor-stack (+ callback-frame-size (* offset n-word-bytes))))))
+;;; Where ALIEN-CALLBACK-ENTRY puts the caller's stack pointer.
+(defun callback-stack-args-tn ()
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number nargs-offset))
 
+;;; Only the global registers are free before ALIEN-CALLBACK-ENTRY gets its own
+;;; register window.
 #-sb-xc-host
-(defun assemble-callback-wrapper (segment index saved-tns result-tns)
-  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset))
-         ;; The caller's NL registers after SAVE.
-         (in-reg (tn) (make-random-tn (sc-or-lose 'any-reg) (+ (tn-offset tn) 16))))
-    (let ((function (reg a0-offset)))
-      (assemble (segment 'nil)
-        (inst save nsp-tn nsp-tn (- callback-frame-size))
-        (dolist (tn saved-tns)
-          (inst st (in-reg tn) nsp-tn (callback-frame-offset tn)))
-        (inst li (reg nl0-offset) (fixnumize index))
-        (inst li function (callback_wrapper_trampoline))
-        (inst jal lra-tn function)
-        (inst move (reg nl1-offset) nsp-tn)
-        (dolist (tn result-tns)
-          (let ((offset (callback-frame-offset tn)))
-            (sc-case tn
-              (single-reg (inst ldf tn nsp-tn offset))
-              (double-reg (inst lddf tn nsp-tn offset))
-              (t (inst ld (in-reg tn) nsp-tn offset)))))
-        (inst j lip-tn 8)
-        (inst restore zero-tn zero-tn zero-tn)))))
+(defun assemble-callback-stub (segment index)
+  (assemble (segment 'nil)
+    (inst li cfp-tn index)
+    (inst li thread-tn (+ (get-lisp-obj-address 'alien-callback-entry)
+                          (- (ash symbol-value-slot word-shift) other-pointer-lowtag)))
+    (loadw thread-tn thread-tn)
+    (inst j thread-tn)
+    (inst nop)))

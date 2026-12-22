@@ -516,7 +516,7 @@
     #-immobile-space
     (when (and (eq (machine-ea-base value) sb-vm:card-table-reg)
                (not (machine-ea-index value))
-               (minusp (machine-ea-disp value)))
+               (typep (machine-ea-disp value) '(integer * -1)))
       (let* ((alien-end (- sb-vm::nil-value-offset))
              (alien-start (- alien-end sb-vm:alien-linkage-space-size))
              (lisp-start (- alien-start (ash 1 (+ sb-vm:n-linkage-index-bits 3))))

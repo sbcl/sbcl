@@ -268,46 +268,33 @@
                              +number-stack-alignment-mask+)))
         (add-imm nsp-tn nsp-tn delta 'dealloc-number-stack-space tmp-tn)))))
 
-;;; Callback
+;;; Callbacks
 
-;;; The frame has fa0-fa7, RA and a0-a7. The integer registers are next to
-;;; the caller's stack arguments, so that an 8-byte argument split between
-;;; the two on rv32 is in one piece.
-(defconstant callback-frame-size (+ 80 (* 8 n-word-bytes)))
+;;; Where ALIEN-CALLBACK-ENTRY puts the address of the caller's stack arguments.
+(defun callback-stack-args-tn ()
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number nargs-offset))
 
-;;; The offset in the frame of the register or caller's stack slot that
-;;; TN is wired to.
-(defun callback-frame-offset (tn)
-  (let ((offset (tn-offset tn)))
-    (ecase (sb-name (sc-sb (tn-sc tn)))
-      (registers (+ 80 (* (- offset ca0-offset) n-word-bytes)))
-      (float-registers (* (- offset fa0-offset) 8))
-      (non-descriptor-stack (+ callback-frame-size (* offset n-word-bytes))))))
+;;; ALIEN-CALLBACK-ENTRY moves the arguments that C passes in descriptor
+;;; registers, where the GC would take them for objects.
+(defun callback-register-offset (offset)
+  (cond ((= offset ca0-offset) nl4-offset)
+        ((= offset ca2-offset) nl5-offset)
+        ((= offset ca4-offset) nl6-offset)
+        ((= offset ca6-offset) cfunc-offset)
+        (t offset)))
+
+(defun move-callback-argument-tn (tn)
+  (when (eq (sb-name (sc-sb (tn-sc tn))) 'registers)
+    (setf (tn-offset tn) (callback-register-offset (tn-offset tn))))
+  tn)
 
 #-sb-xc-host
-(defun assemble-callback-wrapper (segment index saved-tns result-tns)
+(defun assemble-callback-stub (segment index)
   (assemble (segment 'nil)
-    (inst subi nsp-tn nsp-tn callback-frame-size)
-    (storew ra-tn nsp-tn (/ 64 n-word-bytes))
-    (dolist (tn saved-tns)
-      (sc-case tn
-        (single-reg (inst fstore :single tn nsp-tn (callback-frame-offset tn)))
-        (double-reg (inst fstore :double tn nsp-tn (callback-frame-offset tn)))
-        (t (storew tn nsp-tn 0 (- (callback-frame-offset tn))))))
-    (inst li (make-reg-tn ca0-offset) (fixnumize index))
-    (move (make-reg-tn ca1-offset) nsp-tn)
-    ;; This is a linkage table address, which is below 2GB, so LI
-    ;; doesn't use TMP-TN, which C expects to be preserved.
-    (inst li lip-tn (callback_wrapper_trampoline))
-    (inst jalr ra-tn lip-tn 0)
-    ;; :RESULT-TN has the registers CALL-INTO-C moves integer results to.
-    (loop for tn in result-tns
-          for reg from ca0-offset
-          for offset = (callback-frame-offset tn) then (+ offset n-word-bytes)
-          do (sc-case tn
-               (single-reg (inst fload :single tn nsp-tn offset))
-               (double-reg (inst fload :double tn nsp-tn offset))
-               (t (loadw (make-reg-tn reg) nsp-tn 0 (- offset)))))
-    (loadw ra-tn nsp-tn (/ 64 n-word-bytes))
-    (inst addi nsp-tn nsp-tn callback-frame-size)
-    (inst jalr zero-tn ra-tn 0)))
+    (inst li lexenv-tn index)
+    ;; This is in static space, which is below 2GB, so LI doesn't use TMP-TN,
+    ;; which C expects to be preserved.
+    (inst li lip-tn (+ (get-lisp-obj-address 'alien-callback-entry)
+                       (- (ash symbol-value-slot word-shift) other-pointer-lowtag)))
+    (loadw lip-tn lip-tn)
+    (inst jalr zero-tn lip-tn 0)))

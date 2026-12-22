@@ -1065,13 +1065,6 @@ handle_exception_ex(EXCEPTION_RECORD *exception_record,
     context.win32_context = win32_context;
     context.sigmask = self ? thread_extra_data(self)->blocked_signal_set : 0;
 
-    os_context_register_t oldbp = 0;
-    if (self) {
-        oldbp = self ? thread_extra_data(self)->carried_base_pointer : 0;
-        thread_extra_data(self)->carried_base_pointer
-            = (os_context_register_t) voidreg(win32_context, bp);
-    }
-
     /* For EXCEPTION_ACCESS_VIOLATION only. */
     void *fault_address = (void *)exception_record->ExceptionInformation[1];
 
@@ -1139,10 +1132,8 @@ handle_exception_ex(EXCEPTION_RECORD *exception_record,
         /* All else failed, drop through to the lisp-side exception handler. */
         signal_internal_error_or_lose(ctx, exception_record, fault_address);
 
-    if (self) {
-        thread_extra_data(self)->carried_base_pointer = oldbp;
+    if (self)
         thread_extra_data(self)->blocked_signal_set = context.sigmask;
-    }
 
     errno = lastErrno;
     SetLastError(lastError);
@@ -1160,7 +1151,7 @@ handle_exception_ex(EXCEPTION_RECORD *exception_record,
  *   Exceptions Work on Windows"
  *
  * On x86, this function is always invoked by frame-based exception handlers,
- * either the one established by call_into_lisp in x86-assem.S or the top-level
+ * either the one established by call_into_lisp or the top-level
  * handler established by wos_install_interrupt_handlers().
  *
  * On x86-64, this function may be invoked by the frame-based exception handler
@@ -1237,14 +1228,6 @@ veh(EXCEPTION_POINTERS *ep)
     }
 }
 #endif
-
-os_context_register_t
-carry_frame_pointer(os_context_register_t default_value)
-{
-    struct thread* self = get_sb_vm_thread();
-    os_context_register_t bp = thread_extra_data(self)->carried_base_pointer;
-    return bp ? bp : default_value;
-}
 
 void
 wos_install_interrupt_handlers

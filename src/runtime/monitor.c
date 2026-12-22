@@ -1282,10 +1282,7 @@ void init_ldb_service()
 #endif
 
 #ifdef STANDALONE_LDB
-# ifdef LISP_FEATURE_X86_64
-void callback_wrapper_trampoline(lispobj __attribute__((unused)) index,
-                                 lispobj __attribute__((unused)) frame) { }
-# endif
+void callback_in_foreign_thread(void __attribute__((unused)) *frame) { }
 void set_thread_state(struct thread *thread, char state, bool sigblocked) {
     lose("can't set_thread_state %p %d %d", thread, state, sigblocked);
 }

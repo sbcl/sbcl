@@ -89,6 +89,46 @@
     (sb-sys:enable-interrupt sb-unix:sigusr1 :default)
     (assert (= handled 1))))
 
+;;; Signals can arrive anywhere between C and the callback.
+#-win32
+(with-test (:name (:callback :signals))
+  (let ((handled 0))
+    (flet ((start-timer ()
+             (sb-unix:unix-setitimer :real 0 0 0 50)))
+      (sb-sys:enable-interrupt sb-unix:sigalrm
+                               (lambda (&rest args)
+                                 (declare (ignore args))
+                                 (when (< (incf handled) 5000)
+                                   (start-timer))))
+      (unwind-protect
+           (progn
+             (start-timer)
+             (loop for i from 0
+                   while (< handled 5000)
+                   do (assert (= (alien-funcall *add-two-ints* i 444444)
+                                 (+ i 444444)))))
+        (sb-sys:enable-interrupt sb-unix:sigalrm #'sb-unix::sigalrm-handler)))))
+
+;;; Have more doubles live at once than there are registers.
+(define-alien-callable use-double-registers unsigned-int ()
+  (macrolet ((compute (n)
+               (let ((names (loop repeat n collect (gensym))))
+                 `(let* ((x (opaque-identity 1d0))
+                         ,@(loop for name in names
+                                 for i from 1
+                                 collect `(,name (* (the double-float x) ,(float i 1d0)))))
+                    (truncate (+ (max ,@names) (min ,@names)))))))
+    (values (compute 40))))
+(sb-alien-internals:ensure-kcfi-callable 'use-double-registers "return_uint")
+
+(with-test (:name (:callback :preserves-registers))
+  (let ((callback (alien-callable-function 'use-double-registers)))
+    (assert (= (alien-funcall callback) 41))
+    (assert (= (alien-funcall (extern-alien "values_changed_by_callback"
+                                            (function int (function unsigned-int)))
+                              callback)
+               0))))
+
 (define-alien-callable max-unsigned-int unsigned-int ()
   #xffffffff)
 (sb-alien-internals:ensure-kcfi-callable 'max-unsigned-int "return_uint")
@@ -587,3 +627,16 @@
     (loop for callback in callbacks
           for i from 0
           do (assert (= (alien-funcall callback 1000) (+ 1000 i))))))
+
+;;; These pop their arguments.
+#+x86
+(with-test (:name :stdcall-callbacks)
+  (let ((integer (sb-alien::alien-lambda (:stdcall (signed 64)) ((x int) (y (signed 64)))
+                   (- y x)))
+        (float (sb-alien::alien-lambda (:stdcall double) ((x double) (y float))
+                 (- x y)))
+        (none (sb-alien::alien-lambda (:stdcall int) () 5)))
+    (dotimes (i 1000)
+      (assert (= (alien-funcall integer i (ash 1 40)) (- (ash 1 40) i)))
+      (assert (= (alien-funcall float 3d0 1f0) 2d0))
+      (assert (= (alien-funcall none) 5)))))

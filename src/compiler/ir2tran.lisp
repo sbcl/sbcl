@@ -1588,6 +1588,7 @@
                   (or
                    (and fun-info
                         (ir1-attributep (fun-info-attributes fun-info) no-verify-arg-count))
+                   (functional-alien-type ef)
                    (typep name '(cons (eql specialized-xep)))))
         (vop verify-arg-count node block
              arg-count-location
@@ -1653,15 +1654,19 @@
                               (and (unboxed-specialized-xep-name-p name)
                                    (fun-type-required (specifier-type `(function ,@(cddr name)))))))
                (fixed-arg-state (and arg-types
-                                     (sb-vm::make-fixed-call-args-state))))
+                                     (sb-vm::make-fixed-call-args-state)))
+               (alien-type (functional-alien-type ef))
+               (alien-tns (and alien-type (callback-arg-tns alien-type))))
           (when (leaf-refs (first vars))
             (emit-move node block arg-count-tn (leaf-info (first vars))))
           (dolist (arg (rest vars))
-            (let ((arg-type (pop arg-types)))
+            (let ((arg-type (pop arg-types))
+                  (alien-tn (pop alien-tns)))
               (if (leaf-refs arg)
-                  (let ((pass (if fixed-arg-state
-                                  (sb-vm::fixed-call-arg-location arg-type fixed-arg-state)
-                                  (standard-arg-location n)))
+                  (let ((pass (cond (alien-tn)
+                                    (fixed-arg-state
+                                     (sb-vm::fixed-call-arg-location arg-type fixed-arg-state))
+                                    (t (standard-arg-location n))))
                         (home (leaf-info arg)))
                     (if (and (lambda-var-indirect arg)
                              (lambda-var-explicit-value-cell arg))

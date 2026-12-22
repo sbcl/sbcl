@@ -204,3 +204,139 @@
   (loadw lr-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
   (inst add lr-tn lr-tn 4)
   (inst br lr-tn))
+
+;;;; Calls from C, see call-in.lisp
+
+(flet ((regs (sc from to)
+         (loop for offset from from to to
+               collect (make-random-tn (sc-or-lose sc) offset))))
+  (defun c-saved-regs ()
+    (append (regs 'any-reg 19 30) (regs 'double-reg 8 15)))
+  (defun callback-regs ()
+    (append (list ocfp-tn nargs-tn) (regs 'any-reg 0 9) (regs 'double-reg 0 7))))
+
+(defun store-regs (regs base)
+  (loop for (a b) on regs by #'cddr
+        for offset from 0 by 16
+        do (inst stp a b (@ base offset))))
+
+(defun load-regs (regs base)
+  (loop for (a b) on regs by #'cddr
+        for offset from 0 by 16
+        do (inst ldp a b (@ base offset))))
+
+(defun push-regs (regs)
+  (inst sub nsp-tn nsp-tn (* (length regs) n-word-bytes))
+  (store-regs regs nsp-tn))
+
+(defun pop-regs (regs)
+  (load-regs regs nsp-tn)
+  (inst add nsp-tn nsp-tn (* (length regs) n-word-bytes)))
+
+;;; The GC looks at these once it thinks that this is Lisp code.
+(defun clear-boxed-regs ()
+  (dolist (reg descriptor-regs)
+    (inst mov (make-random-tn (sc-or-lose 'descriptor-reg) reg) 0)))
+
+(defun save-c-registers ()
+  (push-regs (c-saved-regs))
+  (inst add nargs-tn nsp-tn (* (length (c-saved-regs)) n-word-bytes))
+  ;; From the stub of a callback
+  (inst mov ocfp-tn (make-random-tn (sc-or-lose 'any-reg) 17))
+  #-relocatable-static-space
+  (load-immediate-word null-tn nil-value)
+  #+relocatable-static-space
+  (progn
+    (load-foreign-symbol null-tn "STATIC_SPACE_START" :dataref t)
+    (inst ldr null-tn (@ null-tn))
+    (inst add null-tn null-tn (- nil-value static-space-start))))
+
+(defun return-to-c (&optional callback)
+  (declare (ignore callback))
+  (pop-regs (c-saved-regs))
+  (inst ret))
+
+(defun call-with-callback-registers (name &optional result)
+  (push-regs (callback-regs))
+  (inst mov-sp (make-random-tn (sc-or-lose 'any-reg) 0) nsp-tn)
+  (invoke-foreign-routine name tmp-tn)
+  (when result
+    (move result (make-random-tn (sc-or-lose 'any-reg) 0)))
+  (pop-regs (callback-regs)))
+
+(defun load-current-thread (label)
+  #+(and gcc-tls (not openbsd))
+  (progn
+    (load-symbol-value tmp-tn current-thread-offset)
+    (inst mrs thread-tn #-darwin :tpidr_el0 #+darwin :tpidrro_el0)
+    #+darwin (inst and thread-tn thread-tn (ldb (byte 64 0) -8))
+    (inst ldr thread-tn (@ thread-tn tmp-tn)))
+  #-(and gcc-tls (not openbsd))
+  (call-with-callback-registers "find_lisp_thread" thread-tn)
+  (inst cbz thread-tn label))
+
+;;; Call the function in LEXENV, or the callback at offset OCFP.
+(defun call-lisp (&optional callback)
+  (when callback
+    (clear-boxed-regs))
+  (load-foreign-symbol cardtable-tn "gc_card_mark" :dataref t)
+  (inst ldr cardtable-tn (@ cardtable-tn))
+  (loadw-pair lr-tn thread-control-frame-pointer-slot
+              csp-tn thread-control-stack-pointer-slot thread-tn)
+  (move cfp-tn csp-tn)
+  #+(or sb-safepoint nonstop-foreign-call)
+  (assemble ()
+    (loadw tmp-tn thread-tn thread-saved-csp-slot)
+    (inst str tmp-tn (@ nsp-tn -16 :pre-index))
+    (inst cbz tmp-tn IN-LISP)
+    (storew zr-tn thread-tn thread-saved-csp-slot)
+    IN-LISP)
+  (storew zr-tn thread-tn thread-control-stack-pointer-slot)
+  ;; Until then, the GC would scrub this.
+  (inst str lr-tn (@ csp-tn))
+  (when callback
+    (load-symbol-value lexenv-tn sb-alien::*alien-callback-functions*)
+    (inst ldr lexenv-tn (@ lexenv-tn ocfp-tn)))
+  (loadw lr-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
+  (inst blr lr-tn)
+  (unless callback
+    #-tls-based-mv-return               ; drop multiple values
+    (inst csel csp-tn ocfp-tn csp-tn :eq)
+    (inst mov (make-random-tn (sc-or-lose 'any-reg) 0) (first *register-arg-tns*)))
+  (storew-pair cfp-tn thread-control-frame-pointer-slot
+               csp-tn thread-control-stack-pointer-slot thread-tn)
+  #+(or sb-safepoint nonstop-foreign-call)
+  (assemble ()
+    (inst ldr tmp-tn (@ nsp-tn 16 :post-index))
+    (inst cbz tmp-tn IN-LISP)
+    (storew tmp-tn thread-tn thread-saved-csp-slot)
+    IN-LISP))
+
+(defun load-function-arguments ()
+  (destructuring-bind (function args count thread)
+      (loop for offset below 4
+            collect (make-random-tn (sc-or-lose 'any-reg) offset))
+    (move thread-tn thread)
+    (clear-boxed-regs)
+    (move lexenv-tn function)
+    (inst lsl nargs-tn count n-fixnum-tag-bits)
+    (assemble ()
+      (loop for tn in *register-arg-tns*
+            for i from 0
+            do (inst cmp nargs-tn (fixnumize i))
+               (inst b :le CALL)
+               (loadw tn args i))
+      CALL)))
+
+(defun load-callback-registers ()
+  (destructuring-bind (frame thread)
+      (loop for offset below 2
+            collect (make-random-tn (sc-or-lose 'any-reg) offset))
+    (inst str frame (@ nsp-tn -16 :pre-index))
+    (move thread-tn thread)
+    (move lr-tn frame)
+    (load-regs (callback-regs) lr-tn)))
+
+(defun store-callback-registers ()
+  (inst ldr lr-tn (@ nsp-tn 16 :post-index))
+  (store-regs (callback-regs) lr-tn))

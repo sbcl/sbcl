@@ -1182,7 +1182,7 @@ Otherwise, use the Sparc register names")
             ;; KLUDGE: see comments in vm.lisp regarding
             ;; pseudo-atomic-trap.
             #-linux
-            (type (integer 16 31) target))
+            (type (or (eql 3) (integer 16 31)) target))
   (:printer format-3-immed ((op #b10)
                             (rd nil :type 'branch-condition)
                             (op3 #b111010)

@@ -207,56 +207,19 @@
                (inst li temp delta)
                (inst addu nsp-tn temp)))))))
 
-;;; Callback
+;;; Callbacks
 
-;;; The frame has the callee's shadow area for a0-a3, f12, f14, GP and
-;;; RA. a0-a3 are saved in the caller's shadow area.
-(defconstant callback-frame-size 40)
-
-;;; The offset in the frame of the register or caller's stack slot that
-;;; TN is wired to.
-(defun callback-frame-offset (tn)
-  (let ((offset (tn-offset tn)))
-    (ecase (sb-name (sc-sb (tn-sc tn)))
-      ;; This also gives F0 a place.
-      (float-registers (+ 16 (* (mod offset 4) n-word-bytes)))
-      (registers (+ callback-frame-size (* (- offset 4) n-word-bytes)))
-      (non-descriptor-stack (+ callback-frame-size (* offset n-word-bytes))))))
+;;; Where ALIEN-CALLBACK-ENTRY puts the address of the caller's stack arguments.
+(defun callback-stack-args-tn ()
+  (make-wired-tn* 'system-area-pointer sap-reg-sc-number cfunc-offset))
 
 #-sb-xc-host
-(defun assemble-callback-wrapper (segment index saved-tns result-tns)
-  (flet ((reg (offset) (make-random-tn (sc-or-lose 'any-reg) offset)))
-    (let ((a0 (reg 4)) (a1 (reg 5))
-          (t9 (reg 25)) (gp (reg 28)) (ra (reg 31)))
-      (assemble (segment 'nil)
-        (inst subu nsp-tn callback-frame-size)
-        (inst sw gp nsp-tn 32)
-        (inst sw ra nsp-tn 36)
-        (dolist (tn saved-tns)
-          (let ((offset (callback-frame-offset tn)))
-            (sc-case tn
-              (single-reg (inst swc1 tn nsp-tn offset))
-              (double-reg (str-double tn nsp-tn offset))
-              (t
-               (inst sw tn nsp-tn offset)
-               (when (sc-is tn double-int-carg-reg)
-                 (inst sw (reg (1+ (tn-offset tn))) nsp-tn (+ offset n-word-bytes)))))))
-        (inst li t9 (alien-linkage-index-to-addr
-                     (sb-impl::ensure-alien-linkage-index
-                      "callback_wrapper_trampoline" nil)))
-        (inst lw t9 t9 0)
-        (inst li a0 (fixnumize index))
-        (inst jal t9)
-        (inst move a1 nsp-tn)
-        (inst lw gp nsp-tn 32)
-        ;; :RESULT-TN has the registers call_into_c moves integer results to.
-        (loop for tn in result-tns
-              for reg from 2
-              for offset = (callback-frame-offset tn) then (+ offset n-word-bytes)
-              do (sc-case tn
-                   (single-reg (inst lwc1 tn nsp-tn offset))
-                   (double-reg (ld-double tn nsp-tn offset))
-                   (t (inst lw (reg reg) nsp-tn offset))))
-        (inst lw ra nsp-tn 36)
-        (inst j ra)
-        (inst addu nsp-tn callback-frame-size)))))
+(defun assemble-callback-stub (segment index)
+  (let ((temp (make-random-tn (sc-or-lose 'any-reg) cardbase-offset)))
+    (assemble (segment 'nil)
+      (inst li temp (+ (get-lisp-obj-address 'alien-callback-entry)
+                       (- (ash symbol-value-slot word-shift) other-pointer-lowtag)))
+      (loadw temp temp)
+      (inst li lexenv-tn index)
+      (inst j temp)
+      (inst nop))))

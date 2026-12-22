@@ -36,6 +36,7 @@
 #include "target-arch-os.h"
 #include "os.h"
 #include "globals.h"
+#include "core.h"
 #include "genesis/cons.h"
 #include "genesis/symbol.h"
 #include "genesis/instance.h"
@@ -386,6 +387,28 @@ void create_main_lisp_thread(lispobj function) {
 #endif
 #if defined LISP_FEATURE_DARWIN && defined LISP_FEATURE_SB_THREAD
     pthread_key_create(&ignore_stop_for_gc, 0);
+    pthread_key_create(&current_thread_key, 0);
+#endif
+    SYMBOL(ALIEN_CALLBACK_ENTRY)->value =
+        (lispobj)get_asm_routine_by_name("ALIEN-CALLBACK-ENTRY", 0);
+#if defined LISP_FEATURE_SB_THREAD && defined LISP_FEATURE_GCC_TLS
+# ifdef LISP_FEATURE_DARWIN
+    SYMBOL(CURRENT_THREAD_OFFSET)->value = current_thread_key * N_WORD_BYTES;
+# elif !defined LISP_FEATURE_OPENBSD
+    char *thread_pointer;
+#  ifdef LISP_FEATURE_X86 // __builtin_thread_pointer needs GCC 11 or clang 14 here
+    asm("mov %%gs:0, %0" : "=r" (thread_pointer));
+#  elif defined LISP_FEATURE_X86_64
+    asm("mov %%fs:0, %0" : "=r" (thread_pointer));
+#  elif defined LISP_FEATURE_PPC64
+    asm("mr %0, 13" : "=r" (thread_pointer));
+#  elif defined LISP_FEATURE_PPC
+    asm("mr %0, 2" : "=r" (thread_pointer));
+#  else
+    thread_pointer = __builtin_thread_pointer();
+#  endif
+    SYMBOL(CURRENT_THREAD_OFFSET)->value = (char*)&current_thread - thread_pointer;
+# endif
 #endif
 
     ASSOCIATE_OS_THREAD(th);
@@ -850,42 +873,27 @@ static void detach_os_thread(init_thread_data *scribble)
 #endif
 }
 
-#if defined(LISP_FEATURE_X86_64) && !defined(LISP_FEATURE_WIN32)
-extern void funcall_alien_callback(lispobj index, lispobj frame, struct thread* thread)
-  __attribute__((sysv_abi));
-#endif
 
-/* This function's address is assigned into a static symbol's value slot,
- * so it has to look like a fixnum. lp#1991485 */
-void __attribute__((aligned(8)))
-callback_wrapper_trampoline(lispobj index, lispobj frame)
+/* Called by ALIEN-CALLBACK-ENTRY where it can't read thread-local variables */
+struct thread* find_lisp_thread(void) { return get_sb_vm_thread(); }
+
+/* Called by ALIEN-CALLBACK-ENTRY with a frame that has the arguments if it
+ * didn't find a Lisp thread, and then by ENTER_FOREIGN_CALLBACK in the new one */
+void callback_in_foreign_thread(void* frame)
 {
+    typedef CALL_IN void (*callback_routine)(void*, struct thread*);
     struct thread* th = get_sb_vm_thread();
-    if (!th) {                  /* callback invoked in non-lisp thread */
-        init_thread_data scribble;
-        attach_os_thread(&scribble);
-
-        WITH_GC_AT_SAFEPOINTS_ONLY()
-        {
-            funcall2(StaticSymbolFunction(ENTER_FOREIGN_CALLBACK), index, frame);
-        }
-        detach_os_thread(&scribble);
+    if (th) {
+        ((callback_routine)ASM_ROUTINE(CALL_ALIEN_CALLBACK))(frame, th);
         return;
     }
-
-#ifdef LISP_FEATURE_WIN32
-    /* On x86-64, the saved RBP is just below the frame */
-    thread_extra_data(th)->carried_base_pointer = (os_context_register_t) *(((void**)frame)-1);
-#endif
-
+    init_thread_data scribble;
+    attach_os_thread(&scribble);
     WITH_GC_AT_SAFEPOINTS_ONLY()
     {
-#if defined(LISP_FEATURE_X86_64) && !defined(LISP_FEATURE_WIN32)
-        funcall_alien_callback(index, frame, th);
-#else
-        funcall2(StaticSymbolFunction(ENTER_ALIEN_CALLBACK), index, frame);
-#endif
+        funcall1(StaticSymbolFunction(ENTER_FOREIGN_CALLBACK), (lispobj)frame);
     }
+    detach_os_thread(&scribble);
 }
 
 #endif /* LISP_FEATURE_SB_THREAD */

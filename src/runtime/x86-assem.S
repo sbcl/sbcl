@@ -19,7 +19,6 @@
 #endif
 
 #include "genesis/sbcl.h"
-#include "genesis/closure.h"
 #include "genesis/static-symbols.h"
 #include "genesis/symbol.h"
 #include "genesis/thread.h"
@@ -343,147 +342,6 @@ GNAME(funcall1_switching_stack):
         SIZE(GNAME(funcall1_switching_stack))
 #endif
 
-	.text
-	.globl GNAME(call_into_lisp_first_time)
-	TYPE(GNAME(call_into_lisp_first_time))
-
-/* We don't worry too much about saving registers
- * here, because we never expect to return from the initial call to lisp
- * anyway */
-
-	.align	align_16byte,0x90
-GNAME(call_into_lisp_first_time):
-GNAME(lspmain):
-	pushl	%ebp		# Save old frame pointer.
-	movl	%esp,%ebp	# Establish new frame.
-#ifndef LISP_FEATURE_WIN32
-	movl    GNAME(all_threads),%eax
-	/* pthread machinery takes care of this for other threads */
-	movl    THREAD_CONTROL_STACK_END_OFFSET(%eax) ,%esp
-#else
-/* Win32 -really- doesn't like you switching stacks out from under it. */
-	movl	GNAME(all_threads),%eax
-#endif
-	jmp     Lstack
-
-	.text
-	.globl GNAME(call_into_lisp)
-	TYPE(GNAME(call_into_lisp))
-
-/* The C conventions require that ebx, esi, edi, and ebp be preserved
- * across function calls. */
-
-	.align	align_16byte,0x90
-GNAME(call_into_lisp):
-	pushl	%ebp		# Save old frame pointer.
-	movl	%esp,%ebp	# Establish new frame.
-
-Lstack:
-/* Save the NPX state */
-	fwait			# Catch any pending NPX exceptions.
-	subl	$108,%esp	# Make room for the NPX state.
-	fnsave	(%esp)		# save and reset NPX
-
-	movl	(%esp),%eax	# Load NPX control word.
-	andl	$0xfffff2ff,%eax	# Set rounding mode to nearest.
-	orl	$0x00000200,%eax	# Set precision to 64 bits.  (53-bit mantissa)
-	pushl	%eax
-	fldcw	(%esp)		# Recover modes.
-	popl	%eax
-
-	fldz			# Ensure no FP regs are empty.
-	fldz
-	fldz
-	fldz
-	fldz
-	fldz
-	fldz
-	fldz
-
-/* Save C regs: ebx esi edi. */
-	pushl	%ebx
-	pushl	%esi
-	pushl	%edi
-
-/* Clear descriptor regs. */
-	xorl	%eax,%eax	# lexenv
-	xorl	%ebx,%ebx	# available
-	xorl	%ecx,%ecx	# arg count
-	xorl	%edx,%edx	# first arg
-	xorl	%edi,%edi	# second arg
-	xorl	%esi,%esi	# third arg
-
-	/* Establish Lisp args. */
-	movl	 8(%ebp),%eax	# lexenv?
-	movl	12(%ebp),%ebx	# address of arg vec
-	movl	16(%ebp),%ecx	# num args
-	shll	$2,%ecx		# Make num args into fixnum.
-	cmpl	$0,%ecx
-	je	Ldone
-	movl	(%ebx),%edx	# arg0
-	cmpl	$4,%ecx
-	je	Ldone
-	movl	4(%ebx),%edi	# arg1
-	cmpl	$8,%ecx
-	je	Ldone
-	movl	8(%ebx),%esi	# arg2
-Ldone:
-	/* Registers eax, ecx, edx, edi, and esi are now live. */
-
-#ifdef LISP_FEATURE_WIN32
-	/* Establish an SEH frame. */
-#ifdef LISP_FEATURE_SB_THREAD
-	/* Save binding stack pointer */
-	subl $4, %esp
-	pushl %eax
-        movl SBCL_THREAD_BASE_EA, %eax
-	movl THREAD_BINDING_STACK_POINTER_OFFSET(%eax), %eax
-	movl %eax, 4(%esp)
-	popl %eax
-#else
-	pushl	BINDING_STACK_POINTER + SYMBOL_VALUE_OFFSET
-#endif
-	pushl	$GNAME(exception_handler_wrapper)
-	pushl	%fs:0
-	movl	%esp, %fs:0
-#endif
-
-	/* Alloc new frame. */
-	push	%ebp            # Dummy for return address
-	push	%ebp		# fp in save location S1
-	mov	%esp,%ebp	# The current sp marks start of new frame.
-	sub	$4,%esp		# Ensure 3 slots are allocated, two above.
-
-	call	*CLOSURE_FUN_OFFSET(%eax)
-
-	/* If the function returned multiple values, it will return to
-	   this point.  Lose them */
-	jnc	LsingleValue
-	mov	%ebx, %esp
-LsingleValue:
-	/* A singled value function returns here */
-
-#ifdef LISP_FEATURE_WIN32
-	/* Remove our SEH frame. */
-	mov     %fs:0,%esp
-	popl	%fs:0
-	add	$8, %esp
-#endif
-
-/* Restore C regs: ebx esi edi. */
-	popl	%edi
-	popl	%esi
-	popl	%ebx
-
-/* Restore the NPX state. */
-	frstor  (%esp)
-	addl	$108, %esp
-
-	popl	%ebp		# c-sp
-	movl	%edx,%eax	# c-val
-	ret
-	SIZE(GNAME(call_into_lisp))
-
 /* support for saving and restoring the NPX state from C */
 	.text
 	.globl	GNAME(fpu_save)

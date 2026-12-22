@@ -61,3 +61,83 @@
     (inst j lip-tn (- (ash simple-fun-insts-offset word-shift)
                       fun-pointer-lowtag))
     (inst nop)))
+
+;;;; Calls from C, see call-in.lisp
+
+;;; The frame has the register window and the return address.
+(let ((size (* 18 n-word-bytes)))
+  (defun save-c-registers ()
+    (inst save nsp-tn nsp-tn (- size))
+    (inst t :t 3)                       ; flush C's register windows
+    (storew lip-tn nsp-tn 17)
+    (inst li null-tn nil-value))
+
+  (defun return-to-c (&optional callback)
+    (declare (ignore callback))
+    (loadw lip-tn nsp-tn 17)
+    (without-scheduling ()
+      (inst j lip-tn 8)
+      (inst restore zero-tn zero-tn zero-tn))))
+
+(defun load-current-thread (label)
+  (declare (ignore label)))
+
+;;; Call the function in LEXENV with NARGS arguments at CFP, or the callback at
+;;; offset CFP.
+(defun call-lisp (&optional callback)
+  (flet ((reg (offset)
+           (make-random-tn (sc-or-lose 'any-reg) offset)))
+    (let ((temp (reg cfunc-offset))
+          (lexenv (reg lexenv-offset))
+          (result (reg 24)))            ; %i0
+      (flet ((c-variable (name)
+               (inst li temp (make-fixup name :foreign-dataref))
+               (loadw temp temp)
+               temp))
+        (when callback
+          (dotimes (i 6)
+            (move (reg (+ nl0-offset i)) (reg (+ 24 i))))
+          (move nargs-tn (reg 30))      ; the stack arguments
+          (move lexenv cfp-tn))
+        (dolist (offset boxed-regs)
+          (unless (= offset lexenv-offset)
+            (move (reg offset) zero-tn)))
+        (loadw thread-tn (c-variable "all_threads"))
+        (pseudo-atomic (temp)
+          (storew zero-tn (c-variable "foreign_function_call_active"))
+          (loadw bsp-tn (c-variable "current_binding_stack_pointer"))
+          (loadw csp-tn (c-variable "current_control_stack_pointer"))
+          (loadw ocfp-tn (c-variable "current_control_frame_pointer")))
+        (cond (callback
+               (move cfp-tn csp-tn)
+               (load-symbol-value code-tn sb-alien::*alien-callback-functions*)
+               (inst ld lexenv code-tn lexenv))
+              (t
+               (loop for tn in *register-arg-tns*
+                     for index from 0
+                     do (loadw tn cfp-tn index))))
+        (loadw lip-tn lexenv closure-fun-slot fun-pointer-lowtag)
+        (without-scheduling ()
+          (inst jal lra-tn lip-tn
+                (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag))
+          (inst nop)
+          (unless callback
+            (inst move csp-tn ocfp-tn)  ; multiple values
+            (inst nop)))
+        (pseudo-atomic (temp)
+          (storew bsp-tn (c-variable "current_binding_stack_pointer"))
+          (storew csp-tn (c-variable "current_control_stack_pointer"))
+          (storew cfp-tn (c-variable "current_control_frame_pointer"))
+          (storew csp-tn (c-variable "foreign_function_call_active")))
+        (cond (callback
+               (move result (reg nl0-offset))
+               (move (reg 25) (reg nl1-offset)))
+              (t
+               (move result (first *register-arg-tns*))))))))
+
+(defun load-function-arguments ()
+  (flet ((arg (n)
+           (make-random-tn (sc-or-lose 'any-reg) (+ 24 n))))
+    (move cfp-tn (arg 1))
+    (move (make-random-tn (sc-or-lose 'any-reg) lexenv-offset) (arg 0))
+    (inst sll nargs-tn (arg 2) n-fixnum-tag-bits)))

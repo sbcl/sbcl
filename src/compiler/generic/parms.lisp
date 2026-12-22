@@ -166,7 +166,6 @@
     sb-di::handle-breakpoint
     #+win32 sb-kernel::handle-win32-exception
     #+sb-safepoint sb-thread::run-interruption
-    enter-alien-callback
     #+sb-thread sb-thread::enter-foreign-callback)
   #'equal)
 
@@ -203,6 +202,15 @@
        (*current-unwind-protect-block* 0)))
   #'equal)
 
+;;; Assembly routines that C calls. The symbols have their offsets, see
+;;; ASM_ROUTINE in the runtime.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *runtime-asm-routines*
+    '(call-into-lisp
+      #+(and c-stack-is-control-stack (not (or win32 darwin))) call-into-lisp-first-time
+      #+sb-thread call-alien-callback
+      #+(or loongarch64 riscv) do-pending-interrupt)))
+
 (defconstant-eqx +common-static-symbols+
   `(t
     ;; These symbols are accessed from C only through TLS,
@@ -224,6 +232,12 @@
     sb-impl::*finalizer-rehashlist*
     sb-impl::*finalizers-triggered*
     sb-impl::*run-gc-hooks*
+
+    ;; callbacks
+    sb-alien::*alien-callback-functions*
+    ,@*runtime-asm-routines*
+    alien-callback-entry                ; the routine's address
+    #+sb-thread current-thread-offset   ; from the C library's thread pointer
 
     ;; stack pointers
     #-sb-thread *binding-stack-start* ; a thread slot if #+sb-thread
@@ -353,7 +367,6 @@
 (defconstant +highest-normal-generation+ 5)
 (defconstant +pseudo-static-generation+ 6)
 
-(defparameter *runtime-asm-routines* nil)
 (defparameter *alien-linkage-table-predefined-entries* nil)
 
 ;;; Floating-point related constants, both format descriptions and FPU

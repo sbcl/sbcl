@@ -191,7 +191,8 @@
     (or (loop for fun in funs
               for name = (functional-%source-name fun)
               for fun-info = (info :function :info name)
-              for specialized = (unboxed-specialized-return-p name)
+              for specialized = (or (functional-alien-type fun)
+                                    (unboxed-specialized-return-p name))
               when specialized
               do (return-from use-standard-returns (values :unboxed specialized))
               when (and fun-info
@@ -230,7 +231,11 @@
   (multiple-value-bind (types count) (values-types (tail-set-type tails))
     (let ((ptypes (mapcar #'primitive-type types)))
       (multiple-value-bind (use-standard specialized-xep-type) (use-standard-returns tails)
-        (cond ((eq use-standard :unboxed)
+        (cond ((sb-alien::alien-type-p specialized-xep-type)
+               (let ((tns (nth-value 1 (callback-tns specialized-xep-type))))
+                 (make-return-info :unboxed (length tns) (mapcar #'tn-primitive-type tns)
+                                   types tns)))
+              ((eq use-standard :unboxed)
                (let ((ptypes (if specialized-xep-type
                                  (mapcar #'primitive-type (values-type-required specialized-xep-type))
                                  ptypes)))

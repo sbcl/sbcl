@@ -144,16 +144,6 @@ void tune_asm_routines_for_microarch(void)
 {
     memory_fault_emulation_trap = get_asm_routine_by_name("MEMORY-FAULT-TRAP", 0);
 
-    // Assign the static lisp symbol's value the address of the C function
-    // that assists calling C from Lisp.
-#ifdef LISP_FEATURE_SB_THREAD
-    extern void callback_wrapper_trampoline(lispobj, lispobj);
-    SYMBOL(CALLBACK_WRAPPER_TRAMPOLINE)->value = (lispobj)callback_wrapper_trampoline;
-#else
-    extern void funcall_alien_callback();
-    SYMBOL(CALLBACK_WRAPPER_TRAMPOLINE)->value = (lispobj)funcall_alien_callback;
-#endif
-
     struct static_trailer_constants* consts =
       (void*)((char*)STATIC_SPACE_END - sizeof (struct static_trailer_constants));
 #ifdef LAYOUT_OF_FUNCTION
@@ -212,7 +202,6 @@ void untune_asm_routines_for_microarch(void)
     struct static_trailer_constants* consts =
       (void*)((char*)STATIC_SPACE_END - sizeof (struct static_trailer_constants));
     memset(consts, 0, sizeof *consts);
-    SYMBOL(CALLBACK_WRAPPER_TRAMPOLINE)->value = 0;
 }
 
 /*
@@ -812,18 +801,6 @@ void allocation_tracker_sized(uword_t* sp)
     gc_assert(ret);
 }
 #endif
-
-__attribute__((sysv_abi)) lispobj call_into_lisp(lispobj fun, lispobj *args, int nargs) {
-    extern lispobj call_into_lisp_(lispobj, lispobj *, int, struct thread *)
-        __attribute__((sysv_abi));
-    return call_into_lisp_(fun, args, nargs, get_sb_vm_thread());
-}
-
-lispobj call_into_lisp_first_time(lispobj fun, lispobj *args, int nargs) {
-    extern lispobj call_into_lisp_first_time_(lispobj, lispobj *, int, struct thread *)
-        __attribute__((sysv_abi));
-    return call_into_lisp_first_time_(fun, args, nargs, get_sb_vm_thread());
-}
 
 /*
  * On x86-64 we try to place the alien and lisp linkage tables in such a way

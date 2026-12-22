@@ -152,6 +152,9 @@
 
 (defconstant alien-linkage-table-growth-direction :up)
 (defconstant alien-linkage-table-entry-size 16)
+;; In the first slot, loading it doesn't clash with stores to the thread slots
+;; that binding specials changes, which have the same offset in their page.
+(setq *alien-linkage-table-predefined-entries* '(("gc_card_mark" t)))
 
 #+sb-xc-host
 (progn (defparameter alien-linkage-space-start
@@ -184,10 +187,7 @@
     ;; because WITH-ALIEN binds SB-C:*ALIEN-STACK-POINTER* in an ordinary LET.
     ;; That being so, it has to use the #-sb-thread mechanism of placing the new value
     ;; in the symbol's value slot for compatibility with UNBIND and all else.
-    #-sb-thread *alien-stack-pointer*    ; a thread slot if #+sb-thread
-    ;; Asm code assembled by DEFINE-ALIEN-CALLABLE resides in static space and looks up
-    ;; the address of the C helper via the SYMBOL-VALUE slot of this Lisp symbol.
-    callback-wrapper-trampoline)
+    #-sb-thread *alien-stack-pointer*)    ; a thread slot if #+sb-thread
   #'equalp)
 
 ;; No static-fdefns are actually needed, but #() here causes the

@@ -20,11 +20,23 @@
 #include "globals.h"
 #include "interrupt.h"
 
-extern lispobj call_into_lisp(lispobj fun, lispobj *args, int nargs)
-#ifdef LISP_FEATURE_X86_64
-    __attribute__((sysv_abi))
+extern CALL_IN lispobj call_into_lisp(lispobj fun, lispobj *args, int nargs);
+
+typedef CALL_IN lispobj (*call_in_routine)(lispobj, lispobj *, int, struct thread *);
+
+CALL_IN lispobj call_into_lisp(lispobj fun, lispobj *args, int nargs)
+{
+    return ((call_in_routine)ASM_ROUTINE(CALL_INTO_LISP))
+        (fun, args, nargs, get_sb_vm_thread());
+}
+
+#ifdef CALL_INTO_LISP_FIRST_TIME
+lispobj call_into_lisp_first_time(lispobj fun, lispobj *args, int nargs)
+{
+    return ((call_in_routine)ASM_ROUTINE(CALL_INTO_LISP_FIRST_TIME))
+        (fun, args, nargs, get_sb_vm_thread());
+}
 #endif
-    ;
 
 #if defined(LISP_FEATURE_C_STACK_IS_CONTROL_STACK) || defined(LISP_FEATURE_ARM64) \
     || defined(LISP_FEATURE_ARM)
@@ -123,13 +135,5 @@ funcall3(lispobj function, lispobj arg0, lispobj arg1, lispobj arg2)
     args[2] = arg2;
 
     return call_into_lisp(function, args, 3);
-}
-#endif
-
-#if !defined(LISP_FEATURE_SB_THREAD) && !defined(LISP_FEATURE_X86_64)
-void
-callback_wrapper_trampoline(lispobj index, lispobj frame)
-{
-    funcall2(StaticSymbolFunction(ENTER_ALIEN_CALLBACK), index, frame);
 }
 #endif
