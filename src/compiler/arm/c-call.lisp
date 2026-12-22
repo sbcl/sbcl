@@ -17,8 +17,9 @@
 
 (defstruct arg-state
   (num-register-args 0)
+  ;; A mask of the single registers in use.
   #-arm-softfp
-  (fp-registers 0)
+  (fp-registers 0 :type (unsigned-byte 16))
   (stack-frame-size 0))
 
 (defstruct (result-state (:copier nil))
@@ -74,17 +75,26 @@
                             (register-args-offset register))
             'move-single-to-int-args)))))
 
+;;; A single can use the register a double skipped for its alignment, but
+;;; no registers are used after the first float on the stack.
+#-arm-softfp
+(defun allocate-fp-register (state n)
+  (let* ((used (arg-state-fp-registers state))
+         (register (loop for i below 16 by n
+                         unless (ldb-test (byte n i) used) return i)))
+    (setf (arg-state-fp-registers state)
+          (if register (dpb -1 (byte n register) used) #xffff))
+    register))
+
 #-arm-softfp
 (define-alien-type-method (single-float :arg-tn) (type state)
   (declare (ignore type))
-  (let ((register (arg-state-fp-registers state)))
-    (cond ((> register 15)
-           (let ((frame-size (arg-state-stack-frame-size state)))
-             (setf (arg-state-stack-frame-size state) (1+ frame-size))
-             (make-wired-tn* 'single-float single-stack-sc-number frame-size)))
-          (t
-           (incf (arg-state-fp-registers state))
-           (make-wired-tn* 'single-float single-reg-sc-number register)))))
+  (let ((register (allocate-fp-register state 1)))
+    (if register
+        (make-wired-tn* 'single-float single-reg-sc-number register)
+        (let ((frame-size (arg-state-stack-frame-size state)))
+          (setf (arg-state-stack-frame-size state) (1+ frame-size))
+          (make-wired-tn* 'single-float single-stack-sc-number frame-size)))))
 
 #+arm-softfp
 (define-alien-type-method (double-float :arg-tn) (type state)
@@ -95,7 +105,7 @@
          (register (+ register (logand register 1))))
     (cond ((> (+ register 2) +max-register-args+)
            (setf (arg-state-num-register-args state) +max-register-args+)
-           (let ((frame-size (arg-state-stack-frame-size state)))
+           (let ((frame-size (align-up (arg-state-stack-frame-size state) 2)))
              (setf (arg-state-stack-frame-size state) (+ frame-size 2))
              (make-wired-tn* 'double-float double-stack-sc-number frame-size)))
           (t
@@ -110,18 +120,12 @@
 #-arm-softfp
 (define-alien-type-method (double-float :arg-tn) (type state)
   (declare (ignore type))
-  (let ((register (setf (arg-state-fp-registers state)
-                        (logandc2 (+ (arg-state-fp-registers state) 1) 1))))
-    (cond ((> register 15)
-           (let ((frame-size
-                   ;; align
-                   (setf (arg-state-stack-frame-size state)
-                         (logandc2 (+ (arg-state-stack-frame-size state) 1) 1))))
-             (setf (arg-state-stack-frame-size state) (+ frame-size 2))
-             (make-wired-tn* 'double-float double-stack-sc-number frame-size)))
-          (t
-           (incf (arg-state-fp-registers state) 2)
-           (make-wired-tn* 'double-float double-reg-sc-number register)))))
+  (let ((register (allocate-fp-register state 2)))
+    (if register
+        (make-wired-tn* 'double-float double-reg-sc-number register)
+        (let ((frame-size (align-up (arg-state-stack-frame-size state) 2)))
+          (setf (arg-state-stack-frame-size state) (+ frame-size 2))
+          (make-wired-tn* 'double-float double-stack-sc-number frame-size)))))
 
 (define-alien-type-method (integer :result-tn) (type state)
   (let ((num-results (result-state-num-results state)))
