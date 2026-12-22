@@ -367,8 +367,7 @@
   (assert-error (read-from-string "#S(NODE :NEXT #(#S(NODE :NEXT NIL)))"))
   (assert-error (read-from-string "#S(NODE :NEXT #S(NODE :NEXT 1))")))
 
-(with-test (:name (:sharp=-typed-slot :circular :no-error)
-            :fails-on :sparc)
+(with-test (:name (:sharp=-typed-slot :circular :no-error))
   (let ((circ (read-from-string "#1=#S(NODE :NEXT #1#)")))
     (assert (eql (node-next circ) circ))))
 (with-test (:name (:sharp=-typed-slot :circular error))
@@ -387,8 +386,7 @@
   (assert-error (read-from-string "#S(NODE :LISTNEXT #(#S(NODE :LISTNEXT NIL)))"))
   (assert-error (read-from-string "#S(NODE :LISTNEXT (#S(NODE :LISTNEXT 1)))")))
 
-(with-test (:name (:sharp=-cons-typed-slot :circular :no-error)
-            :fails-on :sparc)
+(with-test (:name (:sharp=-cons-typed-slot :circular :no-error))
   (let ((circ (read-from-string "#1=#S(NODE :LISTNEXT (#1#))")))
     (assert (eql (car (node-listnext circ)) circ))))
 (with-test (:name (:sharp=-cons-typed-slot :circular error))
@@ -402,8 +400,7 @@
   (assert-error (read-from-string "#S(NODE :CONSCONS 1)"))
   (assert-error (read-from-string "#S(NODE :CONSCONS (1))")))
 
-(with-test (:name (:sharp=-cons-typed-cons-slot :circular :no-error)
-            :fails-on :sparc)
+(with-test (:name (:sharp=-cons-typed-cons-slot :circular :no-error))
   (let* ((circ (car (read-from-string "#1=(#S(NODE :CONSCONS #1#) . #1#)")))
          (conscons (node-conscons circ)))
     (assert (eql (car conscons) circ))
@@ -437,8 +434,7 @@
     (dotimes (i 5)
       (assert (eql (aref displacement i) array)))))
 
-(with-test (:name (:sharp= :circular-mismatch)
-            :fails-on :sparc)
+(with-test (:name (:sharp= :circular-mismatch))
   (assert-error
       (read-from-string "#S(NODE :NEXT (#1=#S(NODE :NEXT #1#)))")
       type-error))

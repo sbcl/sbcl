@@ -565,8 +565,7 @@
     (test-use-value #'(setf thing))
     (test-use-value '(setf thing))))
 
-(with-test (:name :unknown-key-restart
-                  :fails-on :sparc)
+(with-test (:name :unknown-key-restart)
   (handler-bind ((sb-ext:unknown-keyword-argument
                    (lambda (c)
                      (assert (eq (sb-ext:unknown-keyword-argument-name c)
@@ -617,8 +616,7 @@
            (store-value :nope e))))
     (assert (eql (ggg+1) 2))))
 
-(with-test (:name :restart-type-error
-                  :skipped-on :sparc) ; hangs
+(with-test (:name :restart-type-error)
   (let ((fun (checked-compile '(lambda (x)
                                 (sb-kernel:the* (fixnum :restart t) x)))))
     (handler-bind

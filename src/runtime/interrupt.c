@@ -1510,9 +1510,6 @@ arrange_return_to_c_function(os_context_t *context,
     *os_context_register_addr(context,reg_CFP) =
         (os_context_register_t)(uintptr_t)access_control_frame_pointer(th);
 #endif
-#ifdef ARCH_HAS_NPC_REGISTER
-    *os_context_npc_addr(context) = 4 + os_context_pc(context);
-#endif
 #if defined(LISP_FEATURE_SPARC)
     /* The function computes CODE from its tagged pointer in LIP. */
     *os_context_register_addr(context,reg_LIP) =
