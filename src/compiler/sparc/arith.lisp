@@ -389,7 +389,8 @@
   (:generator 4
     (cond
       ((< count 0) (inst sra result number (min (- count) 31)))
-      ((> count 0) (inst sll result number (min count 31)))
+      ((> count 31) (move result zero-tn))
+      ((> count 0) (inst sll result number count))
       (t (bug "identity ASH not transformed away")))))
 
 (define-vop (ash/unsigned=>unsigned)
@@ -431,7 +432,8 @@
     (cond
       ((< count -31) (move result zero-tn))
       ((< count 0) (inst srl result number (min (- count) 31)))
-      ((> count 0) (inst sll result number (min count 31)))
+      ((> count 31) (move result zero-tn))
+      ((> count 0) (inst sll result number count))
       (t (bug "identity ASH not transformed away")))))
 
 ;; Some special cases where we know we want a left shift.  Just do the

@@ -1409,6 +1409,16 @@
    ((0) 0)
    ((1) 0)))
 
+(with-test (:name (:ash :modular :past-the-word))
+  (dolist (type '(sb-ext:word sb-vm:signed-word))
+    (loop for shift from (1- sb-vm:n-word-bits) to (* 2 sb-vm:n-word-bits)
+          do (checked-compile-and-assert
+                 ()
+                 `(lambda (x)
+                    (declare (type ,type x))
+                    (logand (ash x ,shift) sb-ext:most-positive-word))
+               ((3) (logand (ash 3 shift) sb-ext:most-positive-word))))))
+
 (with-test (:name :range-unsigned-comparison)
   (checked-compile-and-assert
       ()
