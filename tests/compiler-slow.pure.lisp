@@ -207,9 +207,7 @@
          (stable-sort p1 #'< :key p4))
     (((vector '(2) '(3) '(1)) #'car) #((1) (2) (3)) :test #'equalp)))
 
-(with-test (:name :functional-may-escape-p
-            ;; INVALID-UNWIND-ERROR crashes fatally on ppc32. Not sure as of when.
-            :broken-on :ppc)
+(with-test (:name :functional-may-escape-p)
   (checked-compile-and-assert
       (:optimize :safe)
       '(lambda ()

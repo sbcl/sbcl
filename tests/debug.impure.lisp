@@ -988,7 +988,7 @@
    "(FUNCALL CONT (1- X) CONT)"
    "1]"))
 
-(with-test (:name (:debugger :bogus-debug-fun :source) :skipped-on :ppc)
+(with-test (:name (:debugger :bogus-debug-fun :source))
   (test-debugger
    "d
     debugger-test-done!"
