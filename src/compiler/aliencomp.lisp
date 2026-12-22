@@ -698,6 +698,21 @@
                     (values (lvar-value sym) t))))))))
       (values `(deport function ',alien-type) nil)))
 
+;;; RISC-V and LoongArch pass an unsigned 32-bit integer sign-extended to
+;;; 64 bits.
+#+(and 64-bit (or riscv loongarch64))
+(defun sign-extended-unsigned-type-p (type)
+  (and (alien-integer-type-p type)
+       (not (alien-integer-type-signed type))
+       (= (alien-type-bits type) 32)))
+
+(defun deport-argument-form (param type)
+  (let ((form `(deport ,param ',type)))
+    #+(and 64-bit (or riscv loongarch64))
+    (when (sign-extended-unsigned-type-p type)
+      (setf form `(mask-signed-field 32 ,form)))
+    form))
+
 ;;; Wrap body with pinning and deport-alloc for alien call parameters.
 ;;; The deport-alloc step converts arguments (e.g., Unicode strings to octet
 ;;; arrays) and must happen before pinning to ensure we pin the right objects.
@@ -771,7 +786,7 @@
           (dolist (arg-type arg-types)
             (let ((param (gensym)))
               (params param)
-              (deports `(deport ,param ',arg-type))))
+              (deports (deport-argument-form param arg-type))))
           (let ((return-type (alien-fun-type-result-type alien-type)))
             (multiple-value-bind (func-expr ignore-fun)
                 (alien-funcall-func-expr function alien-type)
@@ -848,7 +863,7 @@
             (dolist (arg-type arg-types)
               (let ((param (gensym)))
                 (params param)
-                (deports `(deport ,param ',arg-type))))
+                (deports (deport-argument-form param arg-type))))
             (multiple-value-bind (func-expr ignore-fun)
                 (alien-funcall-func-expr function alien-type)
               (let ((body (generate-struct-return-code

@@ -107,6 +107,16 @@
   (assert (= (unsigned-int-result-is-max (alien-callable-function 'max-unsigned-int))
              1)))
 
+(with-test (:name (:alien-funcall :unsigned-int-argument))
+  (flet ((max-p (x)
+           (alien-funcall (extern-alien "unsigned_int_is_max" (function int unsigned-int))
+                          (the (unsigned-byte 32) x))))
+    (assert (= (max-p (opaque-identity #xffffffff)) 1))
+    (assert (= (max-p (opaque-identity #x7fffffff)) 0))
+    (assert (= (alien-funcall (extern-alien "unsigned_int_is_max" (function int unsigned-int))
+                              #xffffffff)
+               1))))
+
 (macrolet
     ((test (&rest arguments)
        `(with-test (:name (:alien-funcall :mixed-arguments))

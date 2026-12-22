@@ -796,6 +796,17 @@
   (:generator 1
     (inst sll.d result digit count)))
 
+(define-vop (mask-signed-field-32)
+  (:translate sb-c::mask-signed-field)
+  (:args (x :scs (signed-reg unsigned-reg)))
+  (:arg-types (:constant (eql 32)) untagged-num)
+  (:info width)
+  (:ignore width)
+  (:results (r :scs (signed-reg)))
+  (:result-types signed-num)
+  (:generator 1
+    (inst addi.w r x 0)))
+
 (progn
 (define-vop ()
   (:translate fastrem-32)

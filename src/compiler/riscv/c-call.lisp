@@ -141,7 +141,8 @@
   #-64-bit
   (when (= (alien-type-alignment type) 64)
     (align-stack-arg state))
-  (if (alien-integer-type-signed type)
+  (if (or (alien-integer-type-signed type)
+          #+64-bit (sb-c::sign-extended-unsigned-type-p type))
       (int-arg-tn state #-64-bit 'signed-byte-32 #+64-bit 'signed-byte-64 signed-reg-sc-number signed-stack-sc-number)
       (int-arg-tn state #-64-bit 'unsigned-byte-32  #+64-bit 'unsigned-byte-64 unsigned-reg-sc-number unsigned-stack-sc-number)))
 

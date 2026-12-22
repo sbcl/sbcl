@@ -109,7 +109,8 @@
                   (make-wired-tn* prim-type stack-sc frame-size)))))))))
 
 (define-alien-type-method (integer :arg-tn) (type state)
-  (if (alien-integer-type-signed type)
+  (if (or (alien-integer-type-signed type)
+          (sb-c::sign-extended-unsigned-type-p type))
       (int-arg-tn state 'signed-byte-64 signed-reg-sc-number signed-stack-sc-number)
       (int-arg-tn state 'unsigned-byte-64 unsigned-reg-sc-number unsigned-stack-sc-number)))
 

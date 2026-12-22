@@ -47,6 +47,13 @@ int call_with_mixed_args(int (*f)(int first MIXED_ARGS(DECLARE)))
     return f(1000 MIXED_ARGS(VALUE));
 }
 
+// RISC-V and LoongArch pass it sign-extended, but only optimized code
+// relies on that.
+#ifdef __GNUC__
+__attribute__((optimize("O2")))
+#endif
+int unsigned_int_is_max(unsigned int x) { return x == 0xffffffffu; }
+
 // Keep this last, so that reading at &return_uint - 4 probably does not
 // go backwards off a page, for arch/os where KCFI is enabled in Lisp,
 // but the CFLAGS did not specify -fsanitize=kcfi.

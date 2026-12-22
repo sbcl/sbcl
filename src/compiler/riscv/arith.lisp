@@ -857,6 +857,16 @@
 
 #+64-bit
 (progn
+(define-vop (mask-signed-field-32)
+  (:translate sb-c::mask-signed-field)
+  (:args (x :scs (signed-reg unsigned-reg)))
+  (:arg-types (:constant (eql 32)) untagged-num)
+  (:info width)
+  (:ignore width)
+  (:results (r :scs (signed-reg)))
+  (:result-types signed-num)
+  (:generator 1
+    (inst addiw r x 0)))
 (define-vop ()
   (:translate fastrem-32)
   (:args (dividend :scs (unsigned-reg))
