@@ -80,7 +80,7 @@ os_context_float_register_addr(os_context_t *context, int offset)
     uintptr_t regspace = (uintptr_t)context + 232;
 
     if (*(uint32_t *)regspace == 0x56465001) {
-        return (os_context_register_t *)(regspace + 8 + (offset * 8));
+        return (os_context_register_t *)(regspace + 8 + (offset * 4));
     }
 
     return NULL;

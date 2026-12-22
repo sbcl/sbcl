@@ -43,9 +43,6 @@
 
 ;;; This is like CONTEXT-REGISTER, but returns the value of a float
 ;;; register. FORMAT is the type of float to return.
-
-;;; FIXME: Whether COERCE actually knows how to make a float out of a
-;;; long is another question. This stuff still needs testing.
 (define-alien-type os-context-register-t unsigned-long-long)
 (define-alien-routine ("os_context_fpregister_addr" context-float-register-addr)
     (* os-context-register-t)
@@ -55,15 +52,37 @@
 (defun context-float-register (context index format &optional integer)
   (declare (ignore integer)
            (type (alien (* os-context-t)) context))
-  (let ((addr (context-float-register-addr context index)))
-    (declare (type (alien (* os-context-register-t)) addr))
-    (coerce (deref addr) format)))
+  (let ((bits (deref (context-float-register-addr context index))))
+    (ecase format
+      (single-float
+       (make-single-float (sb-c::mask-signed-field 32 bits)))
+      (double-float
+       (make-double-float (sb-c::mask-signed-field 32 (ash bits -32))
+                          (ldb (byte 32 0) bits)))
+      (complex-single-float
+       (complex (context-float-register context index 'single-float)
+                (context-float-register context (+ index 2) 'single-float)))
+      (complex-double-float
+       (complex (context-float-register context index 'double-float)
+                (context-float-register context (+ index 2) 'double-float))))))
 
 (defun %set-context-float-register (context index format new)
   (declare (type (alien (* os-context-t)) context))
   (let ((addr (context-float-register-addr context index)))
-    (declare (type (alien (* os-context-register-t)) addr))
-    (setf (deref addr) (coerce new format))))
+    (ecase format
+      (single-float
+       (setf (ldb (byte 32 0) (deref addr))
+             (ldb (byte 32 0) (single-float-bits new))))
+      (double-float
+       (setf (deref addr)
+             (logior (ash (ldb (byte 32 0) (double-float-high-bits new)) 32)
+                     (double-float-low-bits new))))
+      ((complex-single-float complex-double-float)
+       (let ((part (if (eq format 'complex-single-float)
+                       'single-float
+                       'double-float)))
+         (%set-context-float-register context index part (realpart new))
+         (%set-context-float-register context (+ index 2) part (imagpart new)))))))
 
 (define-alien-routine
     ("arch_get_fp_control" floating-point-modes) unsigned-int)

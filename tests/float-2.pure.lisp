@@ -912,8 +912,7 @@ fractional bits."
                                        (ffloor x 1d0))))))
 
 (with-test (:name :the-truncate
-            :fails-on (or :mips :loongarch64
-                          (and :openbsd :arm64)))
+            :fails-on (and :openbsd :arm64))
   (checked-compile-and-assert
       (:optimize :safe-debug)
       `(lambda (n)
@@ -924,6 +923,21 @@ fractional bits."
     ((1) (condition 'type-error
                     (lambda (c)
                       (= (type-error-datum c) 2))))))
+
+;;; The datum is in a float register.
+(with-test (:name (type-error-datum :float-register)
+            :fails-on (and :openbsd :arm64))
+  (loop for (type value) in '((single-float 1.5) (double-float 2.5d0)
+                              ((complex single-float) #c(1.5 2.5))
+                              ((complex double-float) #c(3.5d0 4.5d0)))
+        do (checked-compile-and-assert
+            (:optimize :safe)
+            `(lambda (x y)
+               (declare (,type x y))
+               (the (eql ,value) (+ x y)))
+            ((value value) (condition 'type-error
+                                      (lambda (c)
+                                        (eql (type-error-datum c) (+ value value))))))))
 
 (with-test (:name :one-arg-complex-type)
   (assert-type (lambda (x)

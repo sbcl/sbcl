@@ -29,7 +29,7 @@
                     (sap-ref-single sap 4)))
           (complex-double-float
            (complex (sap-ref-double sap 0)
-                    (sap-ref-double sap 8)))))))
+                    (context-float-register context (1+ index) 'double-float)))))))
 
 (defun %set-context-float-register (context index format value)
   (let ((sap (alien-sap (context-float-register-addr context index))))
@@ -46,8 +46,9 @@
       (complex-double-float
        (locally
            (declare (type (complex double-float) value))
-         (setf (sap-ref-double sap 0) (realpart value)
-               (sap-ref-double sap 8) (imagpart value)))))))
+         (setf (sap-ref-double sap 0) (realpart value))
+         (%set-context-float-register context (1+ index) 'double-float
+                                      (imagpart value)))))))
 
 ;;; INTERNAL-ERROR-ARGS
 

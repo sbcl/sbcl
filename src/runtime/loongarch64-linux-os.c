@@ -99,13 +99,14 @@ os_context_float_register_addr(os_context_t *uc, int offset)
 
         if (hdr->size < sizeof(struct sctx_info)) break;
 
-        if (hdr->magic == FPU_CTX_MAGIC) {
-            if (hdr->size < (sizeof(struct sctx_info) + sizeof(struct fpu_context)))
-                return NULL;
-
-            uintptr_t base = ((uintptr_t)p + sizeof(struct sctx_info) + 15) & ~((uintptr_t)15);
-            struct fpu_context *fpu = (struct fpu_context *)base;
-            return (os_context_register_t *)&(fpu->regs[offset]);
+        /* The kernel saves the widest registers in use, with the float
+         * registers as their low parts. */
+        int words = hdr->magic == FPU_CTX_MAGIC ? 1
+            : hdr->magic == LSX_CTX_MAGIC ? 2
+            : hdr->magic == LASX_CTX_MAGIC ? 4 : 0;
+        if (words) {
+            uint64_t *regs = (uint64_t *)(p + sizeof(struct sctx_info));
+            return (os_context_register_t *)&regs[offset * words];
         }
 
         size_t sz = hdr->size;

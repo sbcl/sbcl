@@ -74,8 +74,11 @@ os_context_sigmask_addr(os_context_t *context)
 os_context_register_t *
 os_context_float_register_addr(os_context_t *context, int offset)
 {
-    ucontext_t *uc = (ucontext_t *)context;
-    return (os_context_register_t *)&uc->uc_mcontext.fpregs.fpu_fr.fpu_regs[offset];
+    /* In the kernel's struct rt_signal_frame32, the registers are followed
+     * by a 64-bit signal mask and a pointer to the float registers. */
+    os_context_register_t **fpu_save =
+        (os_context_register_t **)((char *)&context->si_mask + 8);
+    return &(*fpu_save)[offset];
 }
 
 void

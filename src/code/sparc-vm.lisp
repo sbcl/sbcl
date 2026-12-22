@@ -66,12 +66,12 @@
   (let ((sap (alien-sap (context-float-register-addr context index))))
     (ecase format
       (single-float
-       (coerce (sap-ref-double sap 0) 'single-float))
+       (sap-ref-single sap 0))
       (double-float
        (sap-ref-double sap 0))
       (complex-single-float
-       (complex (coerce (sap-ref-double sap 0) 'single-float)
-                (coerce (sap-ref-double sap 8) 'single-float)))
+       (complex (sap-ref-single sap 0)
+                (sap-ref-single sap 4)))
       (complex-double-float
        (complex (sap-ref-double sap 0)
                 (sap-ref-double sap 8)))))
