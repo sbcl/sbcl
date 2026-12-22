@@ -18,6 +18,10 @@ ARCH_SRC = ppc-arch.c
 OS_SRC = linux-os.c linux-mman.c ppc-linux-os.c
 OS_LIBS = -ldl -Wl,-no-as-needed
 
+ifdef LISP_FEATURE_LARGEFILE
+  CFLAGS += -D_LARGEFILE_SOURCE -D_LARGEFILE64_SOURCE -D_FILE_OFFSET_BITS=64
+endif
+
 GC_SRC = fullcgc.c gencgc.c traceroot.c
 
 ifdef LISP_FEATURE_SB_THREAD

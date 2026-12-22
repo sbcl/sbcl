@@ -1077,3 +1077,15 @@
                (write-string string o :start start :end end))))
       (assert-error (save2 (coerce "abc" 'base-string) 0 8) sb-kernel:bounding-indices-bad-error))))
 
+
+(with-test (:name (file-position :large-file) :skipped-on :win32)
+  (with-scratch-file (file "dat")
+    (let ((position (+ (ash 1 32) 10)))
+      (with-open-file (s file :direction :output :element-type '(unsigned-byte 8))
+        (assert (file-position s position))
+        (write-byte 7 s))
+      (with-open-file (s file :element-type '(unsigned-byte 8))
+        (assert (= (file-length s) (1+ position)))
+        (assert (file-position s position))
+        (assert (= (read-byte s) 7))
+        (assert (= (file-position s) (1+ position)))))))
