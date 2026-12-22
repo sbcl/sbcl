@@ -87,11 +87,41 @@
         (setf (arg-state-stack-frame-size state) (1+ frame-size))
         (make-wired-tn* prim-type stack-sc frame-size))))))
 
+;;; On rv32, a 64-bit argument that isn't in a float register goes in two
+;;; integer registers, in the last one and on the stack, or in an aligned
+;;; stack slot.
+#-64-bit
+(progn
+(defun align-stack-arg (state)
+  (when (= (arg-state-int-arg-index state) n-foreign-register-args)
+    (setf (arg-state-stack-frame-size state)
+          (align-up (arg-state-stack-frame-size state) 2))))
+
+(defun double-int-arg (state)
+  (align-stack-arg state)
+  (let ((low (int-arg-tn state 'unsigned-byte-32 unsigned-reg-sc-number unsigned-stack-sc-number))
+        (high (int-arg-tn state 'signed-byte-32 signed-reg-sc-number signed-stack-sc-number)))
+    (sb-c::make-arg-tn-loader
+     (list low high)
+     (lambda (arg call block nsp)
+       (let ((double (sb-c::lvar-tn call block arg))
+             (low-temp (sb-c:make-representation-tn (primitive-type-or-lose 'unsigned-byte-32)
+                                                    unsigned-reg-sc-number))
+             (high-temp (sb-c:make-representation-tn (primitive-type-or-lose 'signed-byte-32)
+                                                     signed-reg-sc-number)))
+         (sb-c::vop double-float-low-bits call block double low-temp)
+         (sb-c::vop double-float-high-bits call block double high-temp)
+         (sb-c::vop move-word-arg call block low-temp nsp low)
+         (sb-c::vop move-word-arg call block high-temp nsp high))))))
+)
+
 (defun float-arg-tn (state prim-type reg-sc stack-sc)
   (let ((index (arg-state-float-arg-index state)))
     (cond ((< index n-foreign-register-args)
            (setf (arg-state-float-arg-index state) (1+ index))
            (make-wired-tn* prim-type reg-sc (register-args-offset index)))
+          #-64-bit
+          ((eq prim-type 'double-float) (double-int-arg state))
           ((let ((index (arg-state-int-arg-index state)))
              (cond
                ((< index n-foreign-register-args)
@@ -101,13 +131,16 @@
                                  signed-reg-sc-number (register-args-offset index))
                  (if (eq prim-type 'single-float)
                      'single-float-bits
-                     'double-float-bits)))
+                     #+64-bit 'double-float-bits)))
                (t
                 (let ((frame-size (arg-state-stack-frame-size state)))
                   (setf (arg-state-stack-frame-size state) (1+ frame-size))
                   (make-wired-tn* prim-type stack-sc frame-size)))))))))
 
 (define-alien-type-method (integer :arg-tn) (type state)
+  #-64-bit
+  (when (= (alien-type-alignment type) 64)
+    (align-stack-arg state))
   (if (alien-integer-type-signed type)
       (int-arg-tn state #-64-bit 'signed-byte-32 #+64-bit 'signed-byte-64 signed-reg-sc-number signed-stack-sc-number)
       (int-arg-tn state #-64-bit 'unsigned-byte-32  #+64-bit 'unsigned-byte-64 unsigned-reg-sc-number unsigned-stack-sc-number)))

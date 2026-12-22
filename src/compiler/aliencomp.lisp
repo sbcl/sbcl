@@ -894,6 +894,68 @@
   (tns nil :type list :read-only t)
   (fn nil :type function :read-only t))
 
+;;; 32-bit backends pass a 64-bit integer as two words. The first one has
+;;; the alignment of the whole integer, for the :ARG-TN methods.
+#-64-bit
+(progn
+(defun wide-integer-type-p (type)
+  (and (alien-integer-type-p type)
+       (> (sb-alien::alien-integer-type-bits type) sb-vm:n-word-bits)))
+
+(defun split-wide-integer-types (types)
+  (flet ((word-type (signed alignment)
+           (sb-alien::make-alien-integer-type :bits sb-vm:n-word-bits :signed signed
+                                              :alignment alignment)))
+    (loop for type in types
+          append (if (wide-integer-type-p type)
+                     (let ((signed (alien-integer-type-signed type))
+                           (alignment (alien-type-alignment type)))
+                       #+little-endian
+                       (list (word-type nil alignment) (word-type signed sb-vm:n-word-bits))
+                       #+big-endian
+                       (list (word-type signed alignment) (word-type nil sb-vm:n-word-bits)))
+                     (list type)))))
+
+(defun split-wide-integers (fun-type)
+  (let ((arg-types (alien-fun-type-arg-types fun-type))
+        (result-type (alien-fun-type-result-type fun-type)))
+    (if (some #'wide-integer-type-p (cons result-type arg-types))
+        (make-alien-fun-type
+         :arg-types (split-wide-integer-types arg-types)
+         :result-type (if (wide-integer-type-p result-type)
+                          (sb-alien::make-alien-values-type
+                           :values (split-wide-integer-types (list result-type)))
+                          result-type)
+         :varargs (sb-alien::alien-fun-type-varargs fun-type)
+         :convention (sb-alien::alien-fun-type-convention fun-type))
+        fun-type))))
+
+;;; SPARC's own transform also splits floats.
+#-(or 64-bit sparc)
+(deftransform %alien-funcall ((function type &rest args))
+  (let* ((type (lvar-value type))
+         (split-type (split-wide-integers type))
+         (vars (make-gensym-list (length args))))
+    (when (eq split-type type)
+      (give-up-ir1-transform))
+    (let ((call `(%alien-funcall
+                  function ',split-type
+                  ,@(loop for var in vars
+                          for arg-type in (alien-fun-type-arg-types type)
+                          append (if (wide-integer-type-p arg-type)
+                                     #+little-endian
+                                     `((logand ,var #xffffffff) (ash ,var -32))
+                                     #+big-endian
+                                     `((ash ,var -32) (logand ,var #xffffffff))
+                                     (list var))))))
+      `(lambda (function type ,@vars)
+         (declare (ignore type))
+         ,(if (wide-integer-type-p (alien-fun-type-result-type type))
+              `(multiple-value-bind #+little-endian (low high) #+big-endian (high low)
+                   ,call
+                 (logior low (ash high 32)))
+              call)))))
+
 (defun extract-arg-tns (entry)
   "Extract TNs from an arg-tns entry."
   (if (arg-tn-loader-p entry)
