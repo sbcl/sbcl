@@ -401,8 +401,7 @@
     (test-reader-consing "()")
     ;; *READ-SUPPRESS* avoids creation of lists
     (test-reader-consing "#-sbcl(a (b c (d (e) (f) g)) h i j . x . y baz) 5"))
-(with-test (:name :read-symbol-does-not-cons-per-se
-            :fails-on (or :mips :arm :ppc :sparc)) ; no idea why. does it vary by #+/-sb-thread?
+(with-test (:name :read-symbol-does-not-cons-per-se)
   (test-reader-consing "COMMON-LISP-USER::A-SYMBOL"))
 (defglobal *callcount* 0)
 (with-test (:name :name-char-does-not-cons)

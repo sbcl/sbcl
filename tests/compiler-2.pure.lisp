@@ -5502,3 +5502,16 @@
     (checked-compile-and-assert ()
         `(lambda () (list ,@elements))
       (() elements))))
+
+(with-test (:name (eq :word :no-consing))
+  (loop for (type value) in `((word ,most-positive-word)
+                              (sb-vm:signed-word ,(- (expt 2 (1- sb-vm:n-word-bits)))))
+        do (dolist (constant '(0 5))
+             (let ((f (checked-compile
+                       `(lambda (a)
+                          (declare ((simple-array ,type (1)) a))
+                          (= (aref a 0) ,constant))))
+                   (a (make-array 1 :element-type type :initial-element value)))
+               (ctu:assert-no-consing (assert (not (funcall f a))))
+               (setf (aref a 0) constant)
+               (assert (funcall f a))))))

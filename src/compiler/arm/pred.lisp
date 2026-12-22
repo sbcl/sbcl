@@ -51,7 +51,7 @@
   (:conditional)
   (:info target not-p)
   (:translate eq)
-  (:generator 3
+  (:generator 6
     (inst cmp
           (sc-case x
             (null null-tn)  ;; FIXME: should it really be like that?
@@ -60,3 +60,15 @@
             (null null-tn)
             (t y)))
     (inst b (if not-p :ne :eq) target)))
+
+;;; Compare words without making bignums of them.
+(macrolet ((def (eq-name eql-name cost)
+             `(define-vop (,eq-name ,eql-name)
+                (:translate eq)
+                (:variant-cost ,cost))))
+  (def if-eq-fixnum eql/fixnum 3)
+  (def if-eq-fixnum/c eql-c/fixnum 2)
+  (def if-eq-signed if-eql/signed 5)
+  (def if-eq-signed/c if-eql-c/signed 4)
+  (def if-eq-unsigned if-eql/unsigned 5)
+  (def if-eq-unsigned/c if-eql-c/unsigned 4))
