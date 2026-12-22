@@ -45,7 +45,8 @@ jobs:
             SBCL_PAREXEC_TMP=/tmp ./qemu-tests.sh 4 || { tail -n 400 $(grep -lE 'UNEXPECTED-FAILURE|Unhandled|fatal error' /tmp/sbcl-test-logs-*/*); exit 1; }
             ./ansi-tests.sh
 
-  # Debian has no images for these.
+  # Debian has no images for these. sparc doesn't work, as qemu ignores
+  # changes to the register window in signal handlers.
   cross:
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -57,6 +58,8 @@ jobs:
         include:
           - { arch: ppc64, triplet: powerpc64-linux-gnu }
           - { arch: loongarch64, triplet: loongarch64-linux-gnu }
+          - { arch: ppc, triplet: powerpc-linux-gnu }
+          - { arch: mips, triplet: mips-linux-gnu }
       fail-fast: false
     env:
       CC: ${{ matrix.triplet }}-gcc
@@ -70,6 +73,8 @@ jobs:
           apt-get -qq install build-essential git curl bzip2 qemu-user qemu-user-binfmt gcc-${{ matrix.triplet }}
           mountpoint -q /proc/sys/fs/binfmt_misc || mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
           [ -e /proc/sys/fs/binfmt_misc/qemu-${{ matrix.arch }} ] || cat /usr/lib/binfmt.d/qemu-${{ matrix.arch }}.conf > /proc/sys/fs/binfmt_misc/register
+          # The loader for mips crashes if it finds the cache of the host.
+          mkdir -p $QEMU_LD_PREFIX/etc; : > $QEMU_LD_PREFIX/etc/ld.so.cache
       - name: install host sbcl
         run: |
           cd /tmp
