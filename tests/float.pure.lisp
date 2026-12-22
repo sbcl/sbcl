@@ -189,7 +189,7 @@
                              (+ x0 x1 x6 x7) (+ x2 x3 x4 x5)))))))
 
 (with-test (:name (:nan :comparison)
-            :fails-on :sparc)
+            :fails-on (and :sparc (not :linux)))
   (sb-int:with-float-traps-masked (:invalid)
     (macrolet ((test (form)
                  (let ((nform (subst '(/ 0.0 0.0) 'nan form)))
@@ -236,7 +236,7 @@
       (test (not (> nan 1.0))))))
 
 (with-test (:name (:nan :comparison :non-float)
-            :fails-on :sparc)
+            :fails-on (and :sparc (not :linux)))
   (sb-int:with-float-traps-masked (:invalid)
     (let ((nan (/ 0.0 0.0))
           (reals (list 0 1 -1 1/2 -1/2 (expt 2 300) (- (expt 2 300))))
@@ -647,7 +647,6 @@
     ((1d0 0d0) t)))
 
 (with-test (:name :ftruncate-inline
-            :fails-on :ppc64
             :skipped-on (not :64-bit))
   (checked-compile
    `(lambda (v d)

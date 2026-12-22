@@ -1108,7 +1108,7 @@
   x)
 
 (with-test (:name (:debugger :step*-call-site-display)
-            :fails-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+            :fails-on :x86)
   (test-debugger
    "ll #'step-test-caller
     br #.(progn (setq *ok-p* t) :start)"

@@ -890,8 +890,7 @@
              0)))
 
 
-(with-test (:name :bounds-check-min-length
-            :fails-on (or :ppc :ppc64 :riscv :loongarch64 :sparc :mips))
+(with-test (:name :bounds-check-min-length)
   (assert (= (count 'sb-kernel:%check-bound
                     (ctu:ir1-named-calls
                      `(lambda (x v)

@@ -361,10 +361,7 @@
 (with-test (:name :allocation-information.3b)
   (assert (tai 42s0 :immediate nil)))
 
-(with-test (:name :allocation-information.4
-            ;; Ignored as per the comment above, even though it seems
-            ;; unlikely that this is the right condition.
-            :fails-on (or :ppc64 (and :sparc :gencgc)))
+(with-test (:name :allocation-information.4)
   (assert (tai (make-list 1) :heap
                `(:space :dynamic :boxed t :large nil)
                :ignore (list :page :pinned :generation :write-protected))))

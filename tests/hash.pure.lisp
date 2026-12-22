@@ -300,7 +300,9 @@
   (assert (= (length (hash-table-freelist *tbl*)) 21))
   ;; And the smashed cell was used.
   (assert (null (hash-table-smashed-cells *tbl*)))
-  (setf (gethash (make-symbol "SANDWICH") *tbl*) 8)
+  (flet ((f () (setf (gethash (make-symbol "SANDWICH") *tbl*) 8)))
+    (declare (notinline f))
+    (f))
   ;; Now one item should have been popped
   (assert (= (length (hash-table-freelist *tbl*)) 20))
   ;; should have used up the smashed cell
@@ -402,7 +404,7 @@
 
 (with-test (:name :array-psxhash-non-consing
             :skipped-on :interpreter
-            :fails-on (or :ppc64 :mips :sparc))
+            :fails-on (or :mips :sparc))
    (let ((a (make-array 1000 :element-type 'double-float
                         :initial-element (+ 0d0 #+(or arm64 x86-64)
                                                 1d300))))
