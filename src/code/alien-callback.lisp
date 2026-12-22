@@ -45,6 +45,10 @@
                 :initial-element #'invalid-alien-callback)
   "An array of Lisp callback functions associated to aliens of the same index.")
 
+(defun alien-callback-function (alien)
+  (let ((index (alien-callback-index alien)))
+    (and index (aref *alien-callback-functions* index))))
+
 (define-load-time-global *free-alien-callback-indices*
     (make-hash-table :test #'equal)
   "A cache of free alien callback indices keyed by type specifier.")
@@ -143,17 +147,15 @@
     "Map from Lisp symbols to the alien callable functions they name.")
 
 (defmethod documentation ((object alien-value) (doc-type (eql 'alien-callable)))
-  (let ((index (alien-callback-index object)))
-    (when index
-      (documentation (aref *alien-callback-functions* index) 'function))))
+  (let ((function (alien-callback-function object)))
+    (when function
+      (documentation function 'function))))
 
 (defmethod (setf documentation) (new-value (object alien-value)
                                  (doc-type (eql 'alien-callable)))
-  (let ((index (alien-callback-index object)))
-    (when index
-      (setf (documentation (aref *alien-callback-functions* index)
-                           'function)
-            new-value))))
+  (let ((function (alien-callback-function object)))
+    (when function
+      (setf (documentation function 'function) new-value))))
 
 (defmethod documentation ((name symbol) (doc-type (eql 'alien-callable)))
   (documentation (alien-callable-function name) doc-type))

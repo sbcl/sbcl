@@ -523,12 +523,10 @@ returns NIL."
                                   ((:alien-enum-type) '(sb-alien:enum))))
                           defsrc)))
        (:alien-callback
-        (let ((cb (gethash name sb-alien::*alien-callables*)))
-          (when cb
-            (let ((index (sb-alien::alien-callback-index cb)))
-              (when (and index
-                         (array-in-bounds-p sb-alien::*alien-callback-functions* index))
-                (find-definition-source (aref sb-alien::*alien-callback-functions* index)))))))
+        (let* ((cb (gethash name sb-alien::*alien-callables*))
+               (function (and cb (sb-alien::alien-callback-function cb))))
+          (when function
+            (find-definition-source function))))
        ((:source-transform)
         (let* ((transform-fun
                  (or (info :function :source-transform name)

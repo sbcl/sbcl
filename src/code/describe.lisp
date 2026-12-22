@@ -808,11 +808,9 @@
     (when cb
       (describe-block (stream "~A names an alien callback:" name)
         (format stream "~@:_Type: ~S" (sb-alien::alien-value-type cb))
-        (let ((index (sb-alien::alien-callback-index cb)))
-          (when (and index
-                     (array-in-bounds-p sb-alien::*alien-callback-functions* index))
-            (let ((fun (aref sb-alien::*alien-callback-functions* index)))
-              (describe-function-source fun stream))))))))
+        (let ((fun (sb-alien::alien-callback-function cb)))
+          (when fun
+            (describe-function-source fun stream)))))))
 
 (defun describe-declaration (name stream)
   (let ((kind
