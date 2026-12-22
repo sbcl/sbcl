@@ -107,6 +107,22 @@
   (assert (= (unsigned-int-result-is-max (alien-callable-function 'max-unsigned-int))
              1)))
 
+(macrolet
+    ((test (&rest arguments)
+       `(with-test (:name (:alien-funcall :mixed-arguments))
+          (assert (= (alien-funcall (extern-alien "wrong_mixed_args"
+                                                  (function unsigned-int
+                                                            ,@(mapcar #'first arguments)))
+                                    ,@(mapcar #'second arguments))
+                     0)))))
+  (test (int 1000) (int -1) (double 2.5d0) (long-long -3000000000003)
+        (float 4.5) (int 5) (int -6) (long-long 7000000000007)
+        (double 8.5d0) (double 9.5d0) (int -10) (double 11.5d0)
+        (double 12.5d0) (double 13.5d0) (long-long 14000000000014)
+        (double 15.5d0) (double 16.5d0) (double 17.5d0) (int 18)
+        (double 19.5d0) (double 20.5d0) (double 21.5d0) (int -22)
+        (long-long -23000000000023) (double 24.5d0) (int 25)))
+
 ;;; returning floats
 
 (define-alien-callable redefined-fun int ()

@@ -25,22 +25,30 @@
 ;;;; "The stack pointer (stored in r1) shall maintain quadword alignment."
 ;;;; (quadword = 16 bytes)
 (defconstant +stack-alignment-mask+ 15)
-(defconstant +stack-frame-size+ #-ppc64-elfv1 12 #+ppc64-elfv1 14)
+(defconstant +parameter-save-area-offset+ #-ppc64-elfv1 4 #+ppc64-elfv1 6)
+(defconstant +stack-frame-size+ (+ +parameter-save-area-offset+ 8))
 
+;;; Every argument has a doubleword in the parameter save area, even if
+;;; it's passed in a register.
 (defstruct arg-state
-  (gpr-args 0)
-  (fpr-args 0)
-  (stack-frame-size +stack-frame-size+))
+  (doublewords 0)
+  (fpr-args 0))
+
+(defun next-doubleword (state)
+  (prog1 (arg-state-doublewords state)
+    (incf (arg-state-doublewords state))))
 
 (defun int-arg (state prim-type reg-sc stack-sc)
-  (let ((reg-args (arg-state-gpr-args state)))
-    (cond ((< reg-args 8)
-           (setf (arg-state-gpr-args state) (1+ reg-args))
-           (make-wired-tn* prim-type reg-sc (+ reg-args nl0-offset)))
-          (t
-           (let ((frame-size (arg-state-stack-frame-size state)))
-             (setf (arg-state-stack-frame-size state) (1+ frame-size))
-             (make-wired-tn* prim-type stack-sc frame-size))))))
+  (let ((index (next-doubleword state)))
+    (if (< index 8)
+        (make-wired-tn* prim-type reg-sc (+ index nl0-offset))
+        (make-wired-tn* prim-type stack-sc (+ index +parameter-save-area-offset+)))))
+
+(defun float-arg (state prim-type reg-sc stack-sc)
+  (let ((index (next-doubleword state)))
+    (if (< (arg-state-fpr-args state) 13)
+        (make-wired-tn* prim-type reg-sc (incf (arg-state-fpr-args state)))
+        (make-wired-tn* prim-type stack-sc (+ index +parameter-save-area-offset+)))))
 
 (define-alien-type-method (integer :arg-tn) (type state)
   (if (alien-integer-type-signed type)
@@ -51,43 +59,31 @@
   (declare (ignore type))
   (int-arg state 'system-area-pointer sap-reg-sc-number sap-stack-sc-number))
 
-;;; The Linux/PPC 32bit ABI says:
-;;;
-;;;   If a single-float arg has to go on the stack, it's promoted to
-;;;   a double.
-;;;
-;;; gcc does:
-;;;
-;;;   Excess floats stored on the stack are stored as floats.
-;;;
-;;; We follow gcc.
+;;; A single float on the stack is in the low half of its doubleword.
+#+big-endian
+(define-vop (store-single-float-arg)
+  (:args (x :scs (single-reg))
+         (nsp :scs (any-reg)))
+  (:info offset)
+  (:generator 1
+    (inst stfs x nsp offset)))
+
 (define-alien-type-method (single-float :arg-tn) (type state)
   (declare (ignore type))
-  (let* ((fprs (arg-state-fpr-args state)))
-    (cond ((< fprs 14)
-           (incf (arg-state-gpr-args state))
-           (incf (arg-state-fpr-args state))
-           ;; Assign outgoing FPRs starting at FP1
-           (make-wired-tn* 'single-float single-reg-sc-number (1+ fprs)))
-          (t
-           (let* ((stack-offset (arg-state-stack-frame-size state)))
-             (setf (arg-state-stack-frame-size state) (+ stack-offset 1))
-             (make-wired-tn* 'single-float single-stack-sc-number stack-offset))))))
+  (let ((tn (float-arg state 'single-float single-reg-sc-number single-stack-sc-number)))
+    #+big-endian
+    (when (sc-is tn single-stack)
+      (setf tn (sb-c::make-arg-tn-loader
+                (list tn)
+                (let ((offset (+ (tn-byte-offset tn) 4)))
+                  (lambda (arg call block nsp)
+                    (sb-c::vop store-single-float-arg call block
+                               (sb-c::lvar-tn call block arg) nsp offset))))))
+    tn))
 
 (define-alien-type-method (double-float :arg-tn) (type state)
   (declare (ignore type))
-  (let* ((fprs (arg-state-fpr-args state)))
-    (cond ((< fprs 14)
-           (incf (arg-state-gpr-args state))
-           (incf (arg-state-fpr-args state))
-           ;; Assign outgoing FPRs starting at FP1
-           (make-wired-tn* 'double-float double-reg-sc-number (1+ fprs)))
-          (t
-           (let* ((stack-offset (arg-state-stack-frame-size state)))
-             (if (oddp stack-offset)
-               (incf stack-offset))
-             (setf (arg-state-stack-frame-size state) (+ stack-offset 2))
-             (make-wired-tn* 'double-float double-stack-sc-number stack-offset))))))
+  (float-arg state 'double-float double-reg-sc-number double-stack-sc-number))
 
 ;;; Result state handling
 
@@ -138,7 +134,8 @@
       (dolist (arg-type (alien-fun-type-arg-types type))
         (arg-tns (invoke-alien-type-method :arg-tn arg-type arg-state)))
       (values (make-wired-tn* 'positive-fixnum any-reg-sc-number nsp-offset)
-              (let ((size (arg-state-stack-frame-size arg-state)))
+              (let ((size (+ +parameter-save-area-offset+
+                             (max 8 (arg-state-doublewords arg-state)))))
                 (cond #-ppc64-elfv1
                       ((= size +stack-frame-size+)
                        ;; no stack args

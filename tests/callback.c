@@ -21,6 +21,32 @@ int unsigned_int_result_is_max(unsigned int (*f)(void))
     return f() == 0xffffffffu;
 }
 
+// More arguments than there are registers, with 64-bit integers in odd places.
+#define MIXED_ARGS(ARG) \
+    ARG(int, a, -1) ARG(double, b, 2.5) ARG(long long, c, -3000000000003LL) \
+    ARG(float, d, 4.5f) ARG(int, e, 5) ARG(int, f, -6) ARG(long long, g, 7000000000007LL) \
+    ARG(double, h, 8.5) ARG(double, i, 9.5) ARG(int, j, -10) ARG(double, k, 11.5) \
+    ARG(double, l, 12.5) ARG(double, m, 13.5) ARG(long long, n, 14000000000014LL) \
+    ARG(double, o, 15.5) ARG(double, p, 16.5) ARG(double, q, 17.5) ARG(int, r, 18) \
+    ARG(double, s, 19.5) ARG(double, t, 20.5) ARG(double, u, 21.5) ARG(int, v, -22) \
+    ARG(long long, w, -23000000000023LL) ARG(double, x, 24.5) ARG(int, y, 25)
+
+#define DECLARE(type, name, value) , type name
+#define VALUE(type, name, value) , value
+#define CHECK(type, name, value) if (name != value) wrong |= 1u << (#name[0] - 'a');
+
+unsigned int wrong_mixed_args(int first MIXED_ARGS(DECLARE))
+{
+    unsigned int wrong = first != 1000;
+    MIXED_ARGS(CHECK)
+    return wrong;
+}
+
+int call_with_mixed_args(int (*f)(int first MIXED_ARGS(DECLARE)))
+{
+    return f(1000 MIXED_ARGS(VALUE));
+}
+
 // Keep this last, so that reading at &return_uint - 4 probably does not
 // go backwards off a page, for arch/os where KCFI is enabled in Lisp,
 // but the CFLAGS did not specify -fsanitize=kcfi.
