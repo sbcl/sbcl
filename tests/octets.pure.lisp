@@ -437,3 +437,16 @@
   (checked-compile-and-assert ()
     '(lambda (x) (sb-ext:octets-to-string x :external-format 0))
     (("foo") (condition 'error))))
+
+(with-test (:name (:utf-16be :decoding-error :external-format)
+            :skipped-on (not :sb-unicode))
+  (flet ((decode (replacement)
+           (handler-bind ((sb-impl::octet-decoding-error
+                            (lambda (c)
+                              (assert (eq (sb-impl::octet-decoding-error-external-format c)
+                                          :utf-16be))
+                              (use-value replacement c))))
+             (octets-to-string (coerce '(0 65 #xDC 0 0 66) '(vector (unsigned-byte 8)))
+                               :external-format :utf-16be))))
+    (assert (string= (decode #\?) "A?B"))
+    (assert (string= (decode '(0 67)) "ACB"))))
