@@ -1514,8 +1514,9 @@ arrange_return_to_c_function(os_context_t *context,
     *os_context_npc_addr(context) = 4 + os_context_pc(context);
 #endif
 #if defined(LISP_FEATURE_SPARC)
-     *os_context_register_addr(context,reg_CODE) =
-         (os_context_register_t)((char*)fun + FUN_POINTER_LOWTAG);
+    /* The function computes CODE from its tagged pointer in LIP. */
+    *os_context_register_addr(context,reg_LIP) =
+        (os_context_register_t)((char*)fun + FUN_POINTER_LOWTAG);
 #elif defined(LISP_FEATURE_RISCV) || defined(LISP_FEATURE_LOONGARCH64)
     *os_context_register_addr(context,reg_L0) =
         (os_context_register_t)((char*)fun + FUN_POINTER_LOWTAG);
