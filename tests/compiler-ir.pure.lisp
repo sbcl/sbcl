@@ -145,8 +145,7 @@
     (assert (not (find "MOVE-FROM-128" vops :test #'string=)))))
 
 ;;; Y is stored twice, and boxed once for both.
-(with-test (:name (:representation :coercion :reused)
-            :fails-on (or :sparc :mips))
+(with-test (:name (:representation :coercion :reused))
   (assert (= (count-if (lambda (name)
                          (search "MOVE-FROM-UNSIGNED" (symbol-name name)))
                        (ir2-vops '(lambda (x v)

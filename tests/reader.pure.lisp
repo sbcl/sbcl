@@ -382,8 +382,7 @@
    (read-from-string string)))
 (compile 'test-reader-consing)
 
-(with-test (:name :read-does-not-cons-per-se
-            :fails-on (or :mips :sparc))
+(with-test (:name :read-does-not-cons-per-se)
     ;; These each used to produce at least 20 MB of garbage,
     ;; a result of using 128-character (= 512 bytes for Unicode) buffers.
     ;; Now we use exactly one buffer, or maybe two for package + symbol-name.
@@ -406,7 +405,7 @@
             :fails-on (or :mips :arm :ppc :sparc)) ; no idea why. does it vary by #+/-sb-thread?
   (test-reader-consing "COMMON-LISP-USER::A-SYMBOL"))
 (defglobal *callcount* 0)
-(with-test (:name :name-char-does-not-cons :fails-on (or :mips :sparc))
+(with-test (:name :name-char-does-not-cons)
   (sb-int:encapsulate 'sb-impl::name-char 'callcount
     (compile nil '(lambda (f name) (incf *callcount*) (funcall f name))))
   (unwind-protect

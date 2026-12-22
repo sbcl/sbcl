@@ -629,6 +629,15 @@
 
 
 ;;;; Modular functions:
+(define-modular-fun *-mod32 (x y) * :untagged nil 32)
+;;; This calls an assembly routine.
+(define-vop (*-mod32/unsigned=>unsigned unsigned-*)
+  (:translate *-mod32))
+(define-vop (v8-*-mod32/unsigned=>unsigned v8-*/unsigned=>unsigned)
+  (:translate *-mod32))
+(define-vop (v9-*-mod32/unsigned=>unsigned v9-*/unsigned=>unsigned)
+  (:translate *-mod32))
+
 (define-modular-fun lognot-mod32 (x) lognot :untagged nil 32)
 (define-vop (lognot-mod32/unsigned=>unsigned)
   (:translate lognot-mod32)

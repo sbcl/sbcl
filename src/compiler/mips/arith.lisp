@@ -600,6 +600,9 @@
   (:translate --mod32))
 (define-vop (--mod32-c/unsigned=>unsigned --c/unsigned=>unsigned)
   (:translate --mod32))
+(define-modular-fun *-mod32 (x y) * :untagged nil 32)
+(define-vop (*-mod32/unsigned=>unsigned */unsigned=>unsigned)
+  (:translate *-mod32))
 
 (define-vop (ash-left-mod32-c/unsigned=>unsigned
              ash-c/unsigned=>unsigned)
