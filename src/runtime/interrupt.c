@@ -80,9 +80,9 @@ int n_logevents;
 /* Under ASan, SIGCHLD is not in deferrables because we need to handle it synchronously.
  * If the signal goes to a native thread, the test in resignal_to_lisp_thread should not
  * say there's corruption, just redirecting as usual is fine */
-#define WILLING_TO_RECEIVE_SIGNAL(s) (s==SIGCHLD||sigismember(&deferrable_sigset,signal))
+#define WILLING_TO_RECEIVE_SIGNAL(s) (s==SIGCHLD||sigismember(&deferrable_sigset,s))
 #else
-#define WILLING_TO_RECEIVE_SIGNAL(s) (sigismember(&deferrable_sigset,signal))
+#define WILLING_TO_RECEIVE_SIGNAL(s) (sigismember(&deferrable_sigset,s))
 #endif
 
 /*
