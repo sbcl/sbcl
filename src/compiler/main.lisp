@@ -1045,6 +1045,11 @@ necessary, since type inference may take arbitrarily long to converge.")
 ;;; The policy at this time becomes the default policy for compiling
 ;;; the form. Any enclosed PROCLAIMs will affect only subsequent
 ;;; forms.
+;;;
+;;; Under *COMPILE-FOR-EFFECT-ONLY* (used by parallel / single-file make-host-2),
+;;; this is a no-op: files preceding the one being compiled are scanned only for
+;;; :COMPILE-TOPLEVEL effects (skipping both IR1 type derivation and codegen)
+;;; so workers do not serialize on their FASLs. (See src/cold/compile-cold-sbcl)
 (defun convert-and-maybe-compile (form path)
   (declare (list path))
   #+sb-xc-host

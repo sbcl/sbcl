@@ -151,6 +151,14 @@ the file system."
     (setf (info :source-location :variable var) source-location))
   var)
 
+;;; Install DEF as the global function definition of NAME, along with any
+;;; SPECIALIZED-XEP produced by the compiler.
+;;;
+;;; Interpreted keyword-accepting functions also record a specialized XEP name
+;;; (without compiling one) so parallel builds that LOAD prerequisite sources
+;;; under sb-fasteval before COMPILE-FILEing a dependent still emit positional
+;;; keyword calls; REKEYWORDIFYING-CLOSURE handles calls if invoked while still
+;;; interpreted. See src/compiler/ir1tran-lambda.lisp for the full rationale.
 (defun %defun (name def &optional inline-lambda extra-info specialized-xep)
   (declare (type function def))
   ;; should've been checked by DEFMACRO DEFUN

@@ -1467,8 +1467,25 @@
 ;;;    their specialization in globaldb when interpreted. If called from compiled code,
 ;;;    FIND-OR-CREATE-FDEFN initializes the specialized fdefn with a REKEYWORDIFYING-CLOSURE
 ;;;    that reconstructs the keyword arglist and dispatches to the stem name.
-;;;    This allows separate compilation against interpreted source dependencies to emit
-;;;    calls to the specialized XEP that will eventually be defined after loading a fasl.
+;;;
+;;;    This supports a massively-parallel separate-compilation model (e.g. Bazel's
+;;;    lisp_library, as described in ELS 2016) where maintaining a fine-grained
+;;;    file dependency DAG is impractical and abundant worker CPUs are traded for
+;;;    wall-clock latency: given a coarsely ordered chain of files 0..N-1, file k is
+;;;    compiled in its own process by LOADing source files 0..k-1 under sb-fasteval
+;;;    (which lazily skips unexecuted bodies) and running COMPILE-FILE only on file k.
+;;;    Serializing on earlier files' COMPILE-FILE outputs (even with .cfasl files)
+;;;    would still impose an O(N) critical path, because file k must wait for each
+;;;    earlier file's compiler run to emit its .cfasl.
+;;;
+;;;    The trade-off of LOADing raw sources is that COMPILE-FILE on file k cannot see
+;;;    compiler-only analyses of earlier files (such as *DERIVE-FUNCTION-TYPES*).
+;;;    A compile-for-effect-only approach (like SBCL's own make-host-2) avoids loading
+;;;    FASLs of earlier files, but requires strict EVAL-WHEN (:COMPILE-TOPLEVEL)
+;;;    discipline that general user code rarely obeys. Because keyword specializations
+;;;    depend only on the lambda list and policy, recording them on interpreted DEFUNs
+;;;    lets compiled callers still emit positional keyword calls targeting the
+;;;    specialized XEP that will be installed once all compiled FASLs are loaded together.
 
 ;;; Return what follows the name in the name of the unboxed XEP that a function
 ;;; with NAME and LAMBDA-LIST gets, or NIL.

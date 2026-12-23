@@ -208,6 +208,19 @@
         ;; of labor is controlled by an external driver rather than by forking child processes
         ;; which works better if you have as many (virtual) execution machines as there are files,
         ;; but each machine appears to have not that many CPU cores.
+        ;;
+        ;; As with LOAD-based parallel builds (see src/compiler/ir1tran-lambda.lisp),
+        ;; this trades redundant per-worker CPU for wall-clock parallelism over a coarsely
+        ;; linearized file list without waiting serially for earlier files' FASLs or CFASLs.
+        ;; Unlike LOADing prerequisite sources under an interpreter, *COMPILE-FOR-EFFECT-ONLY*
+        ;; processes only :COMPILE-TOPLEVEL effects and forbids relying on on-disk artifacts
+        ;; of earlier files. This works for SBCL's own tree because of strict
+        ;; EVAL-WHEN (:COMPILE-TOPLEVEL) discipline, whereas typical user code assumes
+        ;; compiling a file makes its definitions available to later files as if loaded.
+        ;; Note that *COMPILE-FOR-EFFECT-ONLY* currently skips IR1 as well as codegen
+        ;; (see CONVERT-AND-MAYBE-COMPILE), so cross-file *DERIVE-FUNCTION-TYPES* is not
+        ;; performed for preloaded files; getting derived types without full codegen
+        ;; would require running IR1 only (e.g. a fast IR1-only / COMPILATION-SPEED 3 pass).
         (flet ((stem= (a b) (string= a (stem-remap-target b))))
           (let* ((full-list (remove-if (lambda (x) (find :not-target (cdr x)))
                                        (get-stems-and-flags 2)))

@@ -440,7 +440,9 @@
 ;;;      through a stub/closure ensures only actually supplied arguments are read
 ;;;      before signaling a normal UNDEFINED-FUNCTION on the unspecialized stem.
 ;;;   2. Unlike compiler-only unboxed XEPs, interpreted DEFUNs advertise keyword
-;;;      specializations without eagerly compiling an XEP. Installing this closure
+;;;      specializations without eagerly compiling the XEP (supporting parallel
+;;;      builds that LOAD prerequisite sources under sb-fasteval before compiling
+;;;      dependents; see src/compiler/ir1tran-lambda.lisp). Installing this closure
 ;;;      at FIND-OR-CREATE-FDEFN time handles interpreted callees, forward
 ;;;      references, and recursive calls during LOAD with no separate lazy
 ;;;      materialization machinery.
