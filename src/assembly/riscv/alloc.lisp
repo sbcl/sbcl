@@ -31,7 +31,8 @@
     ;; The MSB (i.e. sign) is the semaphore.
     (inst blt tls-index zero-tn WITH-LOCK-BIT)
     (inst amoor temp temp free-tls-index :aq)
-    (inst bne tls-index temp ACQUIRE-LOCK)
+    ;; Another thread took it first. A new index doesn't matter.
+    (inst blt temp zero-tn ACQUIRE-LOCK)
 
     ;; With the spinlock now held, see if the symbol's tls-index has
     ;; been set in the meantime.

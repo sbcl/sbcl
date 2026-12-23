@@ -476,6 +476,22 @@
           (list d1 d2 d3 i))
     (force-output)))
 
+;;; A thread could wait forever for a lock that it held.
+(with-test (:name (:parallel :tls-index))
+  (let* ((start nil)
+         (symbols (loop repeat 8 collect (loop repeat 250 collect (gensym))))
+         (threads (mapcar (lambda (symbols)
+                            (make-thread (lambda ()
+                                           (loop until start)
+                                           (dolist (symbol symbols)
+                                             (progv (list symbol) '(1))))))
+                          symbols)))
+    (setf start t)
+    (dolist (thread threads)
+      (join-thread thread :timeout 60))
+    (let ((indexes (mapcar #'sb-kernel:symbol-tls-index (apply #'append symbols))))
+      (assert (= (length indexes) (length (remove-duplicates indexes)))))))
+
 (with-test (:name :spinlock-api)
   (handler-bind ((warning #'error))
     (destructuring-bind (with make get release)
