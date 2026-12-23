@@ -1179,6 +1179,15 @@
     (do-blocks (block component)
       (let ((2block (block-info block)))
         (let ((popped (ir2-block-popped 2block)))
+          (when (rest popped)
+            ;; Casts and delays are annotated with their destination,
+            ;; possibly before the nodes preceding them.
+            (collect ((ordered))
+              (do-nodes (node nil block)
+                (dolist (lvar popped)
+                  (when (eq (lvar-dest lvar) node)
+                    (ordered lvar))))
+              (setf (ir2-block-popped 2block) (ordered))))
           (when popped
             (push block (ir2-component-values-receivers 2comp)))))))
   (values))

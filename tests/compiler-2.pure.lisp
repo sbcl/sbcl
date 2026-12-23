@@ -5537,3 +5537,16 @@
                                         (lambda () 42)
                                         (loop for i below n collect i)))
                             '(42))))))
+
+;;; The last block pops the values of the MULTIPLE-VALUE-PROG1 after
+;;; those of the list, although LTN annotates them first.
+(with-test (:name :multiple-value-prog1-popped-order)
+  (checked-compile-and-assert
+      ()
+      '(lambda (f g)
+        (multiple-value-call #'list
+          (multiple-value-prog1 (funcall f)
+            (multiple-value-list (catch 'a (funcall g))))
+          (catch 'b (throw 'b (funcall g)))))
+    (((lambda () (values 1 2)) (lambda () (values 3 4 5))) '(1 2 3 4 5))
+    (((lambda () (values)) (lambda () 3)) '(3))))
