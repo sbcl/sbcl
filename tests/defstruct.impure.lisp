@@ -1505,3 +1505,31 @@ redefinition."
     (assert (= (slot-value i 'slot)
                (read-only-slot-value-slot i)
                6))))
+
+(declaim (inline make-mystruct mystruct-p))
+(defstruct mystruct a)
+
+(with-test (:name :propagate-fun-change-defstruct-source-transform)
+  (multiple-value-bind (calls fn)
+      (ctu:ir1-named-calls
+       '(lambda (xs)
+         (declare (optimize (speed 3) (space 1)) (type list xs))
+         (find-if #'mystruct-p xs)))
+    (assert (not calls))
+    (let ((s (make-mystruct :a 7)))
+      (assert (eq (funcall fn (list 1 nil s)) s))))
+  (multiple-value-bind (calls fn)
+      (ctu:ir1-named-calls
+       '(lambda (x)
+         ;; Line 245 declaims (DEBUG 2), which would preserve single-use F.
+         (declare (optimize (speed 1) (debug 1)))
+         (let ((f #'mystruct-a))
+           (funcall f x))))
+    (assert (not calls))
+    (assert (eql (funcall fn (make-mystruct :a 9)) 9)))
+  (let ((fn (checked-compile
+             '(lambda (k v)
+               (declare (optimize (speed 1) (debug 1)))
+               (let ((f #'make-mystruct))
+                 (funcall f k v))))))
+    (assert (eql (mystruct-a (funcall fn :a 11)) 11))))

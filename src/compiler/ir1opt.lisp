@@ -1935,14 +1935,14 @@ not inlined.")
                      (leaf-has-source-name-p leaf)
                      (or (not (defined-fun-p leaf))
                          (not (eq (defined-fun-inlinep leaf) 'notinline)))
-                     (and info
-                          (or (and source-transform
-                                   (setf source-transform
-                                         (info :function :source-transform (leaf-%source-name leaf))))
-                              (and (ir1-attributep (fun-info-attributes info)
-                                                   predicate)
-                                   (let ((lvar (node-lvar call)))
-                                     (and lvar (not (if-p (lvar-dest lvar)))))))))
+                     (or (and source-transform
+                              (setf source-transform
+                                    (info :function :source-transform (leaf-%source-name leaf))))
+                         (and info
+                              (ir1-attributep (fun-info-attributes info)
+                                              predicate)
+                              (let ((lvar (node-lvar call)))
+                                (and lvar (not (if-p (lvar-dest lvar))))))))
                 (let ((name (leaf-%source-name leaf))
                       (dummies (make-gensym-list
                                 (length (combination-args call)))))
