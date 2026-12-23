@@ -1818,15 +1818,13 @@
            (values b c)))
     (() (values 3 nil))))
 
-(with-test (:name :mv-bind-unused-values)
+(with-test (:name :replace-chain-types)
   (checked-compile-and-assert
       (:optimize :default)
-      `(lambda (n m)
-         (multiple-value-call
-             (lambda (&optional a b &rest r)
-               (declare (ignore r))
-               (declare (fixnum a) (float b))
-               (+ a b))
-           n m))
-    ((2 1.0) 3.0)
-    ((2 1) (condition 'type-error))))
+      `(lambda (p a)
+         (values
+          (aref (the (vector t) a) 0)
+          (case (mod (logand 53 p) 4)
+            ((0 1))
+            (2 (print 20)))))
+    ((3 #(1)) (values 1 nil))))

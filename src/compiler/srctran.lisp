@@ -10433,6 +10433,10 @@
     (loop for ((nil node if) next) on chain
           for (a2 b2) = (combination-args node)
           do
+          (when a2
+            ;; A type derived by constraint propagation based on preceding tests
+            ;; might not intersect when the testes are deleted
+            (erase-node-type (principal-lvar-use a2) *wild-type*))
           (cond (next
                  (kill-if-branch-1 if (if-test if)
                                    (node-block if)
