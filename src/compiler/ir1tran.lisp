@@ -1144,9 +1144,7 @@
                 ;; exactly the same as for compiler macros: return the form unchanged.
                 ;; The counterargument is that it often requires threading a whole form
                 ;; through several levels of helper functions, which some people dislike.
-                ;; Accepting either convention seems reasonable in light of subtle errors
-                ;; that can occur if you change between srctran <-> compiler-macro.
-                (cond ((or give-up (eq transformed form))
+                (cond (give-up
                        (ir1-convert-maybe-predicate start next result
                                                     (proper-list form)
                                                     var))

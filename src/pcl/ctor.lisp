@@ -449,14 +449,13 @@
 ;;; This used to be a compiler macro but compiler macros are invoked
 ;;; before FOP compilation, while source transforms aren't, there's no
 ;;; reason to optimize make-instance for top-level forms
-(sb-c:define-source-transform make-instance (&whole form &rest args &environment env)
+(sb-c:define-source-transform make-instance (class &rest args &environment env)
   ;; Compiling an optimized constructor for a non-standard class means
   ;; compiling a lambda with (MAKE-INSTANCE #<SOME-CLASS X> ...) in it
   ;; -- need to make sure we don't recurse there.
-  (or (unless (or *compiling-optimized-constructor*
-                  (not args))
-        (make-instance->constructor-call form (safe-code-p env)))
-      form))
+  (or (unless *compiling-optimized-constructor*
+        (make-instance->constructor-call class args (safe-code-p env)))
+      (values nil t)))
 
 (sb-c:define-source-transform allocate-instance (class &rest initargs)
   (if (or *compiling-optimized-constructor*
@@ -499,63 +498,62 @@
       (t
        (make-ctor-inline-cache-form 'ensure-cached-allocator class-arg)))))
 
-(defun make-instance->constructor-call (form safe-code-p)
-  (destructuring-bind (class-arg &rest args) (cdr form)
-    (flet (;; Return the name of parameter number I of a constructor
-           ;; function.
-           (parameter-name (i) (pcl-symbolicate ".P" i "."))
-           ;; Check if CLASS-ARG is a constant symbol.  Give up if
-           ;; not.
-           (constant-class-p ()
-             (and class-arg (constant-class-arg-p class-arg)))
-           ;; Check if ARGS are suitable for an optimized constructor.
-           ;; Return NIL from the outer function if not.
-           (check-args ()
-             (loop for (key . more) on args by #'cddr do
-                      (when (or (null more)
-                                (not (constant-symbol-p key))
-                                (eq :allow-other-keys (constant-form-value key)))
-                        (return-from make-instance->constructor-call nil))))
-           (maybe-expand-constant (value)
-             (if (symbolp value)
-                 (constant-form-value value)
-                 value)))
-      (check-args)
-      ;; Collect a plist of initargs and constant values/parameter names
-      ;; in INITARGS.  Collect non-constant initialization forms in
-      ;; VALUE-FORMS.
-      (multiple-value-bind (keys initargs value-forms)
-          (loop for (key value) on args by #'cddr and i from 0
-                ;; Initarg key
-                collect (constant-form-value key) into keys
-                collect (constant-form-value key) into initargs
-                ;; Initarg value
-                if (constantp value)
-                collect (maybe-expand-constant value) into keys
-                and collect value into initargs
-                else
-                collect (parameter-name i) into keys
-                and collect (parameter-name i) into initargs
-                and collect value into value-forms
-                finally
-                (return (values keys initargs value-forms)))
-        (cond
-          ((constant-class-p)
-           (let* ((class-or-name (constant-form-value class-arg))
-                  (function-name (make-ctor-function-name class-or-name keys
-                                                          safe-code-p)))
-             (sb-int:check-deprecated-type class-or-name)
-             ;; Return code constructing a ctor at load time, which,
-             ;; when called, will set its funcallable instance
-             ;; function to an optimized constructor function.
-             `(funcall (load-time-value
-                        (ensure-ctor ',function-name ',class-or-name ',initargs
-                                     ',safe-code-p)
-                        t)
-                       ,@value-forms)))
-          ((and class-arg (not (constantp class-arg)))
-           (make-ctor-inline-cache-form
-            'ensure-cached-ctor class-arg `(',initargs ',safe-code-p) value-forms)))))))
+(defun make-instance->constructor-call (class-arg args safe-code-p)
+  (flet (;; Return the name of parameter number I of a constructor
+         ;; function.
+         (parameter-name (i) (pcl-symbolicate ".P" i "."))
+         ;; Check if CLASS-ARG is a constant symbol.  Give up if
+         ;; not.
+         (constant-class-p ()
+           (and class-arg (constant-class-arg-p class-arg)))
+         ;; Check if ARGS are suitable for an optimized constructor.
+         ;; Return NIL from the outer function if not.
+         (check-args ()
+           (loop for (key . more) on args by #'cddr do
+                 (when (or (null more)
+                           (not (constant-symbol-p key))
+                           (eq :allow-other-keys (constant-form-value key)))
+                   (return-from make-instance->constructor-call nil))))
+         (maybe-expand-constant (value)
+           (if (symbolp value)
+               (constant-form-value value)
+               value)))
+    (check-args)
+    ;; Collect a plist of initargs and constant values/parameter names
+    ;; in INITARGS.  Collect non-constant initialization forms in
+    ;; VALUE-FORMS.
+    (multiple-value-bind (keys initargs value-forms)
+        (loop for (key value) on args by #'cddr and i from 0
+              ;; Initarg key
+              collect (constant-form-value key) into keys
+              collect (constant-form-value key) into initargs
+              ;; Initarg value
+              if (constantp value)
+              collect (maybe-expand-constant value) into keys
+              and collect value into initargs
+              else
+              collect (parameter-name i) into keys
+              and collect (parameter-name i) into initargs
+              and collect value into value-forms
+              finally
+              (return (values keys initargs value-forms)))
+      (cond
+        ((constant-class-p)
+         (let* ((class-or-name (constant-form-value class-arg))
+                (function-name (make-ctor-function-name class-or-name keys
+                                                        safe-code-p)))
+           (sb-int:check-deprecated-type class-or-name)
+           ;; Return code constructing a ctor at load time, which,
+           ;; when called, will set its funcallable instance
+           ;; function to an optimized constructor function.
+           `(funcall (load-time-value
+                      (ensure-ctor ',function-name ',class-or-name ',initargs
+                                   ',safe-code-p)
+                      t)
+                     ,@value-forms)))
+        ((and class-arg (not (constantp class-arg)))
+         (make-ctor-inline-cache-form
+          'ensure-cached-ctor class-arg `(',initargs ',safe-code-p) value-forms))))))
 
 ;;; **************************************************
 ;;; Load-Time Constructor Function Generation  *******

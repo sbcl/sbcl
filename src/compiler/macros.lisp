@@ -125,8 +125,12 @@
          :accept
          (logandc2 (logior (lambda-list-keyword-mask '&environment)
                            (lambda-list-keyword-mask 'destructuring-bind))
-                   ;; Function lambda lists shouldn't take &BODY.
-                   (lambda-list-keyword-mask '&body))
+                   (logior
+                    (lambda-list-keyword-mask
+                     ;; Function lambda lists shouldn't take &BODY.
+                     '(&body
+                       ;; disallow &whole so that it's not mistaken with compiler macros
+                       &whole))))
          :context "a source transform"))
        ((outer-decl inner-decls) (extract-var-decls decls (append env whole)))
        ;; With general macros, the user can declare (&WHOLE W &ENVIRONMENT E ..)
