@@ -207,6 +207,24 @@
       (inst xori tmp-tn value unbound-marker-widetag)
       (inst beq tmp-tn zero-tn err-lab))))
 
+#-64-bit
+(progn
+(define-vop (symbol-hash)
+  (:translate symbol-hash)
+  (:args (symbol :scs (descriptor-reg)))
+  (:results (res :scs (unsigned-reg)))
+  (:result-types positive-fixnum)
+  (:generator 3
+    (loadw res symbol symbol-hash-slot other-pointer-lowtag)
+    ;; Clear the 3 highest bits, ensuring the result is a positive fixnum.
+    (inst slli res res 3)
+    (inst srli res res 3)))
+(define-vop (symbol-name-hash symbol-hash)
+  (:translate symbol-name-hash)
+  (:generator 2
+    (loadw res symbol symbol-hash-slot other-pointer-lowtag)
+    (inst srli res res 3)))) ; shift out the 3 pseudorandom bits
+
 #+64-bit
 (progn
 (define-vop (symbol-hash)

@@ -658,6 +658,20 @@
     (inst mulhu temp x y)
     (inst andi hi temp (lognot fixnum-tag-mask))))
 
+#-64-bit
+(define-vop ()
+  (:translate fastrem-32)
+  (:args (dividend :scs (unsigned-reg))
+         (c :scs (unsigned-reg))
+         (divisor :scs (unsigned-reg)))
+  (:arg-types unsigned-num unsigned-num unsigned-num)
+  (:results (remainder :scs (unsigned-reg)))
+  (:result-types unsigned-num)
+  (:temporary (:sc unsigned-reg) temp)
+  (:generator 10
+    (inst mul temp dividend c) ; keep only the low 32 bits
+    (inst mulhu remainder temp divisor))) ; only the high 32 bits
+
 #+64-bit
 (progn
 (define-vop (mask-signed-field-32)
