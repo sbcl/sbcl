@@ -5515,3 +5515,25 @@
                (ctu:assert-no-consing (assert (not (funcall f a))))
                (setf (aref a 0) constant)
                (assert (funcall f a))))))
+
+(with-test (:name (multiple-value-list :one-unknown-value :register-pressure))
+  (loop for n from 6 to 14
+        do (let* ((vars (loop repeat n collect (gensym)))
+                  (updates (loop for (a b) on vars
+                                 collect `(setq ,a (logand most-positive-fixnum
+                                                           (+ ,a ,(or b (car vars))))))))
+             (assert (equal (car (apply (checked-compile
+                                         `(lambda (f ,@vars)
+                                            (declare (optimize (speed 3) (safety 0) (debug 0))
+                                                     (function f)
+                                                     (fixnum ,@vars))
+                                            (let ((r nil))
+                                              (dotimes (i 3)
+                                                (setq r (multiple-value-list (funcall f)))
+                                                ,@updates
+                                                ,@updates)
+                                              (list r ,@vars)))
+                                         :allow-notes t)
+                                        (lambda () 42)
+                                        (loop for i below n collect i)))
+                            '(42))))))

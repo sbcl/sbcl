@@ -284,9 +284,9 @@
   (assemble ()
     (inst compute-code-from-ra code-tn ra-tn lip label)
     (inst bge nargs-tn zero-tn MULTIPLE)
-    (move start csp-tn)
     (inst addi.d csp-tn csp-tn n-word-bytes)
     (storew (first *register-arg-tns*) csp-tn -1)
+    (inst addi.d start csp-tn (- n-word-bytes))
     (inst li count (fixnumize 1))
 
     (inst j DONE)
