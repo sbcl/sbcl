@@ -778,7 +778,7 @@
            (final-vector (make-array final-n))
            (data-index (1+ n))) ; after the hashtable portion of the vector
       (setf (aref final-vector 0) n) ; the modulus
-      (dotimes (i n final-vector)
+      (dotimes (i n)
         (let ((alist (aref vector i)))
           (if (not (cdr alist)) ; store it in the final vector as-is
               (setf (aref final-vector (1+ i)) (car alist))
@@ -791,7 +791,10 @@
                   (setf (aref final-vector (incf data-index)) (car cell)))
                 (dolist (cell alist)
                   (setf (aref final-vector (incf data-index)) (cdr cell)))
-                (incf data-index))))))))
+                (incf data-index)))))
+      ;; Other threads may already be using the layout that this goes in.
+      (sb-thread:barrier (:write))
+      final-vector)))
 
 
 ;;;; initialize the initial class hierarchy

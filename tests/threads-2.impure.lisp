@@ -476,6 +476,39 @@
           (list d1 d2 d3 i))
     (force-output)))
 
+(declaim (notinline opaque-slot-name))
+(defun opaque-slot-name (name) name)
+
+;;; The reader could see a new slot table before its contents.
+(with-test (:name (:parallel defclass slot-boundp)
+            :skipped-on :interpreter)
+  (defclass slot-table-1 () ((a)))
+  (defclass slot-table-2 () ((b)))
+  (defclass slot-table-3 (slot-table-1 slot-table-2) ((c)))
+  (let* ((run t)
+         (definers
+           (list (make-thread (lambda ()
+                                (loop while run do (defclass slot-table-1 () ((a))))))
+                 (make-thread (lambda ()
+                                (loop while run do (defclass slot-table-2 () ((b))))))
+                 (make-thread (lambda ()
+                                (loop while run
+                                      do (defclass slot-table-3 (slot-table-1 slot-table-2)
+                                           ((c))))))))
+         (reader
+           (make-thread (lambda ()
+                          (handler-case
+                              (loop with class = (find-class 'slot-table-3)
+                                    while run
+                                    do (let ((instance (allocate-instance class)))
+                                         (dolist (name '(a b c))
+                                           (slot-boundp instance (opaque-slot-name name)))))
+                            (error (c) c))))))
+    (sleep 5)
+    (setf run nil)
+    (mapc #'join-thread definers)
+    (assert (null (join-thread reader)))))
+
 ;;; A thread could wait forever for a lock that it held.
 (with-test (:name (:parallel :tls-index))
   (let* ((start nil)
