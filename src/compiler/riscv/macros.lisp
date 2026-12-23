@@ -281,14 +281,16 @@ byte-ordering issues."
         (+ (* thread-pseudo-atomic-bits-slot n-word-bytes) 2)))
 
 ;;; handy macro for making sequences look atomic
-(defmacro pseudo-atomic ((flag-tn) &body forms)
+(defmacro pseudo-atomic ((flag-tn &key (sync t)) &body forms)
+  (declare (ignorable sync))
   `(progn
      (without-scheduling ()
        (set-pseudo-atomic-bit))
      (assemble ()
        ,@forms)
      #+sb-thread
-     (inst fence :rw :w)
+     (when ,sync
+       (inst fence :rw :w))
      (without-scheduling ()
        (clear-pseudo-atomic-bit)
        (load-pseudo-atomic-interrupted ,flag-tn)

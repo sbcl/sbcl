@@ -323,7 +323,7 @@
 
   ;; Tag nargs.
   (inst slli nargs-tn nargs n-fixnum-tag-bits)
-  (pseudo-atomic (pa-temp)
+  (pseudo-atomic (pa-temp :sync nil)
     (set-up-lisp-context csp-tn ocfp-tn temp))
 
   ;; Pass in the args.
@@ -346,7 +346,7 @@
   ;; Return the one value.
   (move value a0)
   ;; Save Lisp state.
-  (pseudo-atomic (pa-temp)
+  (pseudo-atomic (pa-temp :sync nil)
     (save-lisp-context csp-tn cfp-tn temp))
 
   (restore-c-registers)
@@ -371,7 +371,7 @@
   (move cfp-tn csp-tn)
   (inst addi csp-tn cfp-tn 32)
 
-  (pseudo-atomic (pa-temp)
+  (pseudo-atomic (pa-temp :sync nil)
     (storew ocfp-tn cfp-tn)
     (storew ra-tn cfp-tn 1)
     (storew code-tn cfp-tn 2)
@@ -386,7 +386,7 @@
 
   (initialize-boxed-regs)
 
-  (pseudo-atomic (pa-temp)
+  (pseudo-atomic (pa-temp :sync nil)
     ;; FIXME: We could do some trickery like in other backends where
     ;; we save the lisp context registers to C's callee saved
     ;; registers and not bother loading them out again..
