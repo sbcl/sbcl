@@ -5550,3 +5550,11 @@
           (catch 'b (throw 'b (funcall g)))))
     (((lambda () (values 1 2)) (lambda () (values 3 4 5))) '(1 2 3 4 5))
     (((lambda () (values)) (lambda () 3)) '(3))))
+
+(with-test (:name (:unknown-values :exit :none))
+  (dolist (form '((block b (funcall f (lambda () (return-from b (values-list list)))))
+                  (catch 'a (funcall f (lambda () (throw 'a (values-list list)))))))
+    (checked-compile-and-assert ()
+        `(lambda (f list) ,form)
+      ((#'funcall '()) (values))
+      ((#'funcall '(1 2)) (values 1 2)))))

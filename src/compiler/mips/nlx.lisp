@@ -244,11 +244,11 @@
       (sc-case new-start
         (any-reg (move new-start dst))
         (control-stack (store-stack-tn new-start dst)))
-      (inst beq num done)
-      (inst nop)
       (sc-case new-count
         (any-reg (move new-count num))
         (control-stack (store-stack-tn new-count num)))
+      (inst beq num done)
+      (inst nop)
 
       ;; Copy stuff on stack.
       (emit-label loop)
