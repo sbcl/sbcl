@@ -275,7 +275,7 @@ struct coreparse_space {
     uword_t len; // length in bytes, as an integral multiple of os_vm_page_size
     uword_t base;
     lispobj** pfree_pointer; // pointer to x_free_pointer
-} spaces;
+};
 
 static void
 set_adjustment(struct cons* pair, int id, uword_t actual_addr)
