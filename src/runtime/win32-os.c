@@ -1206,6 +1206,12 @@ veh(EXCEPTION_POINTERS *ep)
         (rip >= READ_ONLY_SPACE_START && rip < READ_ONLY_SPACE_END) ||
         immobile_space_p(rip) ||
         (rip >= STATIC_SPACE_START && rip < (uword_t)static_space_free_pointer);
+#ifdef LISP_FEATURE_ARM64
+    /* The instruction copied for a breakpoint and the trap after it. */
+    if (th->breakpoint_misc
+        && (rip == (DWORD64)th->breakpoint_misc
+            || rip == (DWORD64)th->breakpoint_misc + 4)) from_lisp = 1;
+#endif
 
     if (code == EXCEPTION_ACCESS_VIOLATION ||
         code == STATUS_HEAP_CORRUPTION ||

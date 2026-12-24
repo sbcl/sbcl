@@ -919,5 +919,7 @@
          (nt "Breakpoint trap"))
         (#.fun-end-breakpoint-trap
          (nt "Function end breakpoint trap"))
+        (#.after-breakpoint-trap
+         (nt "After breakpoint trap"))
         (#.invalid-arg-count-trap
          (nt "Invalid argument count trap"))))))

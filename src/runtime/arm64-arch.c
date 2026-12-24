@@ -126,17 +126,15 @@ static sword_t sign_extend(uword_t word, int n_bits) {
   return (sword_t)(word<<(N_WORD_BITS-n_bits)) >> (N_WORD_BITS-n_bits);
 }
 
-#define BREAKPOINT_TEMP_REG reg_NL9
-
 /* In order to do the displaced instruction, we do the following:
  *
  * - For instructions which depend on the current PC, such as
  *   PC-relative loads or branch instructions, we try to simulate the
  *   instruction directly and continue execution normally.
  *
- * - Otherwise, we copy the instruction into a trampoline which
- *   branches back to the right place and continue execution at the
- *   trampoline.
+ * - Otherwise, we copy the instruction into a trampoline and continue
+ *   execution there.  A trap after it continues at the right place, as
+ *   there is no register to spare for a branch.
  */
 void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
 {
@@ -281,38 +279,24 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
         else
           os_protect((os_vm_address_t)trampoline, size, OS_VM_PROT_READ | OS_VM_PROT_WRITE);
 
-        unsigned int *inst_ptr = trampoline;
-        unsigned int inst;
-
-        next_pc += 1;
-
-        *inst_ptr++ = orig_inst;
-
-        /*
-          ldr reg,=address
-          br  reg
-          address
-        */
-
-        // ldr reg, =address
-        inst = 0x58000000 | 2 << 5 | BREAKPOINT_TEMP_REG;
-        *inst_ptr++ = inst;
-
-        // br reg
-        inst = 0xD61F0000 | BREAKPOINT_TEMP_REG << 5;
-        *inst_ptr++ = inst;
-
-        // address
-        UNALIGNED_STORE64(inst_ptr, (uword_t)next_pc);
-        inst_ptr += 2;
+        trampoline[0] = orig_inst;
+        trampoline[1] = ARM64_ENCODE_TRAP(trap_AfterBreakpoint);
+        *(uword_t *)&trampoline[2] = (uword_t)(pc + 1);
         OS_CONTEXT_PC(context) = (uword_t)trampoline;
-        os_flush_icache((os_vm_address_t) trampoline, (char*) inst_ptr - (char*)trampoline);
+        os_flush_icache((os_vm_address_t)trampoline,
+                        2 * sizeof(unsigned int) + sizeof(uword_t));
         os_protect((os_vm_address_t)trampoline, size, OS_VM_PROT_READ | OS_VM_PROT_EXECUTE);
         return;
     }
 
     // If we get here, the instruction has been simulated and we just continue execution at the next pc.
     OS_CONTEXT_PC(context) = (uword_t)next_pc;
+}
+
+void
+arch_handle_after_breakpoint(os_context_t *context)
+{
+    OS_CONTEXT_PC(context) = *(uword_t *)(OS_CONTEXT_PC(context) + 4);
 }
 
 void
