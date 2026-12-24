@@ -207,6 +207,23 @@
             (mapc #'sb-di:delete-breakpoint breakpoints))
           (assert (= hooks-run 1)))))))
 
+(defun branches-on-type (x)
+  (declare (optimize debug))
+  (typecase x
+    (fixnum :fixnum)
+    (cons :cons)
+    (t :other)))
+
+(with-test (:name (:breakpoint :conditional-branch))
+  (sb-di:do-debug-fun-blocks (block (sb-di:fun-debug-fun #'branches-on-type))
+    (sb-di:do-debug-block-locations (location block)
+      (let ((breakpoint (sb-di:make-breakpoint (constantly nil) location)))
+        (sb-di:activate-breakpoint breakpoint)
+        (unwind-protect
+             (assert (equal (mapcar #'branches-on-type '(1 (1) "1"))
+                            '(:fixnum :cons :other)))
+          (sb-di:delete-breakpoint breakpoint))))))
+
 ;;; A breakpoint where a throw lands keeps the thrown value.
 (declaim (notinline breakpoint-at-catch-thrower))
 (defun breakpoint-at-catch-thrower ()

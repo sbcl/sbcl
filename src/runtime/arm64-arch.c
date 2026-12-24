@@ -205,7 +205,7 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
         int bit_pos = (b5 << 5) | b40;
         int offset = sign_extend((orig_inst >> 5) & ((1 << 14)-1), 14);
         int rt = orig_inst & 0b11111;
-        if (((*os_context_register_addr(context, rt) >> bit_pos) & 0b1) ^ op)
+        if (((*os_context_register_addr(context, rt) >> bit_pos) & 0b1) == op)
             next_pc += offset;
         else
             next_pc += 1;
