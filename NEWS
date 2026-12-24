@@ -11,6 +11,8 @@ changes relative to sbcl 2.7.0:
   * optimization: iterating through a &REST argument, for example with DOLIST,
     LOOP or MAPC, no longer allocates the list if nothing else needs it.
   * bug fix: creating and freeing alien callables is now thread-safe.
+  * bug fix: lowering SB-EXT:BYTES-CONSED-BETWEEN-GCS after raising it no
+    longer signals a TYPE-ERROR.
 
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and

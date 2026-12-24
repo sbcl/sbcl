@@ -187,6 +187,31 @@
         (assert (= (sb-ext:generation-minimum-age-before-gc i) 0.75))
         (assert (= (sb-ext:generation-number-of-gcs-before-promotion i) 1))))
 
+(with-test (:name :lower-bytes-consed-between-gcs
+            :skipped-on (:or (:not (:or :gencgc :mark-region-gc)) :gc-stress))
+  (let ((old (sb-ext:bytes-consed-between-gcs)))
+    (flet ((trigger ()
+             (extern-alien "auto_gc_trigger" size-t)))
+      (unwind-protect
+           (progn
+             (gc)
+             (let ((before (trigger)))
+               (setf (sb-ext:bytes-consed-between-gcs) (- old 4096))
+               (assert (= (trigger) (- before 4096))))
+             ;; Raising the value leaves the trigger alone, so lowering it
+             ;; again can subtract more than the whole trigger.
+             (setf (sb-ext:bytes-consed-between-gcs) most-positive-fixnum)
+             (let ((before (trigger))
+                   (usage (sb-kernel:dynamic-usage)))
+               (setf (sb-ext:bytes-consed-between-gcs) old)
+               (assert (<= usage (trigger) before)))
+             ;; zero means no collection
+             (setf (extern-alien "auto_gc_trigger" size-t) 0)
+             (setf (sb-ext:bytes-consed-between-gcs) (- old 4096))
+             (assert (zerop (trigger))))
+        (setf (sb-ext:bytes-consed-between-gcs) old)
+        (gc)))))
+
 (with-test (:name :gc-logfile)
   (assert (not (gc-logfile)))
   (let ((p (scratch-file-name "log")))

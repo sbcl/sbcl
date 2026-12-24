@@ -333,9 +333,12 @@ Note that currently, changes to this value are lost when saving core."
 (defun (setf bytes-consed-between-gcs) (val)
   (declare (type (and fixnum unsigned-byte) val))
   #+(or gencgc mark-region-gc)
-  (let ((current (extern-alien "bytes_consed_between_gcs" size-t)))
+  (let ((current (extern-alien "bytes_consed_between_gcs" size-t))
+        (trigger (extern-alien "auto_gc_trigger" size-t)))
     (when (< val current)
-      (decf (extern-alien "auto_gc_trigger" size-t) (- current val))))
+      (setf (extern-alien "auto_gc_trigger" size-t)
+            (max (- trigger (- current val))
+                 (min trigger (dynamic-usage))))))
   (setf (extern-alien "bytes_consed_between_gcs" size-t) val))
 
 ;;;; GENCGC specifics
