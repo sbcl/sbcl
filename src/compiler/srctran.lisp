@@ -10300,7 +10300,7 @@
                               ((csubtypep intersect range-type)
                                `(fixnump x))
                               ((= l h)
-                               `(= l x))
+                               `(eql x ,l))
                               ((and (< l 0)
                                     (csubtypep intersect
                                                (specifier-type 'unsigned-byte)))
@@ -10330,7 +10330,7 @@
                              (not (types-equal-or-intersect range-type type)))
                          nil)
                         ((= l h)
-                         `(= l x))
+                         `(= x ,l))
                         ((not (lvar-subtypep x integer))
                          (give-up-ir1-transform))
                         ((and (numeric-type-p diff)
