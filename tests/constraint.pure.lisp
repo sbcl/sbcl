@@ -2878,7 +2878,21 @@
      (if (> (logcount i) 1)
          i
          (error "")))
-   (or (integer * -4) (integer 3))))
+   (or (integer * -4) (integer 3)))
+  (assert-type
+   (lambda (y)
+     (declare ((unsigned-byte 64) y))
+     (if (<= (logcount y) 1)
+         y
+         (error "")))
+   (integer 0 #.(ash 1 63)))
+  (assert-type
+   (lambda (y)
+     (declare ((unsigned-byte 32) y))
+     (if (= (logcount y) 1)
+         y
+         (error "")))
+   (integer 1 #.(ash 1 31))))
 
 (with-test (:name :integer-length-back)
   (assert-type

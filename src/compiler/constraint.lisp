@@ -1043,30 +1043,30 @@
 
 ;;; Return true if X is an integer NUMERIC-TYPE.
 (defun integer-type-p (x)
-  (declare (type ctype x))
   (and (numeric-type-p x)
        (eq (numeric-type-class x) 'integer)
        (eq (numeric-type-complexp x) :real)))
 
+(defun integer-union-type-p (x)
+  (and (numeric-union-type-p x)
+       (eq (numeric-type-class x) 'integer)
+       (eq (numeric-type-complexp x) :real)))
+
 (defun rational-type-p (x)
-  (declare (type ctype x))
   (and (numeric-type-p x)
        (memq (numeric-type-class x) '(integer rational))
        (eq (numeric-type-complexp x) :real)))
 
 (defun complex/rational-type-p (x)
-  (declare (type ctype x))
   (and (numeric-type-p x)
        (memq (numeric-type-class x) '(integer rational))))
 
 (defun float-type-p (x)
-  (declare (type ctype x))
   (and (numeric-type-p x)
        (eq (numeric-type-class x) 'float)
        (eq (numeric-type-complexp x) :real)))
 
 (defun ratio-type-p (x)
-  (declare (type ctype x))
   (and (numeric-type-p x)
        (eq (numeric-type-class x) 'rational)
        (eq (numeric-type-complexp x) :real)
