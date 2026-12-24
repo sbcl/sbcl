@@ -289,14 +289,13 @@
 
 (define-vop (logxor/not unsigned-binop-c)
   (:translate logxor)
-  (:args (x :scs (any-reg signed-reg unsigned-reg)
-            :sc-costs (any-reg 1)))
+  (:args (x :scs (any-reg signed-reg unsigned-reg)))
   (:arg-types (:or unsigned-num signed-num) (:constant (eql #.most-positive-word)))
   (:results (r :scs (unsigned-reg signed-reg)))
   (:result-types (:or unsigned-num signed-num))
   (:info y)
   (:ignore y)
-  (:generator 2
+  (:generator 1
     (inst mvn r (if (sc-is x any-reg)
                     (asr x n-fixnum-tag-bits)
                     x))))
