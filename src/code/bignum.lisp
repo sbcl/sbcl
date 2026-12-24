@@ -2027,55 +2027,47 @@
 ;;; reduction in readability that was introduced. --JES, 2004-08-07
 (declaim (inline %bignum-truncate))
 (defun %bignum-truncate (x y compute-q compute-rem)
-  (declare (type bignum x y))
+  (declare (type bignum x y)
+           (optimize speed (safety 0)))
   (let (truncate-x truncate-y)
     (labels
         ;; This returns a guess for the next division step. Y1 is the
-         ;; highest y digit, and y2 is the second to highest y
-         ;; digit. The x... variables are the three highest x digits
-         ;; for the next division step.
-         ;;
-         ;; From Knuth, our guess is either all ones or x-i and x-i-1
-         ;; divided by y1, depending on whether x-i and y1 are the
-         ;; same. We test this guess by determining whether guess*y2
-         ;; is greater than the three high digits of x minus guess*y1
-         ;; shifted left one digit:
-         ;;    ------------------------------
-         ;;   |    x-i    |   x-i-1  | x-i-2 |
-         ;;    ------------------------------
-         ;;    ------------------------------
-         ;; - | g*y1 high | g*y1 low |   0   |
-         ;;    ------------------------------
-         ;;             ...               <   guess*y2     ???
-         ;; If guess*y2 is greater, then we decrement our guess by one
-         ;; and try again.  This returns a guess that is either
-         ;; correct or one too large.
+        ;; highest y digit, and y2 is the second to highest y
+        ;; digit. The x... variables are the three highest x digits
+        ;; for the next division step.
+        ;;
+        ;; From Knuth, our guess is either all ones or x-i and x-i-1
+        ;; divided by y1, depending on whether x-i and y1 are the
+        ;; same. We test this guess by determining whether guess*y2
+        ;; is greater than the three high digits of x minus guess*y1
+        ;; shifted left one digit:
+        ;;    ------------------------------
+        ;;   |    x-i    |   x-i-1  | x-i-2 |
+        ;;    ------------------------------
+        ;;    ------------------------------
+        ;; - | g*y1 high | g*y1 low |   0   |
+        ;;    ------------------------------
+        ;;             ...               <   guess*y2     ???
+        ;; If guess*y2 is greater, then we decrement our guess by one
+        ;; and try again.  This returns a guess that is either
+        ;; correct or one too large.
         ((bignum-truncate-guess (y1 y2 x-i x-i-1 x-i-2)
-           (declare (type bignum-element-type y1 y2 x-i x-i-1 x-i-2))
            (let ((guess (if (= x-i y1)
                             all-ones-digit
                             (%bigfloor x-i x-i-1 y1))))
-             (declare (type bignum-element-type guess))
              (loop
               (multiple-value-bind (high-guess*y1 low-guess*y1)
                   (%multiply guess y1)
-                (declare (type bignum-element-type low-guess*y1
-                               high-guess*y1))
                 (multiple-value-bind (high-guess*y2 low-guess*y2)
                     (%multiply guess y2)
-                  (declare (type bignum-element-type high-guess*y2
-                                 low-guess*y2))
                   (multiple-value-bind (middle-digit borrow)
                       (%subtract-with-borrow x-i-1 low-guess*y1 1)
-                    (declare (type bignum-element-type middle-digit)
-                             (fixnum borrow))
                     ;; Supplying borrow of 1 means there was no
                     ;; borrow, and we know x-i-2 minus 0 requires
                     ;; no borrow.
                     (let ((high-digit (%subtract-with-borrow x-i
                                                              high-guess*y1
                                                              borrow)))
-                      (declare (type bignum-element-type high-digit))
                       (if (and (= high-digit 0)
                                (or (> high-guess*y2 middle-digit)
                                    (and (= middle-digit high-guess*y2)
@@ -2090,9 +2082,8 @@
          ;;
          ;; TRUNCATE-X definitely has at least three digits, and it has one
          ;; more than TRUNCATE-Y. This keeps i, i-1, i-2, and low-x-digit
-         ;; happy. Thanks to SHIFT-AND-STORE-TRUNCATE-BUFFERS.
+         ;; happy.
          (return-quotient-leaving-remainder (len-x len-y)
-           (declare (type bignum-length len-x len-y))
            (let* ((len-q (- len-x len-y))
                   ;; Add one for extra sign digit in case high bit is on.
                   (q (when compute-q
@@ -2104,9 +2095,7 @@
                   (i-1 (1- i))
                   (i-2 (1- i-1))
                   (low-x-digit (- i len-y)))
-             (declare (type bignum-length len-q)
-                      (type bignum-index k i i-1 i-2 low-x-digit)
-                      (type bignum-element-type y1 y2))
+             (declare (type bignum-index k i i-1 i-2 low-x-digit))
              ;; DO NOT ASSUME THAT %ALLOCATE-BIGNUM PREZEROS
              (when compute-q
                (setf (%bignum-ref q len-q) 0))
@@ -2134,34 +2123,22 @@
          ;; subtraction, and if the high digit in X became negative, then our
          ;; guess was one too big. In this case, return one less than GUESS
          ;; passed in, and add one value of Y back into X to account for
-         ;; subtracting one too many. Knuth shows that the guess is wrong on
-         ;; the order of 3/b, where b is the base (2 to the digit-size power)
-         ;; -- pretty rarely.
+         ;; subtracting one too many.
          (try-bignum-truncate-guess (guess len-y low-x-digit)
-           (declare (type bignum-index low-x-digit)
-                    (type bignum-length len-y)
-                    (type bignum-element-type guess))
            (let ((carry-digit 0)
                  (borrow 1)
                  (i low-x-digit))
-             (declare (type bignum-element-type carry-digit)
-                      (type bignum-index i)
-                      (fixnum borrow))
-             ;; Multiply guess and divisor, subtracting from dividend
-             ;; simultaneously.
+             (declare (type bignum-index i))
              (dotimes (j len-y)
                (multiple-value-bind (high-digit low-digit)
                    (%multiply-and-add guess
                                       (%bignum-ref truncate-y j)
                                       carry-digit)
-                 (declare (type bignum-element-type high-digit low-digit))
                  (setf carry-digit high-digit)
                  (multiple-value-bind (x temp-borrow)
                      (%subtract-with-borrow (%bignum-ref truncate-x i)
                                             low-digit
                                             borrow)
-                   (declare (type bignum-element-type x)
-                            (fixnum temp-borrow))
                    (setf (%bignum-ref truncate-x i) x)
                    (setf borrow temp-borrow)))
                (incf i))
@@ -2183,7 +2160,6 @@
                             (%add-with-carry (%bignum-ref truncate-y j)
                                              (%bignum-ref truncate-x i)
                                              carry)
-                          (declare (type bignum-element-type v))
                           (setf (%bignum-ref truncate-x i) v)
                           (setf carry k))
                         (incf i))
@@ -2191,43 +2167,48 @@
                             (%add-with-carry (%bignum-ref truncate-x i)
                                              0 carry)))
                     (%subtract-with-borrow guess 1 1)))))
-         ;; This returns the amount to shift y to place a one in the
-         ;; second highest bit. Y must be positive. If the last digit
-         ;; of y is zero, then y has a one in the previous digit's
-         ;; sign bit, so we know it will take one less than digit-size
-         ;; to get a one where we want. Otherwise, we count how many
-         ;; right shifts it takes to get zero; subtracting this value
-         ;; from digit-size tells us how many high zeros there are
-         ;; which is one more than the shift amount sought.
-         ;;
-         ;; Note: This is exactly the same as one less than the
-         ;; integer-length of the last digit subtracted from the
-         ;; digit-size.
-         ;;
-         ;; We shift y to make it sufficiently large that doing the
-         ;; 2*digit-size by digit-size %BIGFLOOR calls ensures the quotient and
-         ;; remainder fit in digit-size.
-         (shift-y-for-truncate (y)
-           (let* ((len (%bignum-length y))
-                  (last (%bignum-ref y (1- len))))
-             (declare (type bignum-length len)
-                      (type bignum-element-type last))
-             (- digit-size (integer-length last) 1)))
-         ;; Stores two bignums into the truncation bignum buffers,
-         ;; shifting them on the way in. This assumes x and y are
-         ;; positive and at least two in length, and it assumes
-         ;; truncate-x and truncate-y are one digit longer than x and
-         ;; y.
-         (shift-and-store-truncate-buffers (x len-x y len-y shift)
-           (declare (type bignum-length len-x len-y)
-                    (type (integer 0 (#.digit-size)) shift))
-           (cond ((zerop shift)
-                  (bignum-replace truncate-x x :end1 len-x))
-                 (t
-                  (bignum-ashift-left-unaligned x 0 shift (1+ len-x)
-                                                truncate-x)
-                  (bignum-ashift-left-unaligned y 0 shift (1+ len-y)
-                                                truncate-y))))) ;; LABELS
+         (first-nonzero-index (b len)
+           (dotimes (i len (sb-impl::unreachable))
+             (unless (zerop (%bignum-ref b i))
+               (return i))))
+         (abs-length (b len plusp first-non-zero)
+           (if (and (not plusp)
+                    (= first-non-zero (1- len))
+                    (= (%bignum-ref b first-non-zero) (ash 1 (1- digit-size))))
+               (1+ len)
+               len))
+         (shift-left-negate (dest dest-len src src-len first-non-zero shift)
+           (declare (type (integer 0 (#.digit-size)) shift))
+           (let ((first-digit (1+ (logxor (the (not (eql 0)) (%bignum-ref src first-non-zero))
+                                          all-ones-digit))))
+             ;; Negation is (+ (lognot x) 1),
+             ;; only a zero x will produce a carry
+             (cond ((zerop shift)
+                    (setf (%bignum-ref dest first-non-zero) first-digit)
+                    (loop for i from (1+ first-non-zero) below src-len
+                          do (setf (%bignum-ref dest i)
+                                   (logxor (%bignum-ref src i) all-ones-digit))))
+                   (t
+                    (let* ((remaining-bits (- digit-size shift))
+                           (prev (ash first-digit (- remaining-bits))))
+                      (setf (%bignum-ref dest first-non-zero)
+                            (logand (ash first-digit shift) all-ones-digit))
+                      (loop for i from (1+ first-non-zero) below src-len
+                            do (let ((d (logxor (%bignum-ref src i) all-ones-digit)))
+                                 (setf (%bignum-ref dest i)
+                                       (logior (logand (ash d shift) all-ones-digit)
+                                               prev))
+                                 (setf prev (ash d (- remaining-bits)))))
+                      (when (< src-len dest-len)
+                        (setf (%bignum-ref dest src-len) prev))))))))
+      (declare (inline first-nonzero-index
+                       abs-length
+                       shift-left-negate))
+      (when (bignum-abs< x y)
+        (return-from %bignum-truncate
+          (cond (compute-q (values 0 (and compute-rem x)))
+                (compute-rem x)
+                (t nil))))
       ;; Divide X by Y returning the quotient and remainder. In the
       ;; general case, we shift Y to set up for the algorithm, and we
       ;; use two buffers to save consing intermediate values. X gets
@@ -2235,45 +2216,66 @@
       ;; to shift it to account for the initial Y shift. After we
       ;; multiple bind q and r, we first fix up the signs and then
       ;; return the normalized results.
-      (let* ((orig-x x)
-             (x-plusp (bignum-plus-p x))
+      (let* ((x-plusp (bignum-plus-p x))
              (y-plusp (bignum-plus-p y))
-             (x (if x-plusp x (negate-bignum-not-fully-normalized x)))
-             (y (if y-plusp y (negate-bignum-not-fully-normalized y)))
              (len-x (%bignum-length x))
-             (len-y (%bignum-length y)))
-        (when (plusp (bignum-compare y x))
-          (return-from %bignum-truncate
-            (cond (compute-q (values 0 (and compute-rem orig-x)))
-                  (compute-rem orig-x)
-                  (t nil))))
+             (len-y (%bignum-length y))
+             (first-non-zero-x (if x-plusp 0 (first-nonzero-index x len-x)))
+             (first-non-zero-y (if y-plusp 0 (first-nonzero-index y len-y)))
+             (abs-len-x (abs-length x len-x x-plusp first-non-zero-x))
+             (abs-len-y (abs-length y len-y y-plusp first-non-zero-y))
+             (len-x+1 (1+ abs-len-x))
+             ;; the amount to shift y to place a one in the
+             ;; second highest bit.
+             (y-shift (let* ((len-y-1 (1- len-y))
+                             (last (%bignum-ref y len-y-1))
+                             (last (cond (y-plusp last)
+                                         ((> abs-len-y len-y) 0) ;; sign extended
+                                         (t
+                                          (let ((complement (logxor last all-ones-digit)))
+                                            ;; Perform negation, which is (+ (lognot x) 1)
+                                            (if (= first-non-zero-y len-y-1)
+                                                (the word (1+ complement))
+                                                complement))))))
+                        (- digit-size (integer-length last) 1))))
         (multiple-value-bind (q r)
-            (let ((len-x+1 (1+ len-x))
-                  (y-shift (shift-y-for-truncate y)))
+            (let ((y-buf-len (if (zerop y-shift)
+                                 abs-len-y
+                                 (1+ len-y))))
               ;; TODO: someone who understands this algorithm could probably figure out
               ;; whether these allocations can prezero fewer words.
-              (setf truncate-x (alloc-zeroing len-x+1))
-              (setf truncate-y (if (zerop y-shift)
+              (setf truncate-x (alloc-zeroing len-x+1)
+                    truncate-y (if (and y-plusp (zerop y-shift))
                                    y
-                                   (alloc-zeroing (1+ len-y))))
-              (shift-and-store-truncate-buffers x len-x y len-y y-shift)
-              (values (return-quotient-leaving-remainder len-x+1 len-y)
+                                   (alloc-zeroing y-buf-len)))
+              (cond (x-plusp
+                     (if (zerop y-shift)
+                         (bignum-replace truncate-x x :end1 len-x)
+                         (bignum-ashift-left-unaligned x 0 y-shift len-x+1 truncate-x)))
+                    (t
+                     (shift-left-negate truncate-x len-x+1 x len-x first-non-zero-x y-shift)))
+              (cond (y-plusp
+                     (unless (zerop y-shift) ; reusing Y
+                       (bignum-ashift-left-unaligned y 0 y-shift y-buf-len truncate-y)))
+                    (t
+                     (shift-left-negate truncate-y y-buf-len y len-y first-non-zero-y y-shift)))
+              (values (return-quotient-leaving-remainder len-x+1 abs-len-y)
                       (if compute-rem
                           ;; Now that RETURN-QUOTIENT-LEAVING-REMAINDER
                           ;; has executed, we just tidy up the remainder
                           ;; (in TRUNCATE-X) and return it.
                           (cond
                             ((zerop y-shift)
-                             (%normalize-bignum truncate-x len-y))
+                             (%normalize-bignum truncate-x abs-len-y))
                             (t
                              (shift-right-unaligned
-                              truncate-x 0 y-shift len-y
+                              truncate-x 0 y-shift abs-len-y
                               ((= j res-len-1)
                                (setf (%bignum-ref truncate-x j)
                                      (%ashr (%bignum-ref truncate-x i)
                                             y-shift))
                                (%normalize-bignum truncate-x res-len)))))
-                          (loop for j of-type bignum-index from 0 below len-y
+                          (loop for j below abs-len-y
                                 always (zerop (%bignum-ref truncate-x j))))))
           (let ((rem (if compute-rem
                          (let ((rem (cond (x-plusp r)

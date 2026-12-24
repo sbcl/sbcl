@@ -331,7 +331,7 @@
   (expt base power))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (dolist (s '(expt))
+  (dolist (s '(expt #-sb-devel negate-bignum))
     (clear-info :function :inlining-data s)
     (clear-info :function :inlinep s)
     (clear-info :source-location :declaration s)))
