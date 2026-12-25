@@ -2132,9 +2132,13 @@ static void pin_exact_root(lispobj obj)
 
     // 1. pointerness
     if (!is_lisp_pointer(obj)) return;
-    // 2. If not moving, then pinning is irrelevant. 'obj' is a-priori live given
-    //    the reference from *PINNED-OBJECTS*, and obviously it won't move.
-    if (!compacting_p()) return;
+    // 2. If not moving, then pinning is irrelevant, but callers whose roots are
+    //    not otherwise traced (e.g., boxed registers and call-chain code in
+    //    pin_call_chain_and_boxed_registers) still need 'obj' marked live.
+    if (!compacting_p()) {
+        gc_mark_obj(obj);
+        return;
+    }
     // 3. If the pointer is in immobile space, preserve it.
     page_index_t page = find_page_index((void*)obj);
     if (page < 0) {
@@ -3081,7 +3085,7 @@ static void __attribute__((unused)) maybe_pin_code(lispobj addr) {
             immobile_space_preserve_pointer((void*)addr);
         return;
     }
-    if (immune_set_memberp(page)) return;
+    if (compacting_p() && immune_set_memberp(page)) return;
 
     struct code* code = (struct code*)dynamic_space_code_from_pc((char *)addr);
     if (code) {
