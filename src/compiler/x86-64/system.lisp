@@ -468,14 +468,14 @@ number of CPU cycles elapsed as secondary value. EXPERIMENTAL."
   (:results (next-tagged :scs (descriptor-reg))
             (next-bits :scs (descriptor-reg)))
   (:generator 10
-    ;; Read the first user-data slot, which might be an untagged pointer
-    ;; to the next node. Conservative GC implicitly pins objects pointed to by untagged
-    ;; instance pointers now.
+    ;; Load the first user-data slot, which might be an untagged next-node pointer,
+    ;; into our _secondary_ result. Conservative GC implicitly pins LIST-NODE instances
+    ;; pointed to by in-register native pointers.
     (loadw next-bits node (+ instance-slots-offset instance-data-start) instance-pointer-lowtag)
-    ;; Also returning the unadjusted bits as a secondary result.
-    ;; This can'be use the LEA instruction because _usually_ NEXT-BITS
-    ;; already hold a tagged pointer.
-    (inst mov next-tagged next-bits)
+
+    (move next-tagged next-bits)
+    ;; Compute the tagged pointer as the _primary_ result.
+    ;; More often than not, NEXT-BITS is already tagged, so this must be an OR, not an LEA.
     (inst or :byte next-tagged instance-pointer-lowtag)))
 
 (define-vop (switch-to-arena)

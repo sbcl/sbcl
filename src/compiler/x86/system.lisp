@@ -402,3 +402,18 @@ number of CPU cycles elapsed as secondary value. EXPERIMENTAL."
    ;; Can't convert index to a code-relative index until the boxed header length
    ;; has been determined.
    (inst store-coverage-mark index)))
+
+(define-vop ()
+  (:translate sb-lockless:get-next)
+  (:args (node :scs (descriptor-reg)))
+  (:results (next-tagged :scs (descriptor-reg))
+            (next-bits :scs (descriptor-reg)))
+  (:generator 10
+    ;; Load the first user-data slot, which might be an untagged next-node pointer,
+    ;; into our _secondary_ result. Conservative GC implicitly pins LIST-NODE instances
+    ;; pointed to by in-register native pointers.
+    (loadw next-bits node (+ instance-slots-offset instance-data-start) instance-pointer-lowtag)
+    (move next-tagged next-bits)
+    ;; Compute the tagged pointer as the _primary_ result.
+    ;; More often than not, NEXT-BITS is already tagged, so this must be an OR, not an LEA.
+    (inst or next-tagged instance-pointer-lowtag)))
