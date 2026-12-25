@@ -130,14 +130,16 @@
   ;; but as long as some of the platforms test this, we should be reasonably ok.
   ;; (I could assign 'next' of +TAIL+ as +TAIL+ like it used to be, and remove this.)
   (aver (neq node +tail+))
-  ;; Storing NODE in *PINNED-OBJECTS* causes its successor to become pinned.
-  (let* ((sb-vm::*pinned-objects* (cons node sb-vm::*pinned-objects*))
-         (%next (%node-next node)))
-    (declare (dynamic-extent sb-vm::*pinned-objects*))
-    (values (truly-the list-node
-                       (%make-lisp-obj (logior (get-lisp-obj-address %next)
-                                               sb-vm:instance-pointer-lowtag)))
-            %next))))
+  ;; Pinning NODE via *PINNED-OBJECTS* pins its successor only if NODE is marked
+  ;; for deletion. If NODE is _not_ pending deletion, its successor could be moved by GC.
+  (with-pinned-objects (node)
+    (let ((%next (%node-next node)))
+      (if (fixnump %next)
+          (values (truly-the list-node
+                             (%make-lisp-obj (logior (get-lisp-obj-address %next)
+                                                     sb-vm:instance-pointer-lowtag)))
+                  %next)
+          (values (truly-the list-node %next) %next))))))
 
 (defmethod print-object ((list linked-list) stream)
   (print-unreadable-object (list stream :type t)
@@ -268,18 +270,14 @@
       (let ((succ (%node-next this)))
         (unless (fixnump succ)
           ;; Pin here because we're taking the address of the successor object.
-          ;; This is the ordinary WITH-PINNED-OBJECTS which manipulates
-          ;; *PINNED-OBJECTS* only if precise GC. Compare/contrast with
-          ;; GET-NEXT which _always_ binds *PINNED-OBJECTS* except for
-          ;; the architectures that provide a vop employing pseudo-atomic.
-          (with-pinned-objects (succ)
-            ;; Step 2: logically delete 'this'
-            (when (eq (cas (%node-next this) succ (make-marked-ref succ)) succ)
-              ;; Step 3: physically delete by swinging the predecessor's successor
-              (unless (eq succ (cas (%node-next predecessor) this succ))
-                ;; Call SEARCH again which will perform physical deletion.
-                (,search ,@(if (eq type 't) '(list)) (list-head list) key))
-              (return t))))))))
+          (when (with-pinned-objects (succ)
+                  ;; Step 2: logically delete 'this'
+                  (eq (cas (%node-next this) succ (make-marked-ref succ)) succ))
+            ;; Step 3: physically delete by swinging the predecessor's successor
+            (unless (eq this (cas (%node-next predecessor) this succ))
+              ;; Call SEARCH again which will perform physical deletion.
+              (,search ,@(if (eq type 't) '(list)) (list-head list) key))
+            (return t)))))))
 
 (defmacro define-variation (name type compare< compare=)
   (let ((search (symbolicate "LFL-SEARCH/" name)))

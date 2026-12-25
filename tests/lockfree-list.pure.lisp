@@ -528,5 +528,17 @@
         (incf chunk-start chunk-size))
       (tester lflist worklists))))
 
+(test-util:with-test (:name :lfl-delete-single-search)
+  ;; Uncontended deletion should succeed in Step 3 without re-searching.
+  (let* ((cmp-count 0)
+         (l (sb-lockless:make-ordered-list
+             :sort (lambda (a b) (incf cmp-count) (< a b))
+             :test #'=)))
+    (dotimes (i 10) (sb-lockless:lfl-insert l i i))
+    (setq cmp-count 0)
+    (assert (sb-lockless:lfl-delete l 9))
+    (assert (= cmp-count 10))
+    (assert (null (sb-lockless:lfl-find l 9)))))
+
 #+(and generational (not gc-stress))
 (setf (sb-alien:extern-alien "verify_gens" char) *old-verify-gens*)
