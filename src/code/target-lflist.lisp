@@ -296,7 +296,7 @@
          (declare (linked-list list) (,type key))
          (let ((head (list-head list)))
            (lfl-insert-macro ,search ,compare= ,type)))
-       ;; same as INSERT, but starting from any node
+       ;; same as INSERT, but starting from any undeletable node strictly to the left of KEY
        (defun ,(symbolicate "LFL-INSERT*/" name) (list head key data)
          (declare (linked-list list) (ignorable list) (,type key))
          (lfl-insert-macro ,search ,compare= ,type))
@@ -305,7 +305,7 @@
          (declare (linked-list list) (,type key))
          (let ((head (list-head list)))
            (lfl-delete-macro ,search ,compare= ,type)))
-       ;; same as DELETE, but starting from any node
+       ;; same as DELETE, but starting from any undeletable node strictly to the left of KEY
        (defun ,(symbolicate "LFL-DELETE*/" name) (list head key)
          (declare (linked-list list) (ignorable list) (,type key))
          (lfl-delete-macro ,search ,compare= ,type))
@@ -316,7 +316,7 @@
            (when (and (not (endp node))
                       (,compare= key (truly-the ,type (node-key node))))
              node)))
-       ;; same as FIND, but starting from any node
+       ;; same as FIND, but starting from any undeletable node strictly to the left of KEY
        (defun ,(symbolicate "LFL-FIND*/" name) (list head key)
          (declare (linked-list list) (ignorable list) (,type key))
          (let ((node (,search ,@(if (eq type 't) '(list)) head key)))
