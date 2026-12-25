@@ -390,7 +390,7 @@
         (unless (type= initial-type int)
           ;; (when (and (eq int *empty-type*)
           ;;            (neq rtype *empty-type*))
-          ;;   (break))
+          ;;   (break "~a ^ ~a" node-type rtype))
           ;; This assertion is easily legitimately violated by
           ;; transforms.
           #+(or)

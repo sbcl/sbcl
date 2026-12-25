@@ -1582,7 +1582,9 @@ NOTE: This interface is experimental and subject to change."
                    (when start
                      (values
                       (if (equal str pattern)
-                          with
+                          (if (keywordp x)
+                              (keywordicate with)
+                              with)
                           (let ((package (position #\: str)))
                             (if package
                                 (package-symbolicate (subseq str 0 package)

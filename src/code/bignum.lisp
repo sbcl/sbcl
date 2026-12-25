@@ -2026,8 +2026,9 @@
 ;;; by up to 50%, which is probably signigicant enough to justify the
 ;;; reduction in readability that was introduced. --JES, 2004-08-07
 (declaim (inline %bignum-truncate))
-(defun %bignum-truncate (x y compute-q compute-rem)
+(defun %bignum-truncate (x y compute-q compute-rem &optional (mode :truncate))
   (declare (type bignum x y)
+           (type (member :truncate :floor :ceiling) mode)
            (optimize speed (safety 0)))
   (let (truncate-x truncate-y)
     (labels
@@ -2200,94 +2201,141 @@
                                                prev))
                                  (setf prev (ash d (- remaining-bits)))))
                       (when (< src-len dest-len)
-                        (setf (%bignum-ref dest src-len) prev))))))))
+                        (setf (%bignum-ref dest src-len) prev)))))))
+         (complement-bignum (b)
+           (let ((len (%bignum-length b)))
+             (dotimes (j len b)
+               (setf (%bignum-ref b j)
+                     (logxor (%bignum-ref b j) all-ones-digit)))))
+         (increment-bignum (b)
+           (let ((len (%bignum-length b)))
+             (dotimes (j len b)
+               (let ((d (%bignum-ref b j)))
+                 (cond ((= d all-ones-digit)
+                        (setf (%bignum-ref b j) 0))
+                       (t
+                        (setf (%bignum-ref b j) (1+ d))
+                        (return b))))))))
       (declare (inline first-nonzero-index
                        abs-length
-                       shift-left-negate))
-      (when (bignum-abs< x y)
-        (return-from %bignum-truncate
-          (cond (compute-q (values 0 (and compute-rem x)))
-                (compute-rem x)
-                (t nil))))
-      ;; Divide X by Y returning the quotient and remainder. In the
-      ;; general case, we shift Y to set up for the algorithm, and we
-      ;; use two buffers to save consing intermediate values. X gets
-      ;; destructively modified to become the remainder, and we have
-      ;; to shift it to account for the initial Y shift. After we
-      ;; multiple bind q and r, we first fix up the signs and then
-      ;; return the normalized results.
+                       shift-left-negate
+                       complement-bignum
+                       increment-bignum))
       (let* ((x-plusp (bignum-plus-p x))
              (y-plusp (bignum-plus-p y))
-             (len-x (%bignum-length x))
-             (len-y (%bignum-length y))
-             (first-non-zero-x (if x-plusp 0 (first-nonzero-index x len-x)))
-             (first-non-zero-y (if y-plusp 0 (first-nonzero-index y len-y)))
-             (abs-len-x (abs-length x len-x x-plusp first-non-zero-x))
-             (abs-len-y (abs-length y len-y y-plusp first-non-zero-y))
-             (len-x+1 (1+ abs-len-x))
-             ;; the amount to shift y to place a one in the
-             ;; second highest bit.
-             (y-shift (let* ((len-y-1 (1- len-y))
-                             (last (%bignum-ref y len-y-1))
-                             (last (cond (y-plusp last)
-                                         ((> abs-len-y len-y) 0) ;; sign extended
-                                         (t
-                                          (let ((complement (logxor last all-ones-digit)))
-                                            ;; Perform negation, which is (+ (lognot x) 1)
-                                            (if (= first-non-zero-y len-y-1)
-                                                (the word (1+ complement))
-                                                complement))))))
-                        (- digit-size (integer-length last) 1))))
-        (multiple-value-bind (q r)
-            (let ((y-buf-len (if (zerop y-shift)
-                                 abs-len-y
-                                 (1+ len-y))))
-              ;; TODO: someone who understands this algorithm could probably figure out
-              ;; whether these allocations can prezero fewer words.
-              (setf truncate-x (alloc-zeroing len-x+1)
-                    truncate-y (if (and y-plusp (zerop y-shift))
-                                   y
-                                   (alloc-zeroing y-buf-len)))
-              (cond (x-plusp
-                     (if (zerop y-shift)
-                         (bignum-replace truncate-x x :end1 len-x)
-                         (bignum-ashift-left-unaligned x 0 y-shift len-x+1 truncate-x)))
-                    (t
-                     (shift-left-negate truncate-x len-x+1 x len-x first-non-zero-x y-shift)))
-              (cond (y-plusp
-                     (unless (zerop y-shift) ; reusing Y
-                       (bignum-ashift-left-unaligned y 0 y-shift y-buf-len truncate-y)))
-                    (t
-                     (shift-left-negate truncate-y y-buf-len y len-y first-non-zero-y y-shift)))
-              (values (return-quotient-leaving-remainder len-x+1 abs-len-y)
-                      (if compute-rem
-                          ;; Now that RETURN-QUOTIENT-LEAVING-REMAINDER
-                          ;; has executed, we just tidy up the remainder
-                          ;; (in TRUNCATE-X) and return it.
-                          (cond
-                            ((zerop y-shift)
-                             (%normalize-bignum truncate-x abs-len-y))
-                            (t
-                             (shift-right-unaligned
-                              truncate-x 0 y-shift abs-len-y
-                              ((= j res-len-1)
-                               (setf (%bignum-ref truncate-x j)
-                                     (%ashr (%bignum-ref truncate-x i)
-                                            y-shift))
-                               (%normalize-bignum truncate-x res-len)))))
-                          (loop for j below abs-len-y
-                                always (zerop (%bignum-ref truncate-x j))))))
-          (let ((rem (if compute-rem
-                         (let ((rem (cond (x-plusp r)
-                                          ((typep r 'fixnum) (the fixnum (- r)))
-                                          (t (negate-bignum-in-place r)))))
-                           (if (typep rem 'fixnum)
-                               rem
-                               (%normalize-bignum rem (%bignum-length rem))))
-                         r)))
+             (same-sign-p (eq x-plusp y-plusp)))
+        (when (bignum-abs< x y)
+          ;; A bignum X is never 0, so the remainder is always non-zero here.
+          (let ((adjust-p (case mode
+                            (:floor (not same-sign-p))
+                            (:ceiling same-sign-p)
+                            (t nil))))
+            (return-from %bignum-truncate
+              (if adjust-p
+                  (let ((q (if (eq mode :floor) -1 1))
+                        (r (when compute-rem
+                             (if (eq mode :floor)
+                                 (add-bignums x y)
+                                 (subtract-bignum x y)))))
+                    (cond (compute-q (values q r))
+                          (compute-rem r)
+                          (t nil)))
+                  (cond (compute-q (values 0 (and compute-rem x)))
+                        (compute-rem x)
+                        (t nil))))))
+        ;; Divide X by Y returning the quotient and remainder. In the
+        ;; general case, we shift Y to set up for the algorithm, and we
+        ;; use two buffers to save consing intermediate values. X gets
+        ;; destructively modified to become the remainder, and we have
+        ;; to shift it to account for the initial Y shift. After we
+        ;; multiple bind q and r, we first fix up the signs and then
+        ;; return the normalized results.
+        (let* ((len-x (%bignum-length x))
+               (len-y (%bignum-length y))
+               (first-non-zero-x (if x-plusp 0 (first-nonzero-index x len-x)))
+               (first-non-zero-y (if y-plusp 0 (first-nonzero-index y len-y)))
+               (abs-len-x (abs-length x len-x x-plusp first-non-zero-x))
+               (abs-len-y (abs-length y len-y y-plusp first-non-zero-y))
+               (len-x+1 (1+ abs-len-x))
+               ;; the amount to shift y to place a one in the
+               ;; second highest bit.
+               (y-shift (let* ((len-y-1 (1- len-y))
+                               (last (%bignum-ref y len-y-1))
+                               (last (cond (y-plusp last)
+                                           ((> abs-len-y len-y) 0) ;; sign extended
+                                           (t
+                                            (let ((complement (logxor last all-ones-digit)))
+                                              ;; Perform negation, which is (+ (lognot x) 1)
+                                              (if (= first-non-zero-y len-y-1)
+                                                  (the word (1+ complement))
+                                                  complement))))))
+                          (- digit-size (integer-length last) 1))))
+          (multiple-value-bind (q rem adjust-p)
+              (let ((y-buf-len (if (zerop y-shift)
+                                   abs-len-y
+                                   (1+ len-y))))
+                ;; TODO: someone who understands this algorithm could probably figure out
+                ;; whether these allocations can prezero fewer words.
+                (setf truncate-x (alloc-zeroing len-x+1)
+                      truncate-y (if (and y-plusp (zerop y-shift))
+                                     y
+                                     (alloc-zeroing y-buf-len)))
+                (cond (x-plusp
+                       (if (zerop y-shift)
+                           (bignum-replace truncate-x x :end1 len-x)
+                           (bignum-ashift-left-unaligned x 0 y-shift len-x+1 truncate-x)))
+                      (t
+                       (shift-left-negate truncate-x len-x+1 x len-x first-non-zero-x y-shift)))
+                (cond (y-plusp
+                       (unless (zerop y-shift) ; reusing Y
+                         (bignum-ashift-left-unaligned y 0 y-shift y-buf-len truncate-y)))
+                      (t
+                       (shift-left-negate truncate-y y-buf-len y len-y first-non-zero-y y-shift)))
+                (let* ((q (return-quotient-leaving-remainder len-x+1 abs-len-y))
+                       (rem-zerop (if (and compute-rem (eq mode :truncate))
+                                      nil
+                                      (loop for j below abs-len-y
+                                            always (zerop (%bignum-ref truncate-x j)))))
+                       (adjust-p (case mode
+                                   (:floor (and (not same-sign-p) (not rem-zerop)))
+                                   (:ceiling (and same-sign-p (not rem-zerop)))
+                                   (t nil)))
+                       (rem (if compute-rem
+                                (progn
+                                  (when adjust-p
+                                    (subtract-bignum-loop truncate-y abs-len-y
+                                                          truncate-x abs-len-y
+                                                          truncate-x abs-len-y
+                                                          values))
+                                  (let* ((rem-plusp (if adjust-p (not x-plusp) x-plusp))
+                                         (r (cond
+                                              ((zerop y-shift)
+                                               (%normalize-bignum truncate-x abs-len-y))
+                                              (t
+                                               (shift-right-unaligned
+                                                truncate-x 0 y-shift abs-len-y
+                                                ((= j res-len-1)
+                                                 (setf (%bignum-ref truncate-x j)
+                                                       (%ashr (%bignum-ref truncate-x i)
+                                                              y-shift))
+                                                 (%normalize-bignum truncate-x res-len))))))
+                                         (r (cond (rem-plusp r)
+                                                  ((typep r 'fixnum) (the fixnum (- r)))
+                                                  (t (negate-bignum-in-place r)))))
+
+                                    (if (typep r 'fixnum)
+                                        r
+                                        (%normalize-bignum r (%bignum-length r)))))
+                                rem-zerop)))
+                  (values q rem adjust-p)))
             (if compute-q
-                (let ((quotient (cond ((eq x-plusp y-plusp) q)
-                                      (t (negate-bignum-in-place q)))))
+                (let ((quotient
+                        (cond (adjust-p
+                               (if (eq mode :floor)
+                                   (complement-bignum q)
+                                   (increment-bignum q)))
+                              (same-sign-p q)
+                              (t (negate-bignum-in-place q)))))
                   (values (%normalize-bignum quotient (%bignum-length quotient))
                           rem))
                 rem)))))))
@@ -2297,151 +2345,200 @@
            (optimize speed (safety 0)))
   (%bignum-truncate x y t t))
 
+(defun bignum-floor (x y)
+  (declare (type bignum x y)
+           (optimize speed (safety 0)))
+  (%bignum-truncate x y t t :floor))
+
+(defun bignum-ceiling (x y)
+  (declare (type bignum x y)
+           (optimize speed (safety 0)))
+  (%bignum-truncate x y t t :ceiling))
+
 ;;; Divide X by Y when Y fits in a word.
 (declaim (inline %bignum-truncate-single-digit))
-(defun %bignum-truncate-single-digit (x y compute-q compute-rem)
-     (declare (type bignum x)
-              (type boolean compute-q compute-rem)
-              (optimize (safety 0)))
-     (let* ((x-plusp (bignum-plus-p x))
-            (y-plusp t)
-            (y (typecase y
-                 (fixnum
-                  (cond ((minusp y)
-                         (setf y-plusp nil)
-                         (- y))
-                        (t y)))
-                 (sb-vm:signed-word
-                  (cond ((minusp y)
-                         (setf y-plusp nil)
-                         (the word (- y)))
-                        (t y)))
-                 (t (the word y))))
-            (len-x (%bignum-length x)))
-       (labels ((negate-positive-fixnum-or-bignum (n)
-                  (if (typep n 'fixnum)
-                      (the fixnum (- n))
-                      (- n)))
-                (complement-bignum-in-place (q len)
-                  (dotimes (i len q)
-                    (setf (%bignum-ref q i)
-                          (logxor (%bignum-ref q i) most-positive-word))))
-                (increment-bignum-in-place (q len)
-                  (dotimes (i len q)
-                    (let ((d (%bignum-ref q i)))
-                      (cond ((= d most-positive-word)
-                             (setf (%bignum-ref q i) 0))
-                            (t
-                             (setf (%bignum-ref q i) (1+ d))
-                             (return q))))))
-                (normalize (q)
-                  (%normalize-bignum q (%bignum-length q))))
-         (declare (inline negate-positive-fixnum-or-bignum
-                          complement-bignum-in-place
-                          increment-bignum-in-place
-                          normalize))
-         (cond
-           ((<= (logcount y) 1)
-            ;; Y is a power of two or 0
-              (cond ((= y 1)
-                     (let ((rem (if compute-rem 0 t)))
-                       (if compute-q
-                           (values (if y-plusp
-                                       x
-                                       (negate-bignum x))
-                                   rem)
-                           rem)))
-                    ((= y 0)
-                     (error 'division-by-zero :operation 'truncate
-                                              :operands (list x 0)))
-                    (t
-                     (let* ((n-bits (1- (integer-length y)))
-                            (rem-bits (logand (%bignum-ref x 0) (1- y)))
-                            (exact-p (zerop rem-bits))
-                            (rem (cond ((not compute-rem) exact-p)
-                                       (exact-p 0)
-                                       (x-plusp rem-bits)
-                                       (t (negate-positive-fixnum-or-bignum
-                                           (the word (- y rem-bits)))))))
-                       (if compute-q
-                           (let ((q (shift-right-unaligned
-                                     x 0 n-bits len-x
-                                     ((= j res-len-1)
-                                      (setf (%bignum-ref res j)
-                                            (%ashr (%bignum-ref x i) n-bits))
-                                      res)
-                                     res)))
-                             (values
-                              (normalize
-                               (cond ((or x-plusp exact-p)
-                                      (if y-plusp q (negate-bignum-in-place q)))
-                                     (y-plusp
-                                      (increment-bignum-in-place q len-x))
-                                     (t
-                                      (complement-bignum-in-place q len-x))))
-                              rem))
-                           rem)))))
-           (t
-            (macrolet
-                ((divide-loop (negate-p)
-                   `(let ((q (when compute-q (%allocate-bignum len-x)))
-                          (r 0))
-                      ;; Perform negation at the same time,
-                      ;; (- x) = (+ (lognot x) 1)
-                      (cond ((sb-c::when-vop-existsp (:translate %half-bigfloor)
-                               (typep y 'half-bignum-element-type))
-                             (do ((i (1- (* len-x 2)) (1- i)))
-                                 ((minusp i))
-                               (multiple-value-bind (q-digit r-digit)
-                                   (%half-bigfloor
-                                    r
-                                    ,(if negate-p
-                                         '(logxor (%half-bignum-ref x i) (1- (ash 1 (/ sb-vm:n-word-bits 2))))
-                                         '(%half-bignum-ref x i))
-                                    y)
-                                 (when compute-q
-                                   (setf (%half-bignum-ref q i) q-digit))
-                                 (setf r r-digit))))
-                            (t
-                             (do ((i (1- len-x) (1- i)))
-                                 ((minusp i))
-                               (let ((d ,(if negate-p
-                                             '(logxor (%bignum-ref x i) most-positive-word)
-                                             '(%bignum-ref x i))))
-                                 (if compute-q
-                                     (setf (values (%bignum-ref q i) r)
-                                           (%bigfloor r d y))
-                                     (setf r (nth-value 1 (%bigfloor r d y))))))))
-                      (values q r))))
-              (if x-plusp
-                  (multiple-value-bind (q r) (divide-loop nil)
-                    (let ((rem (if compute-rem r (zerop r))))
-                      (if compute-q
-                          (values (normalize (if y-plusp q (negate-bignum-in-place q)))
-                                  rem)
-                          rem)))
-                  (multiple-value-bind (q r) (divide-loop t)
-                    (let* ((exact-p (= r (1- y)))
-                           (rem (cond ((not compute-rem) exact-p)
-                                      (exact-p 0)
-                                      (t (negate-positive-fixnum-or-bignum
-                                          (1+ (truly-the (integer 0 #.(1- most-positive-word)) r)))))))
-                      (if compute-q
-                          (values
-                           (normalize
-                            (cond (exact-p
-                                   (if y-plusp
-                                       (complement-bignum-in-place q len-x)
-                                       (increment-bignum-in-place q len-x)))
-                                  (y-plusp
-                                   (negate-bignum-in-place q))
-                                  (t q)))
-                           rem)
-                          rem))))))))))
+(defun %bignum-truncate-single-digit (x y compute-q compute-rem
+                                      &optional (mode :truncate))
+  (declare (type bignum x)
+           (type boolean compute-q compute-rem)
+           (type (member :truncate :floor :ceiling) mode)
+           (optimize (safety 0)))
+  (let* ((x-plusp (bignum-plus-p x))
+         (y-plusp t)
+         (y (typecase y
+              (fixnum
+               (cond ((minusp y)
+                      (setf y-plusp nil)
+                      (- y))
+                     (t y)))
+              (sb-vm:signed-word
+               (cond ((minusp y)
+                      (setf y-plusp nil)
+                      (the word (- y)))
+                     (t y)))
+              (t (the word y))))
+         (len-x (%bignum-length x)))
+    (labels ((negate-positive-fixnum-or-bignum (n)
+               (if (typep n 'fixnum)
+                   (the fixnum (- n))
+                   (- n)))
+             (complement-bignum-in-place (q len)
+               (dotimes (i len q)
+                 (setf (%bignum-ref q i)
+                       (logxor (%bignum-ref q i) most-positive-word))))
+             (increment-bignum-in-place (q len)
+               (dotimes (i len q)
+                 (let ((d (%bignum-ref q i)))
+                   (cond ((= d most-positive-word)
+                          (setf (%bignum-ref q i) 0))
+                         (t
+                          (setf (%bignum-ref q i) (1+ d))
+                          (return q))))))
+             (normalize (q)
+               (%normalize-bignum q (%bignum-length q))))
+      (declare (inline negate-positive-fixnum-or-bignum
+                       complement-bignum-in-place
+                       increment-bignum-in-place
+                       normalize))
+      (cond
+        ((<= (logcount y) 1)
+         ;; Y is a power of two or 0
+         (cond ((= y 1)
+                (let ((rem (if compute-rem 0 t)))
+                  (if compute-q
+                      (values (if y-plusp
+                                  x
+                                  (negate-bignum x))
+                              rem)
+                      rem)))
+               ((= y 0)
+                (error 'division-by-zero
+                       :operation (ecase mode
+                                    (:truncate 'truncate)
+                                    (:floor 'floor)
+                                    (:ceiling 'ceiling))
+                       :operands (list x 0)))
+               (t
+                (let* ((n-bits (1- (integer-length y)))
+                       (rem-bits (logand (%bignum-ref x 0) (1- y)))
+                       (exact-p (zerop rem-bits))
+                       (use-rem-bits-p (case mode
+                                         (:floor y-plusp)
+                                         (:ceiling (not y-plusp))
+                                         (t x-plusp)))
+                       (rem (cond ((not compute-rem) exact-p)
+                                  (exact-p 0)
+                                  (use-rem-bits-p rem-bits)
+                                  (t (negate-positive-fixnum-or-bignum
+                                      (the word (- y rem-bits)))))))
+                  (if compute-q
+                      (let ((q (shift-right-unaligned
+                                x 0 n-bits len-x
+                                ((= j res-len-1)
+                                 (setf (%bignum-ref res j)
+                                       (%ashr (%bignum-ref x i) n-bits))
+                                 res)
+                                res)))
+                        (values
+                         (normalize
+                          (cond ((or exact-p use-rem-bits-p)
+                                 (if y-plusp q (negate-bignum-in-place q)))
+                                (y-plusp
+                                 (increment-bignum-in-place q len-x))
+                                (t
+                                 (complement-bignum-in-place q len-x))))
+                         rem))
+                      rem)))))
+        (t
+         (macrolet
+             ((divide-loop (negate-p)
+                `(let ((q (when compute-q (%allocate-bignum len-x)))
+                       (r 0))
+                   ;; Perform negation at the same time,
+                   ;; (- x) = (+ (lognot x) 1)
+                   (cond ((sb-c::when-vop-existsp (:translate %half-bigfloor)
+                            (typep y 'half-bignum-element-type))
+                          (do ((i (1- (* len-x 2)) (1- i)))
+                              ((minusp i))
+                            (multiple-value-bind (q-digit r-digit)
+                                (%half-bigfloor
+                                 r
+                                 ,(if negate-p
+                                      '(logxor (%half-bignum-ref x i) (1- (ash 1 (/ sb-vm:n-word-bits 2))))
+                                      '(%half-bignum-ref x i))
+                                 y)
+                              (when compute-q
+                                (setf (%half-bignum-ref q i) q-digit))
+                              (setf r r-digit))))
+                         (t
+                          (do ((i (1- len-x) (1- i)))
+                              ((minusp i))
+                            (let ((d ,(if negate-p
+                                          '(logxor (%bignum-ref x i) most-positive-word)
+                                          '(%bignum-ref x i))))
+                              (if compute-q
+                                  (setf (values (%bignum-ref q i) r)
+                                        (%bigfloor r d y))
+                                  (setf r (nth-value 1 (%bigfloor r d y))))))))
+                   (values q r))))
+           (if x-plusp
+               (multiple-value-bind (q r) (divide-loop nil)
+                 (let* ((exact-p (zerop r))
+                        (adjust-p (case mode
+                                    (:floor (and (not y-plusp) (not exact-p)))
+                                    (:ceiling (and y-plusp (not exact-p)))
+                                    (t nil)))
+                        (rem (cond ((not compute-rem) exact-p)
+                                   (exact-p 0)
+                                   (adjust-p (negate-positive-fixnum-or-bignum
+                                              (the word (- y r))))
+                                   (t r))))
+                   (if compute-q
+                       (values
+                        (normalize
+                         (cond (adjust-p
+                                (if y-plusp
+                                    (increment-bignum-in-place q len-x)
+                                    (complement-bignum-in-place q len-x)))
+                               (y-plusp q)
+                               (t (negate-bignum-in-place q))))
+                        rem)
+                       rem)))
+               (multiple-value-bind (q r) (divide-loop t)
+                 (let* ((exact-p (= r (1- y)))
+                        (adjust-p (case mode
+                                    (:floor (and y-plusp (not exact-p)))
+                                    (:ceiling (and (not y-plusp) (not exact-p)))
+                                    (t nil)))
+                        (rem (cond ((not compute-rem) exact-p)
+                                   (exact-p 0)
+                                   (adjust-p (the word (- (1- y) r)))
+                                   (t (negate-positive-fixnum-or-bignum
+                                       (1+ (truly-the (integer 0 #.(1- most-positive-word)) r)))))))
+                   (if compute-q
+                       (values
+                        (normalize
+                         (cond ((or exact-p adjust-p)
+                                (if y-plusp
+                                    (complement-bignum-in-place q len-x)
+                                    (increment-bignum-in-place q len-x)))
+                               (y-plusp
+                                (negate-bignum-in-place q))
+                               (t q)))
+                        rem)
+                       rem))))))))))
 
 (defun bignum-truncate-single-digit (x y)
   (declare (optimize speed (safety 0)))
   (%bignum-truncate-single-digit x y t t))
+
+(defun bignum-floor-single-digit (x y)
+  (declare (optimize speed (safety 0)))
+  (%bignum-truncate-single-digit x y t t :floor))
+
+(defun bignum-ceiling-single-digit (x y)
+  (declare (optimize speed (safety 0)))
+  (%bignum-truncate-single-digit x y t t :ceiling))
 
 (defun integer-divisible-p (number divisor)
   (declare (optimize speed (safety 0)))
@@ -2470,37 +2567,42 @@
            (%bignum-truncate-single-digit number divisor nil nil)
            (%bignum-truncate number divisor nil nil))))))
 
-(defun integer-truncate-divisible-p (number divisor)
-  (declare (optimize speed (safety 0)))
-  (macrolet ((single-digit-bignum-p (x)
-               #+(or x86-64 x86 ppc64 arm64)
-               `(or (typep ,x 'word)
-                    (typep ,x 'sb-vm:signed-word))
-               ;; Other backends don't have native double-word/word division,
-               ;; and their bigfloor implementation doesn't handle
-               ;; full-width divisors.
-               #-(or x86-64 x86 ppc64 arm64)
-               `(or (typep ,x '(unsigned-byte ,(1- sb-vm:n-word-bits)))
-                    (typep ,x '(integer ,(- 1 (expt 2 (- sb-vm:n-word-bits 1)))
-                                ,(1- (expt 2 (- sb-vm:n-word-bits 1))))))))
-    (sb-kernel::number-dispatch ((number integer) (divisor integer))
-      ((fixnum fixnum)
-       (multiple-value-bind (q r) (truncate number divisor)
-         (values q (zerop r))))
-      ((fixnum bignum)
-       (cond ((zerop number)
-              (values 0 t))
-             ((and (= number most-negative-fixnum)
-                   (= divisor (- most-negative-fixnum)))
-              (values -1 t))
-             (t
-              (values 0 nil))))
-      ((bignum fixnum)
-       (%bignum-truncate-single-digit number divisor t nil))
-      ((bignum bignum)
-       (if (single-digit-bignum-p divisor)
-           (%bignum-truncate-single-digit number divisor t nil)
-           (%bignum-truncate number divisor t nil))))))
+(sb-kernel:make-defs (($fun truncate floor ceiling))
+  (defun integer-$fun-divisible-p (number divisor)
+    (declare (optimize speed (safety 0)))
+    (macrolet ((single-digit-bignum-p (x)
+                 #+(or x86-64 x86 ppc64 arm64)
+                 `(or (typep ,x 'word)
+                      (typep ,x 'sb-vm:signed-word))
+                 ;; Other backends don't have native double-word/word division,
+                 ;; and their bigfloor implementation doesn't handle
+                 ;; full-width divisors.
+                 #-(or x86-64 x86 ppc64 arm64)
+                 `(or (typep ,x '(unsigned-byte ,(1- sb-vm:n-word-bits)))
+                      (typep ,x '(integer ,(- 1 (expt 2 (- sb-vm:n-word-bits 1)))
+                                  ,(1- (expt 2 (- sb-vm:n-word-bits 1))))))))
+      (sb-kernel::number-dispatch ((number integer) (divisor integer))
+        ((fixnum fixnum)
+         (multiple-value-bind (q r) ($fun number divisor)
+           (values q (zerop r))))
+        ((fixnum bignum)
+         (cond ((zerop number)
+                (values 0 t))
+               ((and (= number most-negative-fixnum)
+                     (= divisor (- most-negative-fixnum)))
+                (values -1 t))
+               (t
+                (values (ecase '$fun
+                          (floor (if (eq (minusp number) (minusp divisor)) 0 -1))
+                          (ceiling (if (eq (minusp number) (minusp divisor)) 1 0))
+                          (truncate 0))
+                        nil))))
+        ((bignum fixnum)
+         (%bignum-truncate-single-digit number divisor t nil :$fun))
+        ((bignum bignum)
+         (if (single-digit-bignum-p divisor)
+             (%bignum-truncate-single-digit number divisor t nil :$fun)
+             (%bignum-truncate number divisor t nil :$fun)))))))
 
 ;;; This is used by %output-integer-in-base for repeatedly dividing a
 ;;; bignum by a base into a preallocated quotient bignum.
