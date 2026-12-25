@@ -1192,7 +1192,7 @@ void darwin_jit_code_pages_kludge () {
     for (page = 0; page  < next_free_page; page++) {
         if(is_code(page_table[page].type)) {
             char* addr = page_address(page);
-            for (unsigned i = 0; i < GENCGC_PAGE_BYTES; i+=4096) {
+            for (unsigned i = 0; i < GENCGC_PAGE_BYTES; i+=16384) {
                 volatile char* page_start = addr + i;
                 page_start[0] = page_start[0];
             }
