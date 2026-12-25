@@ -208,11 +208,15 @@
           (assert (= hooks-run 1)))))))
 
 ;;; Call FUNCTION with a breakpoint at each location in the function NAME in
-;;; turn.
-(defun call-with-breakpoints (name function)
+;;; turn, which calls HOOK.
+(defun call-with-breakpoints (name function &optional (hook (constantly nil)))
   (sb-di:do-debug-fun-blocks (block (sb-di:fun-debug-fun (fdefinition name)))
     (sb-di:do-debug-block-locations (location block)
-      (let ((breakpoint (sb-di:make-breakpoint (constantly nil) location)))
+      (let ((breakpoint (sb-di:make-breakpoint
+                         (lambda (frame breakpoint)
+                           (declare (ignore frame breakpoint))
+                           (funcall hook))
+                         location)))
         (sb-di:activate-breakpoint breakpoint)
         (unwind-protect (funcall function)
           (sb-di:delete-breakpoint breakpoint))))))
@@ -294,6 +298,83 @@
     (unwind-protect
          (assert (equal (breakpoint-after-many-values) '(1 2 3 4 5 6 7 8)))
       (mapc #'sb-di:delete-breakpoint breakpoints))))
+
+(defun breakpoint-many-conses ()
+  (values (list 1) (list 2) (list 3) (list 4) (list 5) (list 6)))
+
+(defun breakpoint-after-many-conses ()
+  (declare (optimize debug))
+  (multiple-value-list (breakpoint-many-conses)))
+
+;;; Call FUNCTION with a breakpoint at the end of the function NAME, which
+;;; calls HOOK with the values.
+(defun call-with-end-breakpoint (name hook function)
+  (let ((breakpoint (sb-di:make-breakpoint
+                     (lambda (frame breakpoint values cookie)
+                       (declare (ignore frame breakpoint cookie))
+                       (funcall hook values))
+                     (sb-di:fun-debug-fun (fdefinition name))
+                     :kind :fun-end)))
+    (sb-di:activate-breakpoint breakpoint)
+    (unwind-protect (funcall function)
+      (sb-di:delete-breakpoint breakpoint))))
+
+(with-test (:name (:breakpoint :in-fun-end-hook))
+  (call-with-breakpoints
+   'set-car-if-true
+   (lambda ()
+     (let* ((seen nil)
+            (result (call-with-end-breakpoint
+                     'breakpoint-many-conses
+                     (lambda (values)
+                       (assert (equal (set-car-if-true (list 1) 2) '(2)))
+                       (setf seen values))
+                     #'breakpoint-after-many-conses)))
+       (assert (equal seen '((1) (2) (3) (4) (5) (6))))
+       (assert (equal result '((1) (2) (3) (4) (5) (6))))))))
+
+(with-test (:name (:breakpoint :after-exit-from-fun-end-hook))
+  (assert (equal (multiple-value-list
+                  (catch 'exit-from-hook
+                    (call-with-end-breakpoint
+                     'breakpoint-many-conses
+                     (lambda (values)
+                       (declare (ignore values))
+                       (throw 'exit-from-hook (values 1 2 3 4 5 6 7 8)))
+                     #'breakpoint-after-many-conses)))
+                 '(1 2 3 4 5 6 7 8)))
+  (call-with-breakpoints
+   'set-car-if-true
+   (lambda ()
+     (assert (equal (set-car-if-true (list 1) 2) '(2))))))
+
+;;; A GC in the hook of a breakpoint updates the values of the call before it.
+(defvar *breakpoint-conses*)
+
+(defun breakpoint-more-conses ()
+  (values-list *breakpoint-conses*))
+
+(defun breakpoint-after-more-conses ()
+  (declare (optimize debug))
+  (multiple-value-list (breakpoint-more-conses)))
+
+(defun assert-breakpoint-conses-kept ()
+  (setf *breakpoint-conses* (loop for i below 60 collect (list i)))
+  (let ((result (breakpoint-after-more-conses)))
+    (assert (= (length result) 60))
+    (assert (every #'eq result *breakpoint-conses*))))
+
+(with-test (:name (:breakpoint :gc-in-hook))
+  (call-with-breakpoints 'breakpoint-after-more-conses
+                         #'assert-breakpoint-conses-kept
+                         #'gc))
+
+(with-test (:name (:breakpoint :gc-in-fun-end-hook))
+  (call-with-end-breakpoint 'breakpoint-more-conses
+                            (lambda (values)
+                              (declare (ignore values))
+                              (gc))
+                            #'assert-breakpoint-conses-kept))
 
 (defun trace-and-fmakunbound-this (x)
   x)

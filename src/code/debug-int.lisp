@@ -3757,40 +3757,43 @@
 ;;; errors.
 (defun handle-breakpoint (offset component signal-context)
   (declare (index offset))
-  (if (eq (%code-debug-info component) :bpt-lra)
-      (let ((nested *handling-breakpoint*)
-            (*handling-breakpoint* t))
-        (unless nested
-          (handle-fun-end-breakpoint-aux
-           (code-header-ref component bpt-lra-breakpoints-slot)
-           component signal-context))
-        (with-system-mutex (*breakpoint-datas-lock*)
-          (setf *bpt-lras* (delete component *bpt-lras*))))
-      (let ((data (find-breakpoint-data component offset)))
-        (unless data
-          (error "unknown breakpoint in ~S at offset ~S"
-                 (debug-fun-name (debug-fun-from-pc component offset))
-                 offset))
-        (unless *handling-breakpoint*
-          (let ((*handling-breakpoint* t))
-            (handle-breakpoint-aux (breakpoint-data-breakpoints data) data
-                                   signal-context))
-          ;; The hooks may have deactivated breakpoints here, and if
-          ;; they deactivated them all, DATA is deleted and the
-          ;; normal instruction is back, so look it up again.
-          (setf data (find-breakpoint-data component offset)))
-        (when (and data (breakpoint-data-breakpoints data))
-          ;; The breakpoint is still active, so we need to execute the
-          ;; displaced instruction and leave the breakpoint instruction
-          ;; behind. The best way to do this is different on each
-          ;; machine, so we just leave it up to the C code.
-          (breakpoint-do-displaced-inst signal-context
-                                        (breakpoint-data-instruction data))
-          ;; Some platforms have no usable sigreturn() call.  If your
-          ;; implementation of arch_do_displaced_inst() _does_
-          ;; sigreturn(), it's polite to warn here
-          #+(and sparc solaris)
-          (error "BREAKPOINT-DO-DISPLACED-INST returned?")))))
+  ;; The hooks would overwrite the values of a call returning just before the
+  ;; trap.
+  (sb-unix::with-saved-mv-return-area (mv-spill)
+    (if (eq (%code-debug-info component) :bpt-lra)
+        (let ((nested *handling-breakpoint*)
+              (*handling-breakpoint* t))
+          (unless nested
+            (handle-fun-end-breakpoint-aux
+             (code-header-ref component bpt-lra-breakpoints-slot)
+             component signal-context mv-spill))
+          (with-system-mutex (*breakpoint-datas-lock*)
+            (setf *bpt-lras* (delete component *bpt-lras*))))
+        (let ((data (find-breakpoint-data component offset)))
+          (unless data
+            (error "unknown breakpoint in ~S at offset ~S"
+                   (debug-fun-name (debug-fun-from-pc component offset))
+                   offset))
+          (unless *handling-breakpoint*
+            (let ((*handling-breakpoint* t))
+              (handle-breakpoint-aux (breakpoint-data-breakpoints data) data
+                                     signal-context))
+            ;; The hooks may have deactivated breakpoints here, and if
+            ;; they deactivated them all, DATA is deleted and the
+            ;; normal instruction is back, so look it up again.
+            (setf data (find-breakpoint-data component offset)))
+          (when (and data (breakpoint-data-breakpoints data))
+            ;; The breakpoint is still active, so we need to execute the
+            ;; displaced instruction and leave the breakpoint instruction
+            ;; behind. The best way to do this is different on each
+            ;; machine, so we just leave it up to the C code.
+            (breakpoint-do-displaced-inst signal-context
+                                          (breakpoint-data-instruction data))
+            ;; Some platforms have no usable sigreturn() call.  If your
+            ;; implementation of arch_do_displaced_inst() _does_
+            ;; sigreturn(), it's polite to warn here
+            #+(and sparc solaris)
+            (error "BREAKPOINT-DO-DISPLACED-INST returned?"))))))
 
 ;;; This holds breakpoint-datas while invoking the breakpoint hooks
 ;;; associated with that particular component and location. While they
@@ -3832,7 +3835,7 @@
          (cfp (int-sap (context-register scp sb-vm::cfp-offset))))
     (compute-calling-frame cfp (context-pc scp) nil)))
 
-(defun handle-fun-end-breakpoint-aux (breakpoints component signal-context)
+(defun handle-fun-end-breakpoint-aux (breakpoints component signal-context mv-spill)
   (when breakpoints
     (let* ((scp (sb-alien:sap-alien signal-context (* os-context-t)))
            (frame (signal-context-frame signal-context))
@@ -3841,10 +3844,11 @@
         (unless (eq (breakpoint-status bpt) :deleted)
           (funcall (breakpoint-hook-fun bpt)
                    frame bpt
-                   (get-fun-end-breakpoint-values bpt scp)
+                   (get-fun-end-breakpoint-values bpt scp mv-spill)
                    cookie))))))
 
-(defun get-fun-end-breakpoint-values (bpt scp)
+(defun get-fun-end-breakpoint-values (bpt scp mv-spill)
+  (declare (ignorable mv-spill))
   (let ((ocfp (int-sap (context-register
                         scp
                         #-(or x86 x86-64) sb-vm::ocfp-offset
@@ -3859,23 +3863,12 @@
       (:standard
        (let ((nargs (boxed-context-register scp sb-vm::nargs-offset))
              (reg-arg-offsets '#.sb-vm::*register-arg-offsets*))
-         #+tls-based-mv-return
-         (let* ((misc (sb-vm::current-thread-offset-sap sb-vm::thread-breakpoint-misc-slot))
-                (mv-sap (if (zerop (sap-int misc))
-                            (sap+ (sb-thread::current-thread-sap)
-                                  (ash sb-vm::thread-mv-return-values-slot sb-vm:word-shift))
-                            misc)))
-           (dotimes (arg-num nargs)
-             (push (if reg-arg-offsets
-                       (boxed-context-register scp (pop reg-arg-offsets))
-                       (sap-ref-lispobj mv-sap
-                                        (ash (- arg-num sb-vm::register-arg-count)
-                                             sb-vm:word-shift)))
-                   results)))
-         #-tls-based-mv-return
          (dotimes (arg-num nargs)
            (push (if reg-arg-offsets
                      (boxed-context-register scp (pop reg-arg-offsets))
+                     #+tls-based-mv-return
+                     (aref mv-spill (- arg-num sb-vm::register-arg-count))
+                     #-tls-based-mv-return
                      (stack-ref ocfp (+ arg-num
                                         #+(or x86 x86-64) sb-vm::sp->fp-offset)))
                  results))))
