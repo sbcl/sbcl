@@ -256,20 +256,16 @@
         ;; a legal pointer, because THIS was not pinned while reading %NODE-NEXT.
         (unless (fixnump succ)
           ;; Pin here because we're taking the address of the successor object.
-          ;; This is the ordinary WITH-PINNED-OBJECTS which manipulates
-          ;; *PINNED-OBJECTS* only if precise GC. Compare/contrast with
-          ;; GET-NEXT which _always_ binds *PINNED-OBJECTS* except for
-          ;; the architectures that provide a vop employing pseudo-atomic.
-          (with-pinned-objects (succ)
-            ;; Step 2: logically delete THIS by changing its successor pointer
-            ;; to a marked reference. If CAS fails, then we're racing to
-            ;; insert or delete. There's no other possibility.
-            (when (eq (cas (%node-next this) succ (make-marked-ref succ)) succ)
-              ;; Step 3: physically delete by swinging the predecessor's successor
-              (unless (eq succ (cas (%node-next predecessor) this succ))
-                ;; Call SEARCH again which will perform physical deletion.
-                (,search ,@(if (eq type '*) '(list)) head hash key))
-              (return t)))))))) ; T = successful removal of KEY
+          (when (with-pinned-objects (succ)
+                  ;; Step 2: logically delete THIS by changing its successor pointer
+                  ;; to a marked reference. If CAS fails, then we're racing to
+                  ;; insert or delete. There's no other possibility.
+                  (eq (cas (%node-next this) succ (make-marked-ref succ)) succ))
+            ;; Step 3: physically delete by swinging the predecessor's successor
+            (unless (eq this (cas (%node-next predecessor) this succ))
+              ;; Call SEARCH again which will perform physical deletion.
+              (,search ,@(if (eq type '*) '(list)) head hash key))
+            (return t))))))) ; T = successful removal of KEY
 
 (defun %so-delete/fixnum (head hash key)
   (so-delete-macro %so-search/fixnum = fixnum))
@@ -303,6 +299,11 @@
   `(ash (logand (* ,x 11400714819323198485) sb-ext:most-positive-word)
         ,(- (1+ sb-vm:n-fixnum-tag-bits))))
 
+(declaim (inline so-fixnum-hash))
+(defun so-fixnum-hash (key)
+  (declare (fixnum key))
+  (murmur-hash-word/+fixnum (logand key sb-ext:most-positive-word)))
+
 (macrolet ((guts (key-hash searcher equality-fn)
              `(with-bin (table hash start-node) ,key-hash
                 (let ((node (,searcher start-node hash key)))
@@ -313,7 +314,7 @@
   (defun so-find/fixnum (table key)
     (declare (split-ordered-list table))
     (declare (fixnum key))
-    (guts (murmur-hash-word/fixnum key) %so-search/fixnum =))
+    (guts (so-fixnum-hash key) %so-search/fixnum =))
   (defun so-find/addr (table key)
     (declare (split-ordered-list table))
     (let ((h (multiplicative-hash (get-lisp-obj-address key))))
@@ -353,7 +354,7 @@
            (setq node next))))))
 
 (flet ((make (valuesp)
-         (%make-so-list #'murmur-hash-word/+fixnum
+         (%make-so-list #'so-fixnum-hash
                         #'%so-put/fixnum
                         #'%so-delete/fixnum
                         #'so-find/fixnum
