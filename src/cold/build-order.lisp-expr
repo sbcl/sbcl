@@ -429,6 +429,7 @@
  ("src/compiler/generic/vm-tran")
  ("src/compiler/type-vop-macros")
  ("src/compiler/{arch}/arith")
+ ("src/compiler/{arch}/arith-bignum")
  ("src/compiler/{arch}/pred")
  ("src/compiler/{arch}/type-vops")
 
