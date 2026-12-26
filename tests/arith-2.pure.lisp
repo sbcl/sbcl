@@ -3177,3 +3177,22 @@
             (declare (single-float x))
             (+ (+ x 0.0) 0.0))
           1)))
+
+(with-test (:name :expt-type)
+  (assert-type
+   (lambda (x y)
+     (declare ((integer 2) x)
+              (integer y))
+     (expt y (/ 1 x)))
+   (or single-float (complex single-float)))
+  (assert-type
+   (lambda (x y)
+     (declare ((integer 2) x y))
+     (expt y (/ 1 x)))
+   (single-float 1.0))
+  (assert-type
+   (lambda (x y)
+     (declare ((integer 2) y)
+              ((rational 0) x))
+     (expt x (/ 1 y)))
+   (single-float 0.0)))

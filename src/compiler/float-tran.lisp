@@ -1019,9 +1019,13 @@
                    (int-hi (and hi
                                 (ceiling (type-bound-number hi))))
                    (f-lo (bound-func #'float lo nil))
-                   (f-hi (bound-func #'float hi nil)))
-              (type-union (make-numeric-type 'rational int-lo int-hi)
-                          (make-numeric-type 'single-float f-lo f-hi))))
+                   (f-hi (bound-func #'float hi nil))
+                   (ratiop (csubtypep y-type (specifier-type 'ratio)))
+                   (float (make-numeric-type 'single-float f-lo f-hi)))
+              (if ratiop
+                  float
+                  (type-union (make-numeric-type 'rational int-lo int-hi)
+                              float))))
            (float
             ;; A positive integer to a float power is a float.
             (let ((format (numeric-type-format y-type)))
@@ -1049,9 +1053,13 @@
                    (int-hi (and hi
                                 (ceiling (type-bound-number hi))))
                    (f-lo (bound-func #'float lo nil))
-                   (f-hi (bound-func #'float hi nil)))
-              (type-union (make-numeric-type 'rational int-lo int-hi)
-                          (make-numeric-type 'single-float f-lo f-hi))))
+                   (f-hi (bound-func #'float hi nil))
+                   (ratiop (csubtypep y-type (specifier-type 'ratio)))
+                   (float (make-numeric-type 'single-float f-lo f-hi)))
+              (if ratiop
+                  float
+                  (type-union (make-numeric-type 'rational int-lo int-hi)
+                              float))))
            (float
             ;; A positive rational to a float power is a float.
             (let ((format (numeric-type-format y-type)))
@@ -1105,11 +1113,13 @@
         ((csubtypep x (specifier-type '(real 0)))
          ;; But a positive real to any power is well-defined.
          (merged-interval-expt x y))
-        ((and (csubtypep x (specifier-type 'rational))
-              (csubtypep y (specifier-type 'rational)))
+        ((csubtypep x (specifier-type 'rational))
          ;; A rational to the power of a rational could be a rational
          ;; or a possibly-complex single float
-         (specifier-type '(or rational single-float (complex single-float))))
+         (cond ((csubtypep y (specifier-type 'ratio))
+                (specifier-type '(or single-float (complex single-float))))
+               ((csubtypep y (specifier-type 'rational))
+                (specifier-type '(or rational single-float (complex single-float))))))
         (t
          ;; a real to some power. The result could be a real or a
          ;; complex.
