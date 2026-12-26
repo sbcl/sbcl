@@ -372,7 +372,6 @@ function value."
   (declare (inline !make-foreign-thread make-mutex))
   (dx-let ((startup-info (vector nil ; trampoline is not applicable
                                  nil ; cell in *STARTING-THREADS* is not applicable
-                                 nil ; *SESSION* is not applicable
                                  #'call-alien-callback
                                  (list frame)
                                  nil nil))) ; sigmask + fpu state bits

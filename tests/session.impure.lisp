@@ -134,6 +134,22 @@
     (sb-thread:release-foreground thread)
     (get-foreground-quietly)))
 
+(with-test (:name (:exit-thread-while-holding-session-lock))
+  ;; Non-interactive threads must be able to start, run, and exit completely
+  ;; without acquiring the session lock.
+  (sb-thread::with-session-lock (sb-thread::*session*)
+    (let ((thr (sb-thread:make-thread (lambda () :ok))))
+      (assert (eq (sb-thread:join-thread thr :timeout 5 :default :timeout) :ok)))))
+
+(with-test (:name (sb-thread:release-foreground :race-with-exit))
+  ;; Racing RELEASE-FOREGROUND against rapid thread exit must never leave a
+  ;; dead thread stuck as foreground (which would hang GET-FOREGROUND).
+  (dotimes (i 200)
+    (let ((thr (sb-thread:make-thread (lambda () nil))))
+      (sb-thread:release-foreground thr)
+      (get-foreground-quietly)
+      (sb-thread:join-thread thr))))
+
 (with-test (:name :new-session)
   (let ((old-session sb-thread::*session*))
     (sb-thread:with-new-session ()

@@ -1543,16 +1543,7 @@ on this semaphore, then wake up N of them."
 ;;;; Job control, independent listeners
 
 (defstruct (session (:copier nil))
-  ;; New threads are atomically pushed into NEW-ENROLLEES without acquiring the
-  ;; session lock. Any operation on the session that transfers ownership of the
-  ;; foreground must move the enrollees into THREADS while holding the lock.
-  (new-enrollees)
   (lock (make-mutex :name "session lock") :read-only t :type mutex)
-  ;; If we wanted to get fancy, these next 2 lists might become lockfree linked lists
-  ;; so that it would be possible for threads to exit without acquiring the lock.
-  ;; It might be tricky (i.e. too much trouble) to figure out how to reimplement
-  ;; the various operations on a session though.
-  (threads nil)
   (interactive-threads nil)
   (interactive-threads-queue (make-waitqueue :name "session")
                              :read-only t :type waitqueue))
@@ -1567,48 +1558,55 @@ on this semaphore, then wake up N of them."
 ;;; FIXME: It might be good to have a way to enforce lock ordering invariants
 (defmacro with-session-lock ((session) &body body)
   `(with-system-mutex ((session-lock ,session) :allow-with-interrupts t)
-     (%enroll-new-threads ,session)
      ,@body))
 
-;;; Move new enrollees into SESSION-THREADS. The session lock must be held.
-;;; The reason this can be lazy is that a thread is never an interactive thread
-;;; just by joining a session, so it doesn't involve itself with the waitqueue;
-;;; it can't cause a thread waiting on the condition to wake.
-;;; i.e. even if a newly created thread were required to obtain the lock to insert
-;;; itself into the session, it would not and could not have any effect on any other
-;;; thread in the session.
-(defun %enroll-new-threads (session)
-  (declare (sb-c::tlab :system))
-  (loop (let ((thread (sb-ext:atomic-pop (session-new-enrollees session))))
-          (cond ((not thread) (return))
-                ((thread-alive-p thread)
-                 ;; Can it become dead immediately upon insertion into THREADS?
-                 ;; No, because to become dead, it must acquire the session lock.
-                 (push thread (session-threads session)))))))
+(defun session-threads (session)
+  (remove-if-not (lambda (th) (eq (thread-%session th) session))
+                 (list-all-threads)))
 
 (defun new-session (thread)
-  (make-session :threads (list thread)
-                :interactive-threads (list thread)))
+  (let ((session (make-session :interactive-threads (list thread))))
+    (setf (thread-%session thread) session
+          (thread-interactive thread) 1)
+    session))
 
-(defun %delete-thread-from-session (thread &aux (session *session*))
-  (with-session-lock (session)
-    ;; One of two things about THREAD must be true, either:
-    ;; - it was transferred from SESSION-NEW-ENROLLEES to SESSION-THREADS
-    ;; - it was NOT yet transferred from SESSION-NEW-ENROLLEES.
-    ;; There can't be an "in flight" state of having done the atomic-pop from
-    ;; SESSION-NEW-ENROLLEES but not the push into THREADS, because anyone manipulating
-    ;; the THREADS list must be holding the session lock.
-    (let ((was-foreground (eq thread (foreground-thread session))))
-      (setf (session-threads session) (delq1 thread (session-threads session))
-            (session-interactive-threads session)
-            (delq1 thread (session-interactive-threads session)))
-      (when was-foreground
-        (condition-notify (session-interactive-threads-queue session))))))
+#+sb-thread
+(defun %delete-thread-from-session (thread)
+  (let ((session (thread-%session thread)))
+    (when session
+      ;; Fast path for non-interactive threads: transition 0 -> -1 without
+      ;; acquiring SESSION-LOCK. A concurrent RELEASE-FOREGROUND must hold
+      ;; SESSION-LOCK and CAS 0 -> 1, so either it loses to our 0 -> -1
+      ;; (and skips THREAD) or wins 0 -> 1 (forcing us onto the slow path).
+      (if (eql 0 (sb-ext:cas (thread-interactive thread) 0 -1))
+          (setf (thread-%session thread) nil)
+          (with-session-lock (session)
+            (setf (thread-interactive thread) -1
+                  (thread-%session thread) nil)
+            (let ((was-foreground (eq thread (foreground-thread session))))
+              (setf (session-interactive-threads session)
+                    (delq1 thread (session-interactive-threads session)))
+              (when was-foreground
+                (condition-notify (session-interactive-threads-queue session)))))))))
 
 (defun call-with-new-session (fn)
-  (%delete-thread-from-session *current-thread*)
-  (let ((*session* (new-session *current-thread*)))
-    (funcall fn)))
+  (let* ((thread *current-thread*)
+         (old-session (thread-%session thread))
+         (new-session (make-session :interactive-threads (list thread))))
+    (cond (old-session
+           (with-session-lock (old-session)
+             (setf (thread-%session thread) new-session
+                   (thread-interactive thread) 1)
+             (let ((was-foreground (eq thread (foreground-thread old-session))))
+               (setf (session-interactive-threads old-session)
+                     (delq1 thread (session-interactive-threads old-session)))
+               (when was-foreground
+                 (condition-notify (session-interactive-threads-queue old-session))))))
+          (t
+           (setf (thread-%session thread) new-session
+                 (thread-interactive thread) 1)))
+    (let ((*session* new-session))
+      (funcall fn))))
 
 (defmacro with-new-session (args &body forms)
   (declare (ignore args))               ;for extensibility
@@ -1731,6 +1729,7 @@ SB-THREAD:RELEASE-FOREGROUND has to be called in ~s~%for this thread to enter th
     (loop
      (/show0 "Looping in GET-FOREGROUND")
      (with-session-lock (session)
+       (setf (thread-interactive *current-thread*) 1)
        (symbol-macrolet
            ((interactive-threads (session-interactive-threads session)))
          (cond
@@ -1761,10 +1760,16 @@ have the foreground next."
       (symbol-macrolet
           ((interactive-threads (session-interactive-threads session)))
         (setf interactive-threads
-              (delete *current-thread* interactive-threads))
-        (when (and next (thread-alive-p next))
+              (delq1 *current-thread* interactive-threads))
+        ;; Atomically mark NEXT as interactive (0 -> 1) while holding SESSION-LOCK
+        ;; so it cannot skip SESSION-LOCK on exit (0 -> -1) after being made
+        ;; foreground. If CAS returns -1, NEXT has already exited.
+        (when (and next
+                   (eq (thread-%session next) session)
+                   (thread-alive-p next)
+                   (>= (sb-ext:cas (thread-interactive next) 0 1) 0))
           (setf interactive-threads
-                (list* next (delete next interactive-threads))))
+                (list* next (delq1 next interactive-threads))))
         (condition-notify (session-interactive-threads-queue session))))))
 
 (defun interactive-threads (&optional (session *session*))
@@ -2090,11 +2095,8 @@ session."
         ;; Atomically transfer sprof results to the global pool.
         (when (/= sprof-data 0)
           (sb-ext:atomic-push (cons (int-sap sprof-data) thread) *sprof-data*)))
-      ;; After making the thread dead, remove from session. If this were done first,
-      ;; we'd just waste time moving the thread into SESSION-THREADS (if it wasn't there)
-      ;; only to remove it right away.
-      (when *session*
-        (%delete-thread-from-session thread))
+      ;; After making the thread dead, remove from session.
+      (%delete-thread-from-session thread)
       (cond
         ;; If possible, logically remove from *ALL-THREADS* by flipping a bit.
         ;; Foreign threads remove themselves. They don't have an exit semaphore,
@@ -2130,14 +2132,13 @@ session."
         ;; on a condition var. (Good luck trying to make this many threads)
         (signal-semaphore sem 1000000))))
 
-;; STARTUP-INFO = #(c-trampoline thread-cell *SESSION* function arglist sigmask fp-modes)
+;; STARTUP-INFO = #(c-trampoline thread-cell function arglist sigmask fp-modes)
 ;; thread-cell is a cons in *STARTING-THREADS* which informs GC what to pin
 (defmacro startup-info-thread-cell (th) `(svref (thread-startup-info ,th) 1))
-(defmacro startup-info-session (th) `(svref (thread-startup-info ,th) 2))
-(defmacro startup-info-function (th) `(svref (thread-startup-info ,th) 3))
-(defmacro startup-info-arglist (th) `(svref (thread-startup-info ,th) 4))
-(defmacro startup-info-sigmask (th) `(svref (thread-startup-info ,th) 5))
-(defmacro startup-info-fp-modes (th) `(svref (thread-startup-info ,th) 6))
+(defmacro startup-info-function (th) `(svref (thread-startup-info ,th) 2))
+(defmacro startup-info-arglist (th) `(svref (thread-startup-info ,th) 3))
+(defmacro startup-info-sigmask (th) `(svref (thread-startup-info ,th) 4))
+(defmacro startup-info-fp-modes (th) `(svref (thread-startup-info ,th) 5))
 
 (defmacro call-thread-start-fn ()
   ;; Separated out just because RUN is getting obnoxiously big to view
@@ -2305,11 +2306,7 @@ terminates the thread."
               ;; restored here and not in RUN.
               #+(or win32 darwin freebsd)
               (setf (sb-vm:floating-point-modes) (startup-info-fp-modes thread))
-              (try-set-os-thread-name (thread-%name thread))
-              ;; Join creator's session if there was one
-              (let ((session (startup-info-session thread)))
-                (when session
-                  (sb-ext:atomic-push thread (session-new-enrollees session)))))
+              (try-set-os-thread-name (thread-%name thread)))
             (run)))
          (saved-sigmask (make-array (* sb-unix::sizeof-sigset_t sb-vm:n-byte-bits)
                                     :element-type 'bit :initial-element 0))
@@ -2342,7 +2339,7 @@ terminates the thread."
                ;; It has to get allocated outside of the called thread.
                (cell (list thread))
                (startup-info
-                (vector trampoline cell *session* function arguments
+                (vector trampoline cell function arguments
                         (if (position 1 child-sigmask) ; if there are any signals masked
                             (copy-seq child-sigmask) ; heap-allocate to pass to the new thread
                             nil) ; otherwise, don't pass the saved mask
@@ -2350,7 +2347,8 @@ terminates the thread."
                         (+ #+(or win32 darwin freebsd)
                            (dpb 0 sb-vm:float-sticky-bits (sb-vm:floating-point-modes))))))
       (setf (thread-primitive-thread thread) (sap-int thread-sap)
-            (thread-startup-info thread) startup-info)
+            (thread-startup-info thread) startup-info
+            (thread-%session thread) *session*)
       ;; Add new thread to *ALL-THREADS* now so that if the creator asserts
       ;; something about "all" threads, it can find the new thread.
       ;; But there is a slight ploy involved: the thread does not appear in
@@ -2956,6 +2954,7 @@ mechanism for inter-thread communication."
                %thread-local-references
                %thread-from-tid
                with-session-lock
+               session-threads
                allocator-histogram
                reset-allocator-histogram
                print-allocator-histogram

@@ -176,11 +176,18 @@ in future versions."
   ;; At the beginning of the thread's life, this is a vector of data required
   ;; to start the user code. At the end, is it pointer to the 'struct thread'
   ;; so that it can be either freed or reused.
-  (startup-info 0 :type (or fixnum (simple-vector 7)))
+  (startup-info 0 :type (or fixnum (simple-vector 6)))
   ;; Whether this thread should be returned in LIST-ALL-THREADS.
   ;; This is almost-but-not-quite the same as what formerly
   ;; might have been known as the %ALIVE-P flag.
   (%visible 1 :type fixnum)
+  (%session nil)
+  ;; Session foreground/interactive state, allowing non-interactive threads
+  ;; to leave their session on exit without acquiring SESSION-LOCK:
+  ;;  0 = alive, guaranteed not in SESSION-INTERACTIVE-THREADS
+  ;;  1 = alive (possibly exiting), may be in SESSION-INTERACTIVE-THREADS
+  ;; -1 = exited and not in a session
+  (interactive 0 :type fixnum)
   (interruptions nil :type list)
   ;; This lock ensures that accessing the so-called "primitive thread" for this
   ;; instance from a different thread does not engender a use-after-free error,

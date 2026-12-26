@@ -275,6 +275,7 @@ static lispobj cons_lisp_thread(struct thread* thread)
     instance->_visible = make_fixnum(1);
     instance->interruptions = NIL;
     instance->waiting_for = NIL;
+    instance->_session = NIL;
 #ifndef LISP_FEATURE_64_BIT
     instance->sw_observed_internal_real_time_delta_millisec = 0x7FFFFFFF;
     instance->internal_real_time = NIL;
