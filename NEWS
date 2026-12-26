@@ -1,10 +1,18 @@
 ;;;; -*- coding: utf-8; fill-column: 78 -*-
 
-changes in sbcl-2.6.12:
+changes relative to sbcl-2.6.11:
   * platform support: breakpoint (and breakpoint-based tracing and stepping)
     support has now been added to riscv, loongarch, and arm, and has been
-    fixed on ppc, sparc, and mips. All platforms are now supported.
-  * platform support: alien callbacks are now supported on riscv.
+    fixed on ppc, sparc, and mips.  All platforms are now supported.
+  * platform support:
+    ** alien callbacks are now supported on riscv. (lp#2069265, reported by
+       Guillaume LE VAILLANT)
+    ** better support for custom behaviour of floating point exceptions on
+       Haiku.  (thanks to Alexandru Popa)
+    ** preserve LastError as well as errno in vectored exception handling on
+       Windows across garbage collections.  (reported by Nikolai Matiushev)
+    ** reduce CPU usage while waiting for events on Windows.  (reported by Hmm
+       Hmm)
   * enhancement: single stepping is now internally implemented with the
     breakpoint-based stepper already used by the TTY debugger interface, and
     the instrumentation-based stepper has been removed. This allows stepping
@@ -17,16 +25,39 @@ changes in sbcl-2.6.12:
     derived from a runtime pathname (rather than from $SBCL_HOME), directory
     components may non-canonicalized, too. Users can call TRUENAME to
     canonicalize these pathnames where desired.
-  * enhancement: core and homedir searches are more likely to find the desired
-    files when an SBCL installation tree is realized as a set of symlinks.
-  * bug fix: Lisp initialization now survives in case the runtime cannot
-    determine a pathname for itself.
   * minor incompatible change: *DEFAULT-PATHNAME-DEFAULTS* is now initialized
     to #P"" when the cwd can be obtained but is not searchable on Unix.
   * minor incompatible change: --script scripts and cores with custom
     toplevels no longer automatically report warnings during Lisp
     initialization. Users may call SB-SYS:FINISH-INITIALIZATION-WARNINGS in
     order to signal & report any warnings deferred at initialization-time.
+  * enhancement: core and homedir searches are more likely to find the desired
+    files when an SBCL installation tree is realized as a set of symlinks.
+  * bug fix: Lisp initialization now survives in case the runtime cannot
+    determine a pathname for itself.
+  * bug fix: on x86-64, don't generate pending exceptions by copying accrued
+    SSE exceptions into the x87 sticky bits in SET-FLOATING-POINT-MODES.
+    (lp#2171963, reported by Gail Zacharias)
+  * bug fix: allow the `--with-sb-linkable-runtime` build-time flag.
+    (lp#2178367, reported by Brian O'Reilly)
+  * bug fix: do not flush calls which copy a list to the tail of another, such
+    as in LOOP APPEND.  (lp#2178568, reported by Jacob Goodson)
+  * bug fix: stop retaining internal compiler data structures between distinct
+    top-level components of a file being compiled.  (lp#2190994, reported by
+    David Hart)
+  * bug fix: in the fasteval interpreter, allow redefinitions of functions
+    named by conses, such as (SETF FOO).  (lp#2191394)
+  * bug fix: support loading the manual on Windows.  (lp#2192118, reported by
+    khbit)
+  * bug fix: address a number of deficiencies in SB-UNICODE:TITLECASE.
+    (thanks to Nikolai Matiushev)
+  * bug fix: correctly verify bounds after compiling code of the form
+    (CONCATENATE ... (SUBSEQ ...)).  (thanks to Andreas Franke)
+  * bug fix: some infinite loops in the compiler and some miscompilations.
+    (thanks to Andreas Franke)
+  * optimization: reduce the complexity of some compiler operations from
+    disastrously cubic to still more-than-linear.  (lp#2192182, reported by
+    Timo Tossavainen)
 
 changes in sbcl-2.6.11 relative to sbcl-2.6.10:
   * enhancement: make.sh fails early if <feature> in --with-<feature> and
