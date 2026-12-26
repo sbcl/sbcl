@@ -1819,19 +1819,38 @@ session."
 (macrolet ((thread-ref (sap slot)
              `(sap-ref-sap ,sap (ash ,(package-symbolicate "SB-VM" "THREAD-" slot "-SLOT")
                                      sb-vm:word-shift)))
-           (pthread-creation-wrapper ((th) form)
-             `(with-pinned-objects (,th)
-                ;; No extra caution is needed if foreign calls can make progress.
-                #+(or sb-safepoint nonstop-foreign-call) ,form
-                ;; In glibc's NPTL implementation, pthread_create acquires a process-wide lock
-                ;; in allocate_stack. Deferring SIG_STOP_FOR_GC across that call ensures that
-                ;; Lisp threads won't stop while holding that lock, which would block non-Lisp
-                ;; threads from doing any pthread_{create,_join}.
-                #-(or sb-safepoint nonstop-foreign-call)
-                (progn
-                  #+(or x86 x86-64) (sb-vm:with-pseudo-atomic-foreign-calls ,form)
-                  #-(or x86 x86-64) (without-gcing ,form)))))
-;;; Return T if the thread was created
+           (pthread-creation-wrapper (form)
+             ;; No extra caution is needed if foreign calls can make progress.
+             #+(or sb-safepoint nonstop-foreign-call) form
+             ;; In glibc's NPTL implementation, pthread_create acquires a process-wide lock
+             ;; in allocate_stack. Deferring SIG_STOP_FOR_GC across that call ensures that
+             ;; Lisp threads won't stop while holding that lock, which would block non-Lisp
+             ;; threads from doing any pthread_{create,_join}.
+             #-(or sb-safepoint nonstop-foreign-call)
+             `(progn
+                #+(or x86 x86-64) (sb-vm:with-pseudo-atomic-foreign-calls ,form)
+                #-(or x86 x86-64) (without-gcing ,form))))
+;;; Return T if the thread was created.
+;;;
+;;; Publishing THREAD-OS-THREAD requires care because POSIX does not guarantee
+;;; that pthread_create() stores into its output pthread_t parameter before the
+;;; newly created thread begins running. On macOS arm64, a short-lived thread
+;;; can run to completion, push itself onto *JOINABLE-THREADS*, and even be
+;;; joined while the parent has not yet returned from pthread_create().
+;;; Passing &instance->uw_os_thread directly to pthread_create() therefore races
+;;; in two ways:
+;;;  1. %PRIMITIVE-JOIN-1 can read THREAD-OS-THREAD while it is still 0, call
+;;;     pthread_join(0, 0), and free or reuse the thread's stacks while the OS
+;;;     thread is still exiting.
+;;;  2. If the child is joined and %PRIMITIVE-JOIN-1 zeroes THREAD-OS-THREAD
+;;;     before pthread_create()'s delayed store executes, that store restores a
+;;;     dead pthread_t into the slot.
+;;; To avoid both races, create_lisp_thread() writes into a stack-local
+;;; pthread_t and returns it, and both parent (below) and child (in START-THREAD's
+;;; trampoline, from the primitive thread's os_thread slot initialized by
+;;; ASSOCIATE_OS_THREAD) publish THREAD-OS-THREAD under THREAD-STORAGE-LOCK.
+;;; The parent skips the store if C-THREAD is already 0 (the child has exited),
+;;; so a dead pthread_t is never written back after join.
 (defun os-thread-create (thread thread-sap)
   (aver (memq thread *starting-threads*))
   #+(or arm mips)
@@ -1869,10 +1888,16 @@ session."
          (= 0 (with-alien ((setguard (function int system-area-pointer unsigned)
                                      :extern "pthread_attr_setguardsize"))
                 (alien-funcall setguard attr 0)))
-         (pthread-creation-wrapper (thread)
-           (= 0 (alien-funcall
-                 (extern-alien "create_lisp_thread" (function int unsigned system-area-pointer))
-                 (get-lisp-obj-address thread) thread-sap))))))
+         (let ((tid (pthread-creation-wrapper
+                     (alien-funcall
+                      (extern-alien "create_lisp_thread"
+                                    (function unsigned system-area-pointer))
+                      thread-sap))))
+           (when (/= tid 0)
+             (with-tls-lock (thread c-thread)
+               (when (/= c-thread 0)
+                 (setf (thread-os-thread thread) tid)))
+             t)))))
 
 (defmacro free-thread-struct (memory)
   `(alien-funcall (extern-alien "free_thread_struct" (function void system-area-pointer))
@@ -1926,7 +1951,7 @@ session."
         (alien-funcall close os-thread)))
     #-win32
     (with-alien ((join (function int unsigned unsigned) :extern "pthread_join"))
-      (alien-funcall join (thread-os-thread thread) 0) ; no result pointer
+      (aver (= 0 (alien-funcall join (thread-os-thread thread) 0))) ; no result pointer
       (setf (thread-os-thread thread) 0))
     thread)
 
@@ -1936,13 +1961,14 @@ session."
   ;; If we can't do that, then do nothing, even if *JOINABLE-THREADS* is non-NIL.
   ;; The next MAKE-THREAD should take care of it.
   #-(or sb-safepoint nonstop-foreign-call)
-  (let (thread)
+  (let (thread (err 0))
     (without-interrupts
      (sb-kernel::try-acquire-gc-lock
       (when (setq thread (sb-ext:atomic-pop *joinable-threads*))
         (with-alien ((join (function int unsigned unsigned) :extern "pthread_join"))
-          (alien-funcall join (thread-os-thread thread) 0) ; no result pointer
+          (setq err (alien-funcall join (thread-os-thread thread) 0)) ; no result pointer
           (setf (thread-os-thread thread) 0)))))
+    (aver (= err 0))
     thread))
 
 ;; We're going to join one finished thread if it exists, and potentially reuse its memory,
@@ -2259,6 +2285,12 @@ terminates the thread."
               ;; that points to THREAD. That cell is pointed to by the startup-info.
               (rplaca (startup-info-thread-cell thread) 0)
               (init-thread-local-storage thread) ; assign *CURRENT-THREAD*
+              ;; Publish THREAD-OS-THREAD from the child as well; see OS-THREAD-CREATE.
+              #-win32
+              (with-tls-lock (thread)
+                (setf (thread-os-thread thread)
+                      (sap-int (sb-vm::current-thread-offset-sap
+                                sb-vm::thread-os-thread-slot))))
               ;; Expose this thread in *ALL-THREADS*.
               ;; Why not set this before calling pthread_create() ? If it fails there should
               ;; be no transient effect on the list of all threads. But it's indeterminate

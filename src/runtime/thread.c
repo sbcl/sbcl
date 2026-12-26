@@ -916,17 +916,18 @@ uword_t create_lisp_thread(struct thread* th)
 #else
 # define START_ROUTINE new_thread_trampoline
 #endif
-int create_lisp_thread(lispobj lispthread, struct thread* arg)
+uword_t create_lisp_thread(struct thread* arg)
 {
-    struct thread_instance* instance = (void*)INSTANCE(lispthread);
-    /* All pthread implementations SBCL runs on have sizeof (pthread_t) = sizeof (uintptr_t)
-     * which is not a POSIX requirement. If pthread_t is larger than a word, we would have to
-     * overlay it on >1 raw slot of 'struct thread_instance'. grovel-headers could output the
-     * number of slots needed to hold the type. But we'd have other problems too: pthread_join
-     * and pthread_kill are called from Lisp, but we can't pass structs by value. Anyway, the
-     * cast to (pthread_t*) proves that monkey business was and is going on */
-    return pthread_create((pthread_t*)&instance->uw_os_thread,
-                          &new_lisp_thread_attr, START_ROUTINE, arg);
+    pthread_t tid;
+    /* All pthread implementations SBCL runs on have a non-zero scalar pthread_t with
+     * sizeof (pthread_t) <= sizeof (uword_t), which is not a POSIX requirement. Supporting
+     * a struct-typed or multi-word pthread_t would take >1 raw slot in 'struct thread_instance'
+     * and C wrappers for pthread_join/sb_thread_kill (since pthread_t is opaque and not all
+     * backends support passing structs by value).
+     * Pass a stack local rather than &instance->uw_os_thread so pthread_create()'s delayed
+     * store cannot race with the child thread or with %PRIMITIVE-JOIN-1 zeroing the slot. */
+    int ret = pthread_create(&tid, &new_lisp_thread_attr, START_ROUTINE, arg);
+    return ret == 0 ? (uword_t)tid : 0;
 }
 #endif
 

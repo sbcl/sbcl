@@ -155,6 +155,7 @@ in future versions."
   ;;   in the location referenced by thread."
   ;; (https://pubs.opengroup.org/onlinepubs/007908799/xsh/pthread_create.html)
   ;; so there seems to be some leeway, and linux + glibc provides more of a guarantee.
+  ;; See OS-THREAD-CREATE for how THREAD-OS-THREAD is safely published by parent and child.
   ;; Technically we should have only one authoritative source of the pthread identifier,
   ;; but it's not too critical, it's just annoying that there are two sources of
   ;; the same value.

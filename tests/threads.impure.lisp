@@ -368,3 +368,20 @@
                                           :deadline))))))
                   'nil)))))
 
+(with-test (:name (:make-thread :rapid-create-join-gc)
+            :skipped-on (not :sb-thread))
+  ;; Stress the race between pthread_create() returning in the parent and
+  ;; a short-lived child becoming joinable (and joined) while GC runs.
+  (let* ((stop nil)
+         (workers
+          (loop repeat 4
+                collect (make-thread
+                         (lambda ()
+                           (loop until stop
+                                 do (join-thread (make-thread (lambda () nil)))))))))
+    (unwind-protect
+         (dotimes (i 50)
+           (gc)
+           (sleep 0.005))
+      (setf stop t)
+      (mapc #'join-thread workers))))
