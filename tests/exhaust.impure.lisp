@@ -165,4 +165,44 @@
           (setq ok t)))
       (assert ok))))
 
+;;; Regression test for maybe_pin_csp_guard_page() passing raw/stale stack
+;;; words on CONTROL_STACK_RETURN_GUARD_PAGE to pin_exact_root() on
+;;; conservative-stack targets (e.g. x86-64 with #+nonstop-foreign-call).
+(with-test (:name (:exhaust :gc-after-unboxed-stack-words)
+            :skipped-on (not :generational)
+            :broken-on (and :win32 :arm64))
+  (let ((run
+         (compile
+          nil
+          '(lambda (word-val lowtag full-p)
+            (let* ((v (make-array 100 :element-type 'sb-vm:word
+                                      :initial-element word-val))
+                   (bad (+ (logandc2 (sb-kernel:get-lisp-obj-address v)
+                                     sb-vm:lowtag-mask)
+                           (* 4 sb-vm:n-word-bytes)
+                           lowtag)))
+              (declare (type sb-vm:word bad))
+              (labels ((r (w)
+                         (declare (type sb-vm:word w))
+                         (if (zerop w)
+                             0
+                             (+ (r (logxor w 0)) (r (logxor w 0))))))
+                (assert (eq :exhausted
+                            (handler-case (r bad)
+                              (storage-condition () :exhausted)))))
+              (if full-p
+                  (sb-ext:gc :gen (1+ sb-vm:+pseudo-static-generation+))
+                  (sb-ext:gc))
+              v)))))
+    ;; 1. fullcgc: invalid widetag (0) at interior other-pointer address.
+    (assert (typep (funcall run 0 sb-vm:other-pointer-lowtag t)
+                   '(simple-array sb-vm:word (100))))
+    ;; 2. compacting GC: fake SIMPLE-FUN header with huge back-offset.
+    (assert (typep (funcall run
+                            (logior sb-vm:simple-fun-widetag
+                                    (ash #x123456 sb-vm:n-widetag-bits))
+                            sb-vm:fun-pointer-lowtag
+                            nil)
+                   '(simple-array sb-vm:word (100))))))
+
 ;;; OK!
