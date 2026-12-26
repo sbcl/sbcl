@@ -1547,14 +1547,15 @@ on this semaphore, then wake up N of them."
   ;; session lock. Any operation on the session that transfers ownership of the
   ;; foreground must move the enrollees into THREADS while holding the lock.
   (new-enrollees)
-  (lock (make-mutex :name "session lock"))
+  (lock (make-mutex :name "session lock") :read-only t :type mutex)
   ;; If we wanted to get fancy, these next 2 lists might become lockfree linked lists
   ;; so that it would be possible for threads to exit without acquiring the lock.
   ;; It might be tricky (i.e. too much trouble) to figure out how to reimplement
   ;; the various operations on a session though.
   (threads nil)
   (interactive-threads nil)
-  (interactive-threads-queue (make-waitqueue :name "session")))
+  (interactive-threads-queue (make-waitqueue :name "session")
+                             :read-only t :type waitqueue))
 (declaim (sb-ext:freeze-type session))
 
 ;;; The debugger itself tries to acquire the session lock, don't let
