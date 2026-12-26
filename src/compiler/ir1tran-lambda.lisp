@@ -1711,7 +1711,7 @@
   (let ((old (fun-name-dx-args name)))
     (when (and old (not (subsetp old dxable-args)))
       (warn "redefinition of ~S with differing DYNAMIC-EXTENT declarations ~
-is potentially harmful to any already-compiled callers using (SAFETY 0)."
+is potentially harmful to already-compiled callers."
             name)))
   (if (or inline-lambda dxable-args)
       (setf (info :function :inlining-data name)
