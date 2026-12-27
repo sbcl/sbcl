@@ -2204,7 +2204,7 @@
 
 (declaim (start-block delete-ref delete-functional flush-node flush-dest
                       delete-lvar delete-block delete-block-lazily delete-lambda
-                      mark-for-deletion))
+                      delete-lambda-var mark-for-deletion))
 
 ;;; Deal with deleting the last (read) reference to a LAMBDA-VAR.
 (defun delete-lambda-var (leaf)

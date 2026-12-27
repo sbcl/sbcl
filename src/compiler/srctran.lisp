@@ -8691,31 +8691,11 @@
     (aver (eq :rest (arg-info-kind info)))
     (setf (arg-info-default info) t)))
 
-;;; This determines if the REF to a &REST variable is headed towards
-;;; parts unknown, or if we can really use the context.
-(defun rest-var-more-context-ok (lvar)
-  (let* ((use (lvar-use lvar))
-         (var (when (ref-p use) (ref-leaf use)))
-         (home (when (lambda-var-p var) (lambda-var-home var)))
-         (info (when (lambda-var-p var) (lambda-var-arg-info var)))
-         (restp (when info (eq :rest (arg-info-kind info))))
-         (seen '()))
-    (labels ((ref-good-for-more-context-p (ref)
-               (when (not (node-lvar ref)) ; ref that goes nowhere is ok
-                 (return-from ref-good-for-more-context-p t))
-               (let ((dest (principal-lvar-end (node-lvar ref))))
-                 (and (combination-p dest)
-                      ;; If the destination is to anything but these, we're going to
-                      ;; actually need the rest list -- and since other operations
-                      ;; might modify the list destructively, the using the context
-                      ;; isn't good anywhere else either.
-                      (lvar-fun-is (combination-fun dest)
-                                   '(%rest-values %rest-ref %rest-length
-                                     %rest-null %rest-true %rest-listify %rest-elt))
-                      ;; If the home lambda is different and isn't DX, it might
-                      ;; escape -- in which case using the more context isn't safe.
-                      (dx-node-p dest))))
-             (dx-node-p (node)
+;;; If the home lambda is different from HOME and isn't DX, it might
+;;; escape -- in which case using the more context isn't safe.
+(defun node-in-extent-of-p (node home)
+  (let ((seen '()))
+    (labels ((dx-node-p (node)
                (let ((fun (node-home-lambda node)))
                  (or (eq home fun)
                      (and (or (leaf-dynamic-extent fun)
@@ -8728,6 +8708,30 @@
                                  (push fun seen)
                                  (loop for ref in (leaf-refs fun)
                                        always (dx-node-p ref)))))))))
+      (dx-node-p node))))
+
+;;; If the destination is to anything but these, we're going to
+;;; actually need the rest list -- and since other operations
+;;; might modify the list destructively, the using the context
+;;; isn't good anywhere else either.
+(defun rest-arg-operation-p (node)
+  (combination-is node '(%rest-values %rest-ref %rest-length
+                         %rest-null %rest-true %rest-listify %rest-elt)))
+
+;;; This determines if the REF to a &REST variable is headed towards
+;;; parts unknown, or if we can really use the context.
+(defun rest-var-more-context-ok (lvar)
+  (let* ((use (lvar-use lvar))
+         (var (when (ref-p use) (ref-leaf use)))
+         (home (when (lambda-var-p var) (lambda-var-home var)))
+         (info (when (lambda-var-p var) (lambda-var-arg-info var)))
+         (restp (when info (eq :rest (arg-info-kind info)))))
+    (flet ((ref-good-for-more-context-p (ref)
+             (when (not (node-lvar ref)) ; ref that goes nowhere is ok
+               (return-from ref-good-for-more-context-p t))
+             (let ((dest (principal-lvar-end (node-lvar ref))))
+               (and (rest-arg-operation-p dest)
+                    (node-in-extent-of-p dest home)))))
       (let ((ok (and restp
                      (consp (arg-info-default info))
                      (not (lambda-var-specvar var))
@@ -8738,6 +8742,173 @@
             (when restp
               (mark-more-context-invalid var)))
         ok))))
+
+;;;; stepping through a &REST argument by index
+
+;;; Pass CONTEXT and COUNT to FUN again. Local call analysis dropped them
+;;; if nothing referred to them.
+(defun restore-more-context-args (fun rest context count)
+  (map-callers
+   (lambda (call)
+     (let* ((vars (lambda-vars fun))
+            (args (combination-args call))
+            (list (principal-lvar-use (nth (position rest vars) args)))
+            (leaves (cond ((combination-is list '(%listify-rest-args))
+                           (loop for arg in (combination-args list)
+                                 collect (ref-leaf (principal-lvar-use arg))))
+                          (t ; no &REST arguments
+                           (aver (constant-p (ref-leaf list)))
+                           (list (find-constant nil) (find-constant 0))))))
+       (loop for var in (list context count)
+             for leaf in leaves
+             for arg = (nthcdr (position var vars) args)
+             unless (car arg)
+             do (setf (car arg) (insert-ref-before leaf call)))))
+   fun))
+
+;;; If all that happens to the list of REST is that variables iterate
+;;; over it, make them indices into the arguments.
+(defun index-rest-arg (fun rest)
+  (let ((list-type (specifier-type 'list))
+        (index-type (specifier-type 'index))
+        (tails '())
+        (lvars '())
+        (vars '())
+        (users '()))
+    (labels ((give-up ()
+               (return-from index-rest-arg))
+             (check-type-includes-list (type)
+               (unless (csubtypep list-type type)
+                 (give-up)))
+             (check-extent (node)
+               (unless (node-in-extent-of-p node fun)
+                 (give-up)))
+             (add-tail (node)
+               (unless (memq node tails)
+                 (push node tails)
+                 (when (node-lvar node)
+                   (add-lvar (node-lvar node)))))
+             (add-lvar (lvar)
+               (unless (memq lvar lvars)
+                 (push lvar lvars)
+                 (awhen (lvar-dest lvar)
+                   (check-extent it)
+                   (typecase it
+                     (cif (push it users))
+                     (cast
+                      (check-type-includes-list
+                       (single-value-type (cast-asserted-type it)))
+                      (add-tail it))
+                     (exit (add-tail it))
+                     (cset
+                      (add-var (set-var it))
+                      (add-tail it))
+                     (combination
+                      (case (combination-kind it)
+                        (:known
+                         (cond ((combination-is it '(cdr))
+                                (add-tail it))
+                               ((combination-is it '(car consp))
+                                (push it users))
+                               (t
+                                (give-up))))
+                        (:local
+                         (add-var (nth (position lvar (combination-args it))
+                                       (lambda-vars (combination-lambda it)))))
+                        (t
+                         (give-up))))
+                     (t
+                      (give-up))))))
+             (add-var (var)
+               (unless (memq var vars)
+                 (push var vars)
+                 (unless (and (lambda-var-p var)
+                              (not (lambda-var-specvar var))
+                              (functional-kind-eq (lambda-var-home var) let))
+                   (give-up))
+                 (check-type-includes-list (leaf-type var))
+                 (check-type-includes-list (leaf-defined-type var))
+                 ;; There is no initial value if nothing reads the variable.
+                 (awhen (let-var-initial-value var)
+                   (add-lvar it))
+                 (dolist (set (lambda-var-sets var))
+                   (add-lvar (set-value set)))
+                 (mapc #'add-tail (leaf-refs var)))))
+      (let ((starts (remove-if (lambda (ref)
+                                 (or (not (node-lvar ref))
+                                     (rest-arg-operation-p
+                                      (principal-lvar-end (node-lvar ref)))))
+                               (leaf-refs rest)))
+            (tail-type (make-single-value-type index-type)))
+        (when (or (null starts)
+                  (lambda-var-specvar rest)
+                  (lambda-var-sets rest)
+                  (preserve-single-use-debug-var-p (lambda-bind fun) rest))
+          (give-up))
+        (mapc #'check-extent (leaf-refs rest))
+        (mapc #'add-tail starts)
+        (dolist (lvar lvars)
+          (do-uses (use lvar)
+            (unless (memq use tails)
+              (give-up))))
+        (mark-more-context-used rest)
+        (destructuring-bind (context count used)
+            (arg-info-default (lambda-var-arg-info rest))
+          (declare (ignore used))
+          (restore-more-context-args fun rest context count)
+          (dolist (var vars)
+            (setf (leaf-type var) index-type
+                  (leaf-defined-type var) index-type
+                  ;; Hide it from the debugger.
+                  (leaf-%source-name var) (gensym "INDEX")))
+          (dolist (node tails)
+            (setf (node-derived-type node) tail-type)
+            (when (node-lvar node)
+              (setf (lvar-annotations (node-lvar node)) nil)))
+          (dolist (ref starts)
+            (change-ref-leaf ref (find-constant 0) :recklessly t))
+          (dolist (node tails)
+            (typecase node
+              (cast (delete-cast node nil))
+              (combination
+               (transform-call node
+                               `(lambda (index)
+                                  (if (< index ,count)
+                                      (truly-the index (1+ index))
+                                      index))
+                               'cdr nil))))
+          (dolist (node users)
+            (cond ((if-p node)
+                   (filter-lvar (if-test node)
+                                (lambda (index) `(< ,index ,count))))
+                  ((combination-is node '(car))
+                   (transform-call node
+                                   `(lambda (index)
+                                      (if (< index ,count)
+                                          (%more-arg ,context index)
+                                          nil))
+                                   'car nil))
+                  (t
+                   (transform-call node
+                                   `(lambda (index) (< index ,count))
+                                   'consp nil))))
+          (dolist (var (list context count))
+            (unless (leaf-refs var)
+              (delete-lambda-var var))))))))
+
+;;; Loops like DOLIST, LOOP FOR IN, MAPC or DO with CDR iterate
+;;; through the list with a variable. This runs before any
+;;; optimization, which would derive types for the variables and
+;;; decide whether REST needs the list.
+(defun index-rest-args (component)
+  (dolist (fun (component-lambdas component))
+    (when (functional-kind-eq fun optional)
+      (dolist (var (lambda-vars fun))
+        (let ((info (lambda-var-arg-info var)))
+          (when (and info
+                     (eq (arg-info-kind info) :rest)
+                     (consp (arg-info-default info)))
+            (index-rest-arg fun var)))))))
 
 ;;; VALUES-LIST -> %REST-VALUES
 (define-source-transform values-list (list)

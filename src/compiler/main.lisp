@@ -551,6 +551,7 @@ necessary, since type inference may take arbitrarily long to converge.")
                                            :fill-pointer 0 :adjustable t))
         (*delayed-ir1-transforms* nil))
     (declare (special *constraint-universe* *delayed-ir1-transforms*))
+    (index-rest-args component)
     (ir1-optimize-phase-1 component)
     (when *compiler-trace-output*
       (when (memq :checkgen *compile-trace-targets*)
