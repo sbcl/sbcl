@@ -1430,6 +1430,25 @@ static void __attribute__((unused)) construct_tls_map(int starting_tlsoffset)
     tls_map_starting_offset = starting_tlsoffset; // for later save_to_filehandle()
 }
 
+#if defined LISP_FEATURE_X86_64 && defined LISP_FEATURE_IMMOBILE_SPACE \
+    && defined MADV_NOHUGEPAGE
+/* Startup writes only a few bytes into the 2 MB around the alien linkage
+ * table and into the last 2 MB of text space. With transparent huge pages
+ * each of those writes makes the kernel zero a whole huge page, so turn
+ * huge pages off for just those two ranges. Failure is harmless. */
+static void no_huge_pages_for_startup_writes(void)
+{
+    const uword_t huge = 2*1024*1024;
+    uword_t start = ALIGN_DOWN(ALIEN_LINKAGE_SPACE_START, huge);
+    uword_t end = ALIGN_UP(ALIEN_LINKAGE_SPACE_END, huge);
+    ignore_value(madvise((void*)start, end - start, MADV_NOHUGEPAGE));
+    end = TEXT_SPACE_START + text_space_size;
+    ignore_value(madvise((void*)(end - huge), huge, MADV_NOHUGEPAGE));
+}
+#else
+static void no_huge_pages_for_startup_writes(void) {}
+#endif
+
 /* 'merge_core_pages': Tri-state flag to determine whether we attempt to mark
  * pages as targets for virtual memory deduplication via MADV_MERGEABLE.
  * 1: Yes
@@ -1576,6 +1595,8 @@ load_core_file(char *file, os_vm_offset_t file_offset, int merge_core_pages)
             break;
         case PAGE_TABLE_CORE_ENTRY_TYPE_CODE:
             // elements = n-ptes, nbytes, data-page
+            // The spaces are mapped now, and nothing has written to them.
+            no_huge_pages_for_startup_writes();
             gc_load_corefile_ptes(ptr[0], ptr[1],
                                   file_offset + (ptr[2] + 1) * os_vm_page_size, fd,
                                   spaces, &adj, patch_card_marking_instructions);
