@@ -1039,6 +1039,24 @@ void gc_init_immobile()
 // Signify that scan_start is initially not reliable
 static int page_attributes_valid;
 
+// The generation bits that the pages of the loaded code still have to get in
+// text_page_genmask, or 0 if there is nothing left to mark.
+static int unmarked_genmask;
+
+/* Set the generation mask of each page that holds the start of a loaded code
+ * object. Only the collector and the crash dump read the mask, so this waits
+ * until one of them needs it, and a program that never collects skips it.
+ * Calling it again does nothing. */
+void mark_loaded_text_pages(void)
+{
+    if (!unmarked_genmask) return;
+    for (int i = 0; i < loaded_codeblob_offsets_len; ++i) {
+        int page = loaded_codeblob_offsets[i] / IMMOBILE_CARD_BYTES;
+        text_page_genmask[page] |= unmarked_genmask;
+    }
+    unmarked_genmask = 0;
+}
+
 // Set the characteristics of each used page at image startup time.
 void immobile_space_coreparse(uword_t fixedobj_len,
                               __attribute__((unused)) uword_t text_len)
@@ -1113,10 +1131,8 @@ void immobile_space_coreparse(uword_t fixedobj_len,
     // Don't use text_len to compute n_pages because that measures backend pages (32k),
     // but we're trying to compute _allocator_ pages.
     n_pages = ((uword_t)text_space_highwatermark-TEXT_SPACE_START) / IMMOBILE_CARD_BYTES;
-    // Set the generation mask only on pages that contain some object header
-    // (not merely the interior of an object)
-    for (page = 0; page < n_pages ; ++page)
-        if (text_page_scan_start(page)) text_page_genmask[page] |= 1<<gen;
+    // mark_loaded_text_pages() sets the generation mask when it is needed.
+    unmarked_genmask = 1<<gen;
 
     // Create a TLSF pool
     char *tlsf_memory_end = (char*)TEXT_SPACE_START + text_space_size;
@@ -1179,6 +1195,7 @@ void prepare_immobile_space_for_final_gc()
     int npages = (ALIGN_UP((uword_t)limit, IMMOBILE_CARD_BYTES) - TEXT_SPACE_START)
                  / IMMOBILE_CARD_BYTES;
     memset(text_page_genmask, 0, npages);
+    unmarked_genmask = 0; // the loop below marks every page
     for ( ; obj < limit ; obj += headerobj_size(obj) ) {
         if (widetag_of(obj) != FILLER_WIDETAG) {
             assign_generation(obj, 0);

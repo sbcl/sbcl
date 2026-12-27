@@ -3859,6 +3859,7 @@ collect_garbage(generation_index_t last_gen)
 {
     ++n_lisp_gcs;
     THREAD_JIT_WP(0);
+    mark_loaded_text_pages(); // does nothing after the first time
     generation_index_t gen = 0, i;
     bool gc_mark_only = 0;
     int raise, more = 0;
