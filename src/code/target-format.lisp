@@ -1247,7 +1247,7 @@
   (%with-output-to-string (str)
     (let ((*print-escape* nil)
           (*print-readably* nil))
-      (do-rest-arg ((arg) args)
+      (dolist (arg args)
         (typecase arg
           (string
            (write-string arg str))

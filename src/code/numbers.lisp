@@ -172,9 +172,10 @@
                 (declare (explicit-check))
                 ,doc
                 (if numbers
-                    (let ((result (the number (fast-&rest-nth 0 numbers))))
-                      (do-rest-arg ((n) numbers 1 result)
-                        (setq result (,op result n))))
+                    (let ((result (the number (car numbers))))
+                      (do ((cur (cdr numbers) (cdr cur)))
+                          ((null cur) result)
+                        (setq result (,op result (car cur)))))
                     ,init))))
   (define-arith-list +-list + 0)
   (define-arith-list *-list * 1)
@@ -189,7 +190,7 @@
   (declare (explicit-check))
   (if more-numbers
       (let ((result number))
-        (do-rest-arg ((n) more-numbers 0 result)
+        (dolist (n more-numbers result)
           (setf result (- result n))))
       (- number)))
 
@@ -199,7 +200,7 @@
   (declare (explicit-check))
   (if more-numbers
       (let ((result number))
-        (do-rest-arg ((n) more-numbers 0 result)
+        (dolist (n more-numbers result)
           (setf result (/ result n))))
       (/ number)))
 
@@ -904,23 +905,24 @@ The second returned value is the remainder."
 (defun = (number &rest more-numbers)
   "Return T if all of its arguments are numerically equal, NIL otherwise."
   (declare (number number) (explicit-check))
-  (do-rest-arg ((n i) more-numbers 0 t)
-    (unless (= number n)
-      (return (do-rest-arg ((n) more-numbers (1+ i))
+  (do ((numbers more-numbers (cdr numbers)))
+      ((null numbers) t)
+    (unless (= number (car numbers))
+      (return (dolist (n (cdr numbers))
                 (the number n)))))) ; for effect
 
 (defun /= (number &rest more-numbers)
   "Return T if no two of its arguments are numerically equal, NIL otherwise."
   (declare (number number) (explicit-check))
   (if more-numbers
-      (do ((n number (nth i more-numbers))
-           (i 0 (1+ i)))
-          ((>= i (length more-numbers))
+      (do ((n number (car numbers))
+           (numbers more-numbers (cdr numbers)))
+          ((null numbers)
            t)
-        (do-rest-arg ((n2) more-numbers i)
+        (dolist (n2 numbers)
           (when (= n n2)
             ;; Type check the remaining numbers before returning NIL
-            (do-rest-arg ((n) more-numbers (1+ i))
+            (dolist (n (cdr numbers))
               (the number n))
             (return-from /= nil))))
       t))
@@ -931,11 +933,13 @@ The second returned value is the remainder."
                 (declare (explicit-check))
                 (let ((n1 number))
                   (declare (real n1))
-                  (do-rest-arg ((n2 i) more-numbers 0 t)
-                    (if (,op n1 n2)
-                        (setf n1 n2)
-                        (return (do-rest-arg ((n) more-numbers (1+ i))
-                                  (the real n))))))))) ; for effect
+                  (do ((numbers more-numbers (cdr numbers)))
+                      ((null numbers) t)
+                    (let ((n2 (car numbers)))
+                      (if (,op n1 n2)
+                          (setf n1 n2)
+                          (return (dolist (n (cdr numbers))
+                                    (the real n)))))))))) ; for effect
   (def <  "Return T if its arguments are in strictly increasing order, NIL otherwise.")
   (def >  "Return T if its arguments are in strictly decreasing order, NIL otherwise.")
   (def <= "Return T if arguments are in strictly non-decreasing order, NIL otherwise.")
@@ -971,9 +975,11 @@ the first."
   (declare (explicit-check))
   (let ((n number))
     (declare (real n))
-    (do-rest-arg ((arg) more-numbers 0 n)
-      (when (> arg n)
-        (setf n arg)))))
+    (do ((numbers more-numbers (cdr numbers)))
+        ((null numbers) n)
+      (let ((arg (car numbers)))
+        (when (> arg n)
+          (setf n arg))))))
 
 (defun min (number &rest more-numbers)
   "Return the least of its arguments; among EQUALP least, return
@@ -981,9 +987,11 @@ the first."
   (declare (explicit-check))
   (let ((n number))
     (declare (real n))
-    (do-rest-arg ((arg) more-numbers 0 n)
-      (when (< arg n)
-        (setf n arg)))))
+    (do ((numbers more-numbers (cdr numbers)))
+        ((null numbers) n)
+      (let ((arg (car numbers)))
+        (when (< arg n)
+          (setf n arg))))))
 
 (macrolet ((define-minmax-list (name cmp orig)
              `(defun ,name (numbers)

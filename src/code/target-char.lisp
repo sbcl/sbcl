@@ -460,13 +460,13 @@ is either numeric or alphabetic."
              `(defun ,name (character &rest more-characters)
                 ,doc
                 (if more-characters
-                    (do ((c character (nth i more-characters))
-                         (i 0 (1+ i)))
-                        ((>= i (length more-characters)) t)
-                      (do-rest-arg ((c2) more-characters i)
+                    (do ((c character (car characters))
+                         (characters more-characters (cdr characters)))
+                        ((null characters) t)
+                      (dolist (c2 characters)
                         (when ,test
                           ;; Check the remaining characters before returning NIL
-                          (do-rest-arg ((n) more-characters (1+ i))
+                          (dolist (n (cdr characters))
                             (the character n))
                           (return-from ,name nil))))
                     ;; CHAR-NOT-EQUAL has explicit check attribute
@@ -495,11 +495,13 @@ Case is ignored."))
                 ,@(when explicit-check `((declare (explicit-check))))
                 (let ((c1 character))
                   (declare (character c1))
-                  (do-rest-arg ((c2 i) more-characters 0 t)
-                     (if ,test
-                         (setq c1 c2)
-                         (return (do-rest-arg ((c) more-characters (1+ i))
-                                   (the character c))))))))) ; for effect
+                  (do ((characters more-characters (cdr characters)))
+                      ((null characters) t)
+                    (let ((c2 (car characters)))
+                      (if ,test
+                          (setq c1 c2)
+                          (return (dolist (c (cdr characters))
+                                    (the character c)))))))))) ; for effect
   ;; case-sensitive
   (def char= (eq c1 (the character c2))
     "Return T if all of the arguments are the same character.")

@@ -292,7 +292,7 @@ We could try a few things to mitigate this:
                             #-immobile-space :text
                             :dynamic)))
   ;; You can't specify :ALL and also a list of spaces. Check that up front.
-  (do-rest-arg ((space) spaces) (the spaces space))
+  (dolist (space spaces) (the spaces space))
   (flet ((do-1-space (space)
            (ecase space
             (:static
@@ -317,7 +317,7 @@ We could try a few things to mitigate this:
              (map-immobile-objects fun :fixed)
              (with-system-mutex (*allocator-mutex*)
                (map-immobile-objects fun :text))))))
-    (do-rest-arg ((space) spaces)
+    (dolist (space spaces)
       (if (eq space :dynamic)
           (without-gcing (walk-dynamic-space fun #b1111111 0 0))
           (do-1-space space)))))

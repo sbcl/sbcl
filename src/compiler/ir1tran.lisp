@@ -94,7 +94,7 @@
 (defun call-with-current-source-form (thunk &rest forms)
   (declare (dynamic-extent thunk))
   (let ((*current-path* (or (when (boundp '*source-paths*)
-                              (do-rest-arg ((form) forms)
+                              (dolist (form forms)
                                 (let ((path (get-source-path form)))
                                   (when path
                                     (return path)))))

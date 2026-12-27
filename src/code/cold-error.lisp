@@ -229,7 +229,7 @@ of condition handling occurring."
               (arguments
                (write-string "Args:")
                (terpri)
-               (do-rest-arg ((arg) arguments)
+               (dolist (arg arguments)
                  (write-string " | ")
                  (write arg)
                  (terpri))))))

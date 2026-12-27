@@ -219,23 +219,6 @@ maintained."
          (declare (enable-package-locks fast-read-byte))
          (locally ,@body)))))
 
-;; This is an internal-use-only macro.
-(defmacro do-rest-arg (((var &optional index-var) rest-var
-                        &optional (start 0) result)
-                       &body body)
-  ;; If the &REST arg never needs to be reified, this is slightly quicker
-  ;; than using a DX list.
-  (let ((index (or index-var (gensym "INDEX"))))
-    `(let ((,index ,start))
-       (declare (index ,index))
-       (loop
-        (cond ((< (truly-the index ,index) (length ,rest-var))
-               (let ((,var (fast-&rest-nth ,index ,rest-var)))
-                 ,@body)
-               (incf (truly-the index ,index)))
-              (t
-               (return ,result)))))))
-
 (in-package "SB-THREAD")
 
 ;;; SBCL-internal code should prefer this variant of a mutex acquire/release.

@@ -104,8 +104,6 @@
   (dx-let ((strings (make-array (length things)))
            (length 0)
            (only-base-chars t))
-    ;; This loop is nearly like DO-REST-ARG
-    ;; but it works on the host too.
     (loop for index from 0 below (length things)
           do (let* ((thing (nth index things))
                     (s (if (integerp thing)

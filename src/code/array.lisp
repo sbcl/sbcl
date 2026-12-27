@@ -778,8 +778,8 @@ of specialized arrays is supported."
 (defun vector (&rest objects)
   "Construct a SIMPLE-VECTOR from the given objects."
   (let ((v (make-array (length objects))))
-    (do-rest-arg ((x i) objects 0 v)
-      (setf (aref v i) x))))
+    (dotimes (i (length objects) v)
+      (setf (aref v i) (nth i objects)))))
 
 ;;; The only reason this doesn't utilize any existing function is that its error-signaling
 ;;; is the same as if the APPLY transform didn't exist.
