@@ -1828,3 +1828,26 @@
             ((0 1))
             (2 (print 20)))))
     ((3 #(1)) (values 1 nil))))
+
+(with-test (:name :principal-lvar-ref-use-cast-cycle)
+  (checked-compile
+   `(lambda ()
+      (declare (optimize (debug 2)))
+      (labels ((f (l)
+                 (cadr l)
+                 (f (the list l))))
+        (f (error "x")))))
+  (checked-compile
+   `(lambda ()
+      (labels ((f (l) (cadr l) (g (the list l)))
+               (g (m) (cadr m) (f (the list m))))
+        (f (error "x")))))
+  (checked-compile
+   `(lambda (n)
+      (declare (optimize (debug 2)))
+      (labels ((f (l) (cadr l) (g (the list l)))
+               (g (m) (cadr m) (f (the list m))))
+        (let ((i 1))
+          (declare (fixnum i))
+          (when (zerop i)
+            (f n)))))))

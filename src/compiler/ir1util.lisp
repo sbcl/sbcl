@@ -91,6 +91,7 @@
                                 (recurse lvar))))
                          ((and casts
                                (cast-p use))
+                          (push lvar seen)
                           (recurse (cast-value use)))
                          (t
                           use))))))
