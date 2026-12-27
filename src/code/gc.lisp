@@ -44,11 +44,8 @@
 (define-load-time-global *n-bytes-freed-or-purified* 0)
 (defun gc-reinit ()
   (setq *gc-inhibit* nil)
-  ;; This GC looks utterly unnecessary, but when I tried removing it,
-  ;; I got heap exhaustions sooner than when I left it in.
-  ;; I think the reason is that we never set the auto-trigger at all
-  ;; unless a GC happens. Maybe what we mean here is "set auto trigger"
-  ;; and we need a function in C to do that.
+  ;; set up auto_gc_trigger
+  #+cheneygc ;; the others do it in initialize_lisp
   (gc)
   (setf *n-bytes-freed-or-purified* 0
         *gc-run-time* 0

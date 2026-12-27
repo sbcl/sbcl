@@ -1006,6 +1006,14 @@ generation_index_t small_generation_limit = 1;
 
 extern int finalizer_thread_runflag;
 
+void update_auto_gc_trigger () {
+    /* Make sure we trigger the next GC before running out of heap! */
+    if (bytes_consed_between_gcs / FRAGMENTATION_COMPENSATION <= (dynamic_space_size - bytes_allocated))
+        auto_gc_trigger = bytes_allocated + bytes_consed_between_gcs;
+    else
+        auto_gc_trigger = bytes_allocated + (os_vm_size_t)((dynamic_space_size - bytes_allocated)/2 * FRAGMENTATION_COMPENSATION);
+}
+
 /* GC all generations newer than last_gen, raising the objects in each
  * to the next older generation - we finish when all generations below
  * last_gen are empty.  Then if last_gen is due for a GC, or if
@@ -1190,12 +1198,7 @@ collect_garbage(generation_index_t last_gen)
         high_water_mark = next_free_page;
 
     next_free_page = find_next_free_page();
-    /* Update auto_gc_trigger. Make sure we trigger the next GC before
-     * running out of heap! */
-    if (bytes_consed_between_gcs / FRAGMENTATION_COMPENSATION <= (dynamic_space_size - bytes_allocated))
-        auto_gc_trigger = bytes_allocated + bytes_consed_between_gcs;
-    else
-        auto_gc_trigger = bytes_allocated + (os_vm_size_t)((dynamic_space_size - bytes_allocated)/2 * FRAGMENTATION_COMPENSATION);
+    update_auto_gc_trigger();
 
     if(gencgc_verbose) {
 #define MESSAGE ("Next gc when %"OS_VM_SIZE_FMT" bytes have been consed\n")

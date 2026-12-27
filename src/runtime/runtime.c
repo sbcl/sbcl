@@ -1136,6 +1136,10 @@ initialize_lisp(int argc, char *argv[], char *envp[])
     wos_install_interrupt_handlers(&exception_frame);
 #endif
 
+#ifndef LISP_FEATURE_CHENEYGC // still calls GC at strat up
+    update_auto_gc_trigger();
+#endif
+
     create_main_lisp_thread(initfun.lispfun);
     return 0;
 }

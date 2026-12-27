@@ -29,6 +29,7 @@ extern void collect_garbage(generation_index_t last_gen);
 
 extern void set_auto_gc_trigger(os_vm_size_t usage);
 extern void clear_auto_gc_trigger(void);
+void update_auto_gc_trigger();
 
 extern bool maybe_gc(os_context_t *context);
 void gc_heap_exhausted_error_or_lose (sword_t available, sword_t requested) never_returns;

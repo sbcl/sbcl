@@ -125,6 +125,9 @@
   "Give the world a shove and hope it spins."
 
   (/show0 "entering !COLD-INIT")
+  #-cheneygc
+  ;; Not ready to trigger GC, even with *GC-INHIBIT*
+  (setf (extern-alien "auto_gc_trigger" size-t) 0)
   #+sb-show (setq */show* t)
   (setq sb-vm::*immobile-codeblob-tree* nil
         sb-vm::*dynspace-codeblob-tree* nil)
@@ -349,7 +352,7 @@
   (/show0 "enabling GC")
   (setq *gc-inhibit* nil)
   #+sb-thread (finalizer-thread-start)
-
+  (gc) ;; reenable auto_gc_trigger
   ;; The show is on.
   (/show0 "going into toplevel loop")
   (handling-end-of-the-world
