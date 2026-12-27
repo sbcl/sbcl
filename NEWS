@@ -19,6 +19,13 @@ changes relative to sbcl-2.6.11:
     to work more uniformly across platforms and with lower overhead.
   * enhancement: the TTY debugger interface has gained STEP-IN and STEP-OUT
     commands.
+  * enhancement: DOCUMENTATION now supports SLOT-DEFINITION objects, not just
+    STANDARD-SLOT-DEFINITIONs.
+  * enhancements: SB-INTROSPECT:DEFINITION-SOURCE-DESCRIPTION and
+    SB-POSIX:DIRENT are now exported.
+  * incompatible change: SB-UNICODE:UTF8-DECODE-FROM-{OCTETS,SAP} were moved
+    to SB-EXT next to SB-EXT:OCTETS-TO-STRING, and SB-UNICODE:SCALAR-P was
+    unexported.
   * minor incompatible change: the approach for determining the
     runtime's pathname on Unix makes no effort produce a canonicalized
     pathname; when either *CORE-PATHNAME* or SB-SYS:*SBCL-HOMEDIR-PATHNAME* is
@@ -47,17 +54,27 @@ changes relative to sbcl-2.6.11:
     David Hart)
   * bug fix: in the fasteval interpreter, allow redefinitions of functions
     named by conses, such as (SETF FOO).  (lp#2191394)
-  * bug fix: support loading the manual on Windows.  (lp#2192118, reported by
-    khbit)
+  * bug fix: fix loading SB-MANUAL when the build tree is no longer present.
+    (lp#2192118, reported by khbit)
   * bug fix: address a number of deficiencies in SB-UNICODE:TITLECASE.
     (thanks to Nikolai Matiushev)
   * bug fix: correctly verify bounds after compiling code of the form
     (CONCATENATE ... (SUBSEQ ...)).  (thanks to Andreas Franke)
   * bug fix: some infinite loops in the compiler and some miscompilations.
     (thanks to Andreas Franke)
+  * bug fix: make.sh --with-<feature> now recognizes the SB-LINKABLE-RUNTIME
+    build option as known.
   * optimization: reduce the complexity of some compiler operations from
     disastrously cubic to still more-than-linear.  (lp#2192182, reported by
     Timo Tossavainen)
+  * documentation:
+    * SB-MANUAL no longer loads all contribs automatically. Contrib manuals
+      are separated into their own contrib. For example, there is now an
+      SB-MD5-MANUAL contrib, which can be REQUIREd explicitly, but that is not
+      really necessary, as it is loaded automatically once both SB-MD5 and
+      SB-MANUAL are present.
+    * The documentation of SB-ACLREPL, SB-COVER, SB-INTROSPECT, SB-MD5,
+      @EXTENSIBLE-SEQUENCES, and alien types was improved.
 
 changes in sbcl-2.6.11 relative to sbcl-2.6.10:
   * enhancement: make.sh fails early if <feature> in --with-<feature> and
