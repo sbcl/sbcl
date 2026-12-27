@@ -2080,7 +2080,7 @@
                        (:external-format external-format-designator)
                        (:auto-close t)
                        #+win32 (:overlapped t))
-  (or fd-stream null))
+  (or stream null))
 
 (defknown rename-file (pathname-designator filename)
   (values pathname pathname pathname))

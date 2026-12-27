@@ -1068,3 +1068,12 @@
           (assert (eql (file-position s) 99))
           (assert (eql (read-char s) #\x))
           (assert (eql (file-position s) 100)))))))
+
+(with-test (:name (open write-string :transform :bounds-check))
+  (with-scratch-file (file)
+    (flet ((save2 (string start end)
+             (declare (type simple-string string))
+             (with-open-file (o file :direction :output :external-format :latin-1)
+               (write-string string o :start start :end end))))
+      (assert-error (save2 (coerce "abc" 'base-string) 0 8) sb-kernel:bounding-indices-bad-error))))
+
