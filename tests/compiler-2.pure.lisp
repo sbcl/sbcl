@@ -5068,6 +5068,7 @@
                   (= 1 1 1) (/= 1 2 3) (< 1 2 3) (> 1 2 3)
                   (char= #\a #\a #\a) (char/= #\a #\b #\c) (char< #\b #\a #\c)
                   (char-equal #\a #\A #\a) (char-not-equal #\a #\b #\c)
+                  (logior 1 2 3) (logand 1 2 3) (gcd 4 6 8) (lcm 2 3 4)
                   (nconc nil nil nil)))
     (let ((fun (fdefinition (car call))) (args (cdr call)))
       (ctu:assert-no-consing (apply fun args)))))

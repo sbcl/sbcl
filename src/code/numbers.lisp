@@ -1483,11 +1483,9 @@ the first."
                 ,doc
                 (declare (explicit-check))
                 (if integers
-                    (do ((result (fast-&rest-nth 0 integers)
-                                 (,op result (fast-&rest-nth i integers)))
-                         (i 1 (1+ i)))
-                        ((>= i (length integers))
-                         result)
+                    (do ((result (car integers) (,op result (car rest)))
+                         (rest (cdr integers) (cdr rest)))
+                        ((null rest) result)
                       (declare (integer result)))
                     ,init))))
   (def logior 0 "Return the bit-wise or of its arguments. Args must be integers.")
@@ -1763,17 +1761,16 @@ and the number of 0 bits if INTEGER is negative."
   (declare (explicit-check))
   (case (length integers)
     (0 0)
-    (1 (abs (the integer (fast-&rest-nth 0 integers))))
+    (1 (abs (the integer (car integers))))
     (otherwise
-     (do ((result (fast-&rest-nth 0 integers)
+     (do ((result (car integers)
                   ;; Call TWO-ARG-GCD directly, because self calls are
                   ;; recognized before REWRITE-FULL-CALL can act,
                   ;; because GCD has no templates to prevent self
                   ;; call optimization.
-                  (two-arg-gcd result (the integer (fast-&rest-nth i integers))))
-          (i 1 (1+ i)))
-         ((>= i (length integers))
-          result)
+                  (two-arg-gcd result (the integer (car rest))))
+          (rest (cdr integers) (cdr rest)))
+         ((null rest) result)
        (declare (integer result))))))
 
 (defun lcm (&rest integers)
@@ -1782,13 +1779,12 @@ and the number of 0 bits if INTEGER is negative."
   (declare (explicit-check))
   (case (length integers)
     (0 1)
-    (1 (abs (the integer (fast-&rest-nth 0 integers))))
+    (1 (abs (the integer (car integers))))
     (otherwise
-     (do ((result (fast-&rest-nth 0 integers)
-                  (two-arg-lcm result (the integer (fast-&rest-nth i integers))))
-          (i 1 (1+ i)))
-         ((>= i (length integers))
-          result)
+     (do ((result (car integers)
+                  (two-arg-lcm result (the integer (car rest))))
+          (rest (cdr integers) (cdr rest)))
+         ((null rest) result)
        (declare (integer result))))))
 
 (defun two-arg-lcm (n m)
