@@ -232,12 +232,6 @@
                             collect (if (< i (length premade-hash-vars))
                                         (aref premade-hash-vars i)
                                         (make-symbol (format nil "H~D" i)))))
-           (pointer
-            ;; We don't need POINTER if the cache has 1 key and no value,
-            ;; or if FOLD-INDEX-ADDRESSING is supported, in which case adding
-            ;; a constant to the base index for each cell-ref yields better code.
-            #-(or x86 x86-64)
-            (when (or (> num-keys 1) value-var) (make-symbol "PTR")))
            (line-size (power-of-two-ceiling (+ num-keys (if value-var 1 0)))))
       ;; Why not use PROG* ? are we expressly trying to avoid a new block?
       `(let* (,@(mapcar (lambda (x y) `(,x (layout-clos-hash ,y))) hash-vars layout-vars)
@@ -247,34 +241,26 @@
                           (logand ,(cache-mixer-expression 'mix hash-vars nil)
                                   ,n-mask))) ; align to cache line
               (,n-depth (cache-depth ,cache-var))
-              (,n-vector (cache-vector ,cache-var))
-              ,@(when pointer `((,pointer ,probe))))
-         (declare (index ,probe))
-         (declare (index ,n-depth ,@(when pointer (list pointer))))
+              (,n-vector (cache-vector ,cache-var)))
+         (declare (index ,probe ,n-depth))
          (tagbody
             ,MATCH-WRAPPERS
             (when (and ,@(loop for layout-var in layout-vars
                                for i from 0
                                collect
-                             (if pointer
-                                 `(prog1 (eq ,layout-var
-                                             (svref ,n-vector ,pointer))
-                                    (incf ,pointer))
-                                 `(eq ,layout-var
-                                      (svref ,n-vector
-                                             (the index (+ ,probe ,i)))))))
+                             `(eq ,layout-var
+                                  (svref ,n-vector
+                                         (the index (+ ,probe ,i))))))
               ,@(when value-var
                  `((setf ,value-var
                          (non-empty-or (svref ,n-vector
-                                              ,(or pointer
-                                                   `(the index
-                                                         (+ ,probe ,num-keys))))
+                                              (the index
+                                                   (+ ,probe ,num-keys)))
                                        (go ,miss-tag)))))
               (go ,EXIT-WITH-HIT))
             (when (zerop ,n-depth) (go ,miss-tag))
             (decf ,n-depth)
             (setf ,probe (next-cache-index ,n-mask ,probe ,line-size))
-            ,@(if pointer `((setf ,pointer ,probe)))
             (go ,MATCH-WRAPPERS)
             ,EXIT-WITH-HIT))))))
 
