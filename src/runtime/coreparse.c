@@ -1092,7 +1092,7 @@ void gc_allocate_ptes()
     page_execp = calloc(page_table_pages, 1);
 #endif
 
-    long num_gc_cards = 1 + gc_card_table_mask;
+    __attribute__((unused)) long num_gc_cards = 1 + gc_card_table_mask;
 #ifdef LISP_FEATURE_X86_64
 # ifdef LISP_FEATURE_SB_SAFEPOINT
     gc_card_mark = (void*)(STATIC_SPACE_END + BACKEND_PAGE_BYTES);
@@ -1113,11 +1113,14 @@ void gc_allocate_ptes()
     gc_card_mark = checked_malloc(num_gc_cards);
 #endif
 
-    /* The mark array used to work "by accident" if the numeric value of CARD_MARKED
-     * is 0 - or equivalently the "WP'ed" state - which is the value that calloc()
-     * fills with. If using malloc() we have to fill with CARD_MARKED,
-     * as I discovered when I changed that to a nonzero value */
+    /* All cards start out as CARD_MARKED. Memory from malloc() can contain
+     * anything, so it has to be filled. On x86-64 with soft card marks the
+     * table is above static space, in memory which was just mapped. It is all
+     * zero, which is CARD_MARKED already, and filling it would only make the
+     * kernel supply every page of the table at startup. */
+#if !(defined LISP_FEATURE_X86_64 && defined LISP_FEATURE_SOFT_CARD_MARKS)
     memset(gc_card_mark, CARD_MARKED, num_gc_cards);
+#endif
 
     gc_common_init();
 
