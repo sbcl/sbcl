@@ -799,33 +799,23 @@
   (multiple-value-bind (locations names body early-unbound-markers-p)
       (fake-initialization-emf ctor ii-methods si-methods
                                setf-svuc-slots sbuc-slots)
-    (let ((wrapper (class-wrapper (ctor-class ctor))))
-      (values
-       `(named-lambda
-            (make-instance ,(ctor-class-or-name ctor))
-            ,(make-ctor-parameter-list ctor)
-          (declare ,(remove (and (ctor-safe-p ctor)
-                                 '(debug 0))
-                            '#.*optimize-speed*
-                            :test #'equal))
-          (block nil
-            (when (layout-invalid ,wrapper)
-              (install-initial-constructor ,ctor t)
-              (return (funcall ,ctor ,@(make-ctor-parameter-list ctor))))
-            ,(wrap-in-allocate-forms ctor body early-unbound-markers-p)))
-       locations
-       names
-       t))))
+    (values
+     `(named-lambda
+          (make-instance ,(ctor-class-or-name ctor))
+          ,(make-ctor-parameter-list ctor)
+        (declare ,(remove (and (ctor-safe-p ctor)
+                               '(debug 0))
+                          '#.*optimize-speed*
+                          :test #'equal))
+        ,(wrap-in-allocate-forms ctor body early-unbound-markers-p))
+     locations
+     names
+     t)))
 
 (defun optimizing-allocator-generator (ctor)
-  (let ((wrapper (class-wrapper (ctor-class ctor))))
-    `(lambda ()
-       (declare #.*optimize-speed*)
-       (block nil
-         (when (layout-invalid ,wrapper)
-           (install-initial-constructor ,ctor t)
-           (return (funcall ,ctor)))
-         ,(wrap-in-allocate-forms ctor nil t)))))
+  `(lambda ()
+     (declare #.*optimize-speed*)
+     ,(wrap-in-allocate-forms ctor nil t)))
 
 ;;; Return a form wrapped around BODY that allocates an instance constructed
 ;;; by CTOR. EARLY-UNBOUND-MARKERS-P means slots may be accessed before we
@@ -1178,6 +1168,9 @@
       ;; CLASS must have been specified.
       (finalize-inheritance
        (reset class t))
+      ;; Constructors don't check that their wrapper is still valid.
+      (invalidate-wrapper
+       (reset class))
       ;; NAME must have been specified.
       (setf-find-class
        (loop for ctor being the hash-values of *all-ctors*

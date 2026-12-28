@@ -197,9 +197,11 @@
     (sb-thread:barrier (:write))
     (setf (layout-clos-hash owrapper) 0)
     (push (make-weak-pointer owrapper) new-previous)
+    (setf (sb-kernel::standard-classoid-old-layouts classoid) new-previous)
+    ;; The wrappers of the subclasses have become invalid too.
+    (update-ctors 'invalidate-wrapper :class (wrapper-class nwrapper))
     ;; This function is called for effect; return value is arbitrary.
-    (setf  (sb-kernel::standard-classoid-old-layouts classoid)
-           new-previous)))
+    nil))
 
 ;;; FIXME: This is not a good name: part of the contract here is that
 ;;; we return the valid wrapper, which is not obvious from the name

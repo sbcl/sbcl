@@ -387,3 +387,27 @@
         (destructuring-bind (f-6-e-c f-6-e-1 f-6-e-2)
             (mapcar #'make `(,constant-name-2 1 2))
           (check f-6-e-c 1 f-6-e-1 1 f-6-e-2 2))))))
+
+;;; Constructors make instances with a valid layout after the class or a
+;;; superclass has been changed.
+(defclass obsolete-1 () ((a :initform 1 :accessor obsolete-a)))
+(defclass obsolete-2 (obsolete-1) ((b :initarg :b :accessor obsolete-b)))
+(defmethod update-instance-for-redefined-class :before
+    ((x obsolete-1) added discarded plist &key)
+  (declare (ignore added discarded plist))
+  (error "~S is new" x))
+(with-test (:name (make-instance :after-invalidation))
+  (flet ((test ()
+           (dolist (x (list (make-instance 'obsolete-1)
+                            (make-instance 'obsolete-2 :b (first '(2)))
+                            (allocate-instance (find-class 'obsolete-2))))
+             (assert (not (sb-kernel:layout-invalid (sb-kernel:%instance-layout x))))
+             (assert (eql (slot-boundp x 'a) (slot-boundp x 'a))))))
+    (test)
+    (make-instances-obsolete 'obsolete-2)
+    (test)
+    (make-instances-obsolete 'obsolete-1)
+    (test)
+    (eval '(defclass obsolete-1 () ((c :initform 3) (a :initform 1 :accessor obsolete-a))))
+    (test)
+    (assert (eql (slot-value (make-instance 'obsolete-2 :b 1) 'c) 3))))
