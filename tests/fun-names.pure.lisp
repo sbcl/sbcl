@@ -75,3 +75,20 @@
   (assert (equal (multiple-value-list
                   (sb-int:valid-function-name-p '(sb-int:specialized-xep (setf h) x)))
                  '(t h))))
+
+(with-test (:name :closure-names-in-backtraces)
+  (dolist (lambda-list '((a) (&optional a) (a &optional b) (&rest a) (a &rest b)
+                         (a &key b) (a sb-int:&more b c)))
+    (let ((closure
+           (funcall
+            (checked-compile
+             `(lambda (function count)
+                (declare (function function) (fixnum count)
+                         (optimize (sb-c::store-closure-debug-pointer 3)))
+                (lambda ,lambda-list
+                  (list (funcall function) (incf count))))
+             :allow-style-warnings t)
+            (lambda () (mapcar #'car (sb-debug:list-backtrace)))
+            0)))
+      (setq closure (sb-int:set-closure-name closure t '(a closure)))
+      (assert (member '(a closure) (first (funcall closure 1)) :test #'equal)))))

@@ -1723,7 +1723,10 @@
            ;; Propagate the location of the closure pointer from the
            ;; enclosing functions. (FIXME: Should make sure that this
            ;; handles closures inside closures correctly). [remark by JES]
-           (let* ((entry-fun (lambda-entry-fun fun)))
+           (let ((entry-fun (functional-entry-fun
+                             (if (functional-kind-eq fun optional)
+                                 (lambda-optional-dispatch fun)
+                                 fun))))
              (when entry-fun
                (let ((2env (environment-info (lambda-environment fun)))
                      (entry-2env (environment-info (lambda-environment entry-fun))))
