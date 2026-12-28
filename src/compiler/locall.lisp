@@ -1422,7 +1422,7 @@
     (let ((refs (leaf-refs clambda)))
       (when (and refs
                  (null (rest refs))
-                 (functional-kind-eq clambda nil assignment)
+                 (functional-kind-eq clambda nil)
                  (not (functional-entry-fun clambda)))
         (binding* ((ref (first refs))
                    (ref-lvar (node-lvar ref) :exit-if-null)
@@ -1436,12 +1436,11 @@
                            (t
                             (reoptimize-lvar ref-lvar)
                             nil)))
-            (when (node-home-lambda-eq dest clambda)
+            (when (eq clambda (node-home-lambda dest))
               ;; Only a self call remains
               (delete-lambda clambda)
               (return-from maybe-let-convert nil))
-            (unless (functional-kind-eq clambda assignment)
-              (let-convert clambda dest))
+            (let-convert clambda dest)
             (reoptimize-call dest)
             (setf (functional-kind clambda)
                   (if (mv-combination-p dest)
@@ -1452,6 +1451,20 @@
               (substitute-let-funargs dest clambda component))))
         t))))
 
+;;; Convert assignments with only one call remaining to LETs. We
+;;; assume that self-calling assignments have been deleted by now.
+(defun let-convert-assignments (component)
+  (declare (type component component))
+  (dolist (home (component-lambdas component))
+    (dolist (fun (lambda-lets home))
+      (when (and (functional-kind-eq fun assignment)
+                 (singleton-p (leaf-refs fun)))
+        (let ((call (node-dest (first (leaf-refs fun)))))
+          (aver (neq fun (lexenv-lambda (node-lexenv call))))
+          (reoptimize-call call)
+          (setf (functional-kind fun) (functional-kind-attributes let))
+          (substitute-let-funargs call fun nil))))))
+
 ;;;; tail local calls and assignments
 
 ;;; Return T if there are no cleanups between BLOCK1 and BLOCK2, or if

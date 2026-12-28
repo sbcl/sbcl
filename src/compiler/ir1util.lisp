@@ -1467,18 +1467,6 @@
     (when (eq (lambda-home fun) fun)
       (return fun))))
 
-(declaim (inline node-home-lambda-eq))
-(defun node-home-lambda-eq (node lambda)
-  (declare (type node node))
-  (do ((fun (lexenv-lambda (node-lexenv node))
-            (lexenv-lambda (lambda-call-lexenv fun))))
-      ((not (functional-kind-eq fun deleted zombie let mv-let assignment))
-       (or (eq fun lambda)
-           (eq (lambda-home fun) lambda)))
-    (when (or (eq fun lambda)
-              (eq (lambda-home fun) lambda))
-      (return t))))
-
 (declaim (maybe-inline node-environment))
 (defun node-environment (node)
   (declare (type node node) #-sb-xc-host (inline node-home-lambda))

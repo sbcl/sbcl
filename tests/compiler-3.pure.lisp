@@ -1948,3 +1948,46 @@
              (f 1 2 3 4))))
     ((1) nil)
     ((nil) nil)))
+
+(with-test (:name :assignment-last-call-from-another)
+  (checked-compile-and-assert
+      ()
+      `(lambda (x n)
+         (labels ((a (k) (f (cdr k)))
+                  (g (k) (if k (a k) 1))
+                  (f (k) (if (car k) (a k) (g k))))
+           (if (and (listp x) (numberp x))
+               (f n)
+               (g n))))
+    ((1 nil) 1)
+    ((nil '(1 nil 2)) 1))
+  (checked-compile
+   `(lambda (n)
+      (labels ((a (k) (g k))
+               (g (k) (f k nil))
+               (f (k l) (if l (g l) (a k))))
+        (if (and (listp n) (numberp n))
+            (f n nil)
+            (a n)))))
+  ;; Only a self call and a non-local exit
+  (checked-compile
+   `(lambda (n h)
+      (when (and n (not n))
+        (labels ((f (a)
+                   (block b
+                     (funcall h (lambda () (return-from b nil))))
+                   (f (- a))))
+          (f n))))))
+
+(with-test (:name :assignment-with-one-call-becomes-let)
+  (let ((fun (checked-compile
+              `(lambda (x n)
+                 (labels ((a (k) (f (cdr k) (lambda (l) (car l))))
+                          (g (k) (if k (a k) 1))
+                          (f (k h) (if (funcall h k) (a k) (g k))))
+                   (if (and (listp x) (numberp x))
+                       (f n #'cdr)
+                       (g n)))))))
+    (assert (= (funcall fun 1 '(1 nil 2)) 1))
+    ;; H is inlined into F.
+    (assert (= (sb-kernel:code-n-entries (sb-kernel:fun-code-header fun)) 1))))

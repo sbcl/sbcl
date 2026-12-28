@@ -512,6 +512,7 @@ necessary, since type inference may take arbitrarily long to converge.")
                ;; Don't run constraint-propagate again.
                (return)))
         (dfo-as-needed component)
+        (let-convert-assignments component)
         (when constraint-propagate
           (maybe-mumble "Constraint ")
           (constraint-propagate component)
