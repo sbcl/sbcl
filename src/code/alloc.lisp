@@ -22,6 +22,8 @@
   (addr system-area-pointer)
   (bytes unsigned))
 
+;;; Only acquire this with GC inhibited. Otherwise a thread stopped for GC
+;;; while holding it deadlocks with one waiting for it in WITHOUT-GCING.
 (define-load-time-global *allocator-mutex* nil)
 
 (defun allocate-static-vector (widetag length words)
@@ -57,7 +59,7 @@
 (defun allocate-static-code-vector (widetag length words)
   (declare (type (unsigned-byte #.n-widetag-bits) widetag)
            (type index words length))
-  (or (with-system-mutex (*allocator-mutex*)
+  (or (with-system-mutex (*allocator-mutex* :without-gcing t)
         (let* ((pointer *static-code-space-free-pointer*)
                (nbytes (pad-data-block (+ words vector-data-offset)))
                (new-pointer (sap+ pointer nbytes)))

@@ -12,6 +12,44 @@
 ;;; the second one was more likely to crash
 (dotimes (i 1000 (gc)) (alloc-layoutless-instances))
 
+(defun compile-to-text-space ()
+  (let ((sb-c::*compile-to-memory-space* :immobile))
+    (compile nil `(lambda (x) (list x ,(random 100))))))
+
+;;; ROOM walked the text space without the allocator's lock
+(with-test (:name (room :compile-in-other-threads)
+            :skipped-on (or (not :sb-thread) (not :immobile-code)))
+  (let* ((stop nil)
+         (threads (loop repeat 3
+                        collect (sb-thread:make-thread
+                                 (lambda () (loop until stop do (compile-to-text-space)))))))
+    (unwind-protect
+         (let ((*standard-output* (make-broadcast-stream)))
+           (loop repeat 2000 do (room nil)))
+      (setq stop t)
+      (mapc #'sb-thread:join-thread threads))))
+
+;;; The walk held the lock with GC enabled. This hung, because the other thread
+;;; waits for the lock with GC inhibited.
+(with-test (:name (sb-vm:map-allocated-objects :gc-while-other-thread-allocates-code)
+            :skipped-on (or (not :sb-thread) (not :immobile-code)))
+  (let* ((sem (sb-thread:make-semaphore))
+         (thread (sb-thread:make-thread
+                  (lambda ()
+                    (sb-thread:wait-on-semaphore sem)
+                    (compile-to-text-space))))
+         (done nil))
+    (sb-vm:map-allocated-objects
+     (lambda (obj type size)
+       (declare (ignore obj size))
+       (when (and (not done) (= type sb-vm:code-header-widetag))
+         (setq done t)
+         (sb-thread:signal-semaphore sem)
+         (sleep 0.2) ; let it reach the lock
+         (gc)))
+     :immobile)
+    (assert (functionp (sb-thread:join-thread thread)))))
+
 ;;; This test creates a TRYTHIS instance on a page of layouts. It is no longer legal
 ;;; to set slots of instances of layout pages without going through the GC store barrier.
 ;;; Therefore define a setter that calls %LAYOUT-SLOT-SET.
