@@ -3102,3 +3102,56 @@
                  (assert (equal (apply name (append args more))
                                 (cons (if default-only-p t class)
                                       (append args more)))))))))))
+
+;;; EQL specializers on each argument, without and with class specializers
+;;; there.
+(macrolet
+    ((def ()
+       (let (names)
+         (flet ((def (nreq position rest classes)
+                  (let* ((name (intern (format nil "PRECOMPILED-EQL-~D-~D~:[~;-REST~]~:[~;-CLASS~]"
+                                               nreq position rest classes)))
+                         (vars (subseq '(a b c d) 0 nreq))
+                         (var (nth position vars)))
+                    (push (list name nreq position rest classes) names)
+                    `(defgeneric ,name (,@vars ,@(when rest '(&rest rest)))
+                       ,@(loop
+                          for specializer in `((eql 'key) (eql 1) (eql #\c) t
+                                               ,@classes)
+                          collect
+                          `(:method (,@(substitute (list var specializer) var vars)
+                                     ,@(when rest '(&rest rest)))
+                             (declare (ignorable ,@vars))
+                             (list* ',specializer
+                                    ,(if rest 'rest nil))))))))
+           `(progn
+              ,@(loop for nreq from 1 to 4
+                      nconc
+                      (loop for position below nreq
+                            nconc
+                            (loop for rest in (if (= nreq 4) '(nil) '(nil t))
+                                  collect (def nreq position rest nil)
+                                  collect (def nreq position rest
+                                            '(precompiled-a precompiled-b)))))
+              (defvar *precompiled-eql* ',names))))))
+  (def))
+
+(with-test (:name (:precompiled :eql))
+  (let ((a (make-instance 'precompiled-a))
+        (b (make-instance 'precompiled-b)))
+    (call-without-pcl-compile
+     (lambda ()
+       (loop
+        for (name nreq position rest classes) in *precompiled-eql*
+        do (dolist (object `(key 1 #\c 2 ,a ,b nil))
+             (let ((args (make-list nreq :initial-element nil))
+                   (expected (cond ((eq object 'key) '(eql 'key))
+                                   ((member object '(1 #\c)) `(eql ,object))
+                                   ((not classes) t)
+                                   ((eq object a) 'precompiled-a)
+                                   ((eq object b) 'precompiled-b)
+                                   (t t))))
+               (setf (nth position args) object)
+               (dolist (more (if rest '(() (1) (1 2) (1 2 3)) '(())))
+                 (assert (equal (apply name (append args more))
+                                (cons expected more)))))))))))

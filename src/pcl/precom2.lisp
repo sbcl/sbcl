@@ -23,8 +23,41 @@
 
 (in-package "SB-PCL")
 
+;;; Call sample generic functions, for PRECOMPILE-FUNCTION-GENERATORS to
+;;; find the code they needed.
 (eval-when (:compile-toplevel)
-  (update-dispatch-dfuns))
+  (defun call-sample-generic-functions ()
+    (loop
+     with object = (find-class 'standard-object)
+     for nreq from 1 to 4
+     for args = (make-dfun-required-args nreq)
+     do (dolist (rest (if (< nreq 4) '(() (&rest rest)) '(())))
+          (labels ((call (&rest methods)
+                     (let ((name (gensym)))
+                       (eval `(defgeneric ,name (,@args ,@rest)))
+                       (dolist (method methods)
+                         (eval `(defmethod ,name ,@method
+                                  (declare (ignore ,@args ,@(cdr rest))))))
+                       (apply name (make-list nreq :initial-element object))))
+                   (lambda-list (position specializer)
+                     (append (substitute (list (nth position args) specializer)
+                                         (nth position args)
+                                         args)
+                             rest)))
+            ;; EQL specializers on one argument, without and with a cache
+            ;; lookup first
+            (dotimes (i nreq)
+              (let ((methods (list (list (lambda-list i `(eql ,object)))
+                                   (list (lambda-list i t)))))
+                (apply #'call methods)
+                (apply #'call (list (lambda-list i 'class))
+                       (list (lambda-list i 'std-class))
+                       (list (lambda-list i 'standard-class))
+                       methods))))))))
+
+(eval-when (:compile-toplevel)
+  (update-dispatch-dfuns)
+  (call-sample-generic-functions))
 (precompile-function-generators)
 (precompile-ctors)
 

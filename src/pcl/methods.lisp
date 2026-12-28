@@ -1280,39 +1280,32 @@
 (defun compute-mcase-parameters (case-list)
   (unless (eq t (caar (last case-list)))
     (error "The key for the last case arg to mcase was not T"))
-  (let* ((eq-p (dolist (case case-list t)
-                 (unless (or (eq (car case) t)
-                             (symbolp (caar case)))
-                   (return nil))))
-         (len (1- (length case-list)))
-         (limits *codegen-parms*)
-         (type (cond ((= len 1)
-                      :simple)
-                     ((<= len
-                          (if eq-p
-                              (eq-case-table-limit limits)
-                              (case-table-limit limits)))
-                      :assoc)
-                     (t
-                      :hash-table))))
-    (list eq-p type)))
+  (let ((eq-p (every (lambda (case)
+                       (or (eq (car case) t)
+                           (typep (caar case) '(or fixnum (not number)))))
+                     case-list))
+        (limits *codegen-parms*))
+    (list eq-p
+          (if (<= (1- (length case-list))
+                  (if eq-p
+                      (eq-case-table-limit limits)
+                      (case-table-limit limits)))
+              :assoc
+              :hash-table))))
 
 (defmacro mlookup (key info default &optional eq-p type)
-  (unless (or (eq eq-p t) (null eq-p))
-    (bug "Invalid eq-p argument: ~S" eq-p))
   (ecase type
-    (:simple
-     `(if (locally
-            (declare (optimize (inhibit-warnings 3)))
-            (,(if eq-p 'eq 'eql) ,key (car ,info)))
-          (cdr ,info)
-          ,default))
     (:assoc
-     `(dolist (e ,info ,default)
-        (when (locally
-                (declare (optimize (inhibit-warnings 3)))
-                (,(if eq-p 'eq 'eql) (car e) ,key))
-          (return (cdr e)))))
+     ;; INFO is not empty.
+     `(let ((alist ,info))
+        (loop
+         (when (locally
+                 (declare (optimize (inhibit-warnings 3)))
+                 (,(if eq-p 'eq 'eql) (caar alist) ,key))
+           (return (cdar alist)))
+         (setq alist (cdr alist))
+         (when (null alist)
+           (return ,default)))))
     (:hash-table
      `(gethash ,key ,info ,default))))
 
@@ -1320,8 +1313,7 @@
   (if (atom form)
       (default-test-converter form)
       (case (car form)
-        ((invoke-effective-method-function invoke-fast-method-call
-          invoke-effective-narrow-method-function)
+        (invoke-effective-method-function-fast
          '.call.)
         (methods
          '.methods.)
@@ -1378,27 +1370,28 @@
                (get-effective-method-function1 generic-function
                                                (ensure-heap-list (cadr form)))))
         ((and (consp form) (eq (car form) 'unordered-methods))
-         (default-secondary-dispatch-function generic-function))))
+         (fast-emf (default-secondary-dispatch-function generic-function)
+                   generic-function))))
 
-(defun convert-methods (constant method-alist wrappers)
+(defun convert-methods (constant generic-function method-alist wrappers)
   (if (and (consp constant)
            (eq (car constant) '.methods.))
-      (funcall (cdr constant) method-alist wrappers)
+      (fast-emf (funcall (cdr constant) method-alist wrappers)
+                generic-function)
       constant))
 
-(defun convert-table (constant method-alist wrappers)
+(defun convert-table (constant generic-function method-alist wrappers)
   (cond ((and (consp constant)
               (eq (car constant) :mcase))
          (let ((alist (mapcar (lambda (k+m)
                                 (cons (car k+m)
                                       (convert-methods (cdr k+m)
+                                                       generic-function
                                                        method-alist
                                                        wrappers)))
                               (cddr constant)))
                (mp (cadr constant)))
            (ecase (cadr mp)
-             (:simple
-              (car alist))
              (:assoc
               alist)
              (:hash-table
@@ -1431,7 +1424,7 @@
                           `((declare (ignore .pv. .next-method-call.))))
                       (locally (declare #.*optimize-speed*)
                         (let ((emf ,net))
-                          ,(make-emf-call nargs applyp 'emf))))
+                          ,(make-emf-call nargs applyp 'emf 'dfun))))
                    #'net-test-converter
                    #'net-code-converter
                    (lambda (form)
@@ -1445,9 +1438,11 @@
                                 (return a)))
                             (cons constant
                                   (or (convert-table
-                                       constant method-alist wrappers)
+                                       constant generic-function
+                                       method-alist wrappers)
                                       (convert-methods
-                                       constant method-alist wrappers)))))
+                                       constant generic-function
+                                       method-alist wrappers)))))
                      (new (list a)))
                 (setf (cdr alist-tail) new)
                 (setf alist-tail new)))
