@@ -936,17 +936,18 @@
         finally
           (return (values around before (first primary) (reverse after)))))
 
-(defmacro with-type-checked ((type slot-name safe-p) &body body)
-  (if safe-p
+;;; Return FORM, which checks that its value can be stored in SLOTD if SAFE-P.
+(defun type-checked-form (form type slotd safe-p)
+  (if (and safe-p (neq type t))
       ;; To handle FUNCTION types reasonable, we use SAFETY 3 and
       ;; THE instead of e.g. CHECK-TYPE.
       `(locally
            (declare (optimize (safety 3)))
-         (the* (,type :context (slot ,slot-name)
+         (the* (,type :context (slot ,(slot-definition-name slotd))
                       :restart t
                       :silent-conflict t)
-               (progn ,@body)))
-      `(progn ,@body)))
+               ,form))
+      form))
 
 ;;; Return as multiple values bindings for default initialization arguments,
 ;;; variable names, defaulting initargs and a body for initializing instance
@@ -1049,19 +1050,21 @@
                                    `(setf (slot-value-using-class
                                            ,class .instance. ,slotd)
                                           ,value-form)
-                                   `(setf (clos-slots-ref .slots. ,i)
-                                          (with-type-checked (,type ,(slot-definition-name slotd) ,safe-p)
-                                            ,value-form))))
+                                   `(sb-kernel:data-vector-set
+                                     .slots. ,i
+                                     ,(type-checked-form value-form type slotd
+                                                         safe-p))))
                              (not-boundp-form ()
                                (if (member slotd sbuc-slots :test #'eq)
                                    `(not (slot-boundp-using-class
                                           ,class .instance. ,slotd))
-                                   `(unbound-marker-p (clos-slots-ref .slots. ,i)))))
+                                   `(unbound-marker-p
+                                     (sb-kernel:data-vector-ref .slots. ,i)))))
                         (ecase kind
                           ((nil)
                            (unless early-unbound-markers-p
-                             `(setf (clos-slots-ref .slots. ,i)
-                                    +slot-unbound+)))
+                             `(sb-kernel:data-vector-set .slots. ,i
+                                                         +slot-unbound+)))
                           ((param var)
                            (setf-form value))
                           (initfn
@@ -1102,8 +1105,8 @@
                        (push name names)
                        (push location locations)
                        `(setf (cdr ,name)
-                              (with-type-checked (,type ,(slot-definition-name slotd) ,safe-p)
-                                ,init-form)))
+                              ,(type-checked-form init-form type slotd
+                                                  safe-p)))
                   into class-init-forms
                   finally (return (values (nreverse names)
                                           (nreverse locations)
