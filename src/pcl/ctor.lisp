@@ -173,7 +173,7 @@
 ;;;   the CLOSURE (successfully entering into its instructions)
 ;;;
 ;;; - CLOSURE's code loads CTOR from itself and calls
-;;;   INSTALL-OPTIMIZED-CONSTRUCTOR with an argument of 0
+;;;   INSTALL-OPTIMIZED-FUNCTION with an argument of 0
 ;;;   because B did not observe a store into word 2
 ;;;   of CLOSURE
 ;;;
@@ -183,17 +183,10 @@
     (setf (ctor-class ctor) nil
           (ctor-state ctor) 'initial)
     (let ((closure
-           (ecase (ctor-type ctor)
-             (ctor
-              (lambda (&rest args)
-                (sb-thread:barrier (:read))
-                (install-optimized-constructor ctor)
-                (apply ctor args)))
-             (allocator
-              (lambda ()
-                (sb-thread:barrier (:read))
-                (install-optimized-allocator ctor)
-                (funcall ctor))))))
+            (lambda (&rest args)
+              (sb-thread:barrier (:read))
+              (install-optimized-function ctor)
+              (apply ctor args))))
       (sb-thread:barrier (:write))
       (setf (%funcallable-instance-fun ctor) closure))))
 
@@ -566,25 +559,17 @@
 (define-load-time-global *the-system-ii-method* nil)
 (define-load-time-global *the-system-si-method* nil)
 
+;;; Give CTOR an optimized function.
+;;;
 ;;; FIXME:
-;;; 1. these two DEFUNs are structurally similar, even containing the same comment.
-;;;    Can't we at least macrolet-ify them somehow?
-;;; 2. there is probably a lockfree algorithm that would work with weak vectors,
+;;; 1. there is probably a lockfree algorithm that would work with weak vectors,
 ;;;    making this not require the world lock. Just keep a vector of ctors per
 ;;;    class, search in it, if not found, cons a new vector as needed to replace
 ;;     the old, and swap that in. Problem: plist manipulation isn't atomic.
 ;;     Solution: make it a slot.
-;;; 3. We could easily remove splatted cells now rather than (or in addition to)
+;;; 2. We could easily remove splatted cells now rather than (or in addition to)
 ;;;    having UPDATE-CTORS do that.
-(flet ((pushnew-in-ctors (ctor class)
-         ;; Less is more: cons a weak pointer ONLY IF we need it, and not just because
-         ;; we wanted ADJOIN to call weak-pointer-value on it just to discard it.
-         (let ((weakptrs (plist-value class 'ctors)))
-           (dolist (wp weakptrs)
-             (when (eq (weak-pointer-value wp) ctor)
-               (return-from pushnew-in-ctors)))
-           (setf (plist-value class 'ctors) (cons (make-weak-pointer ctor) weakptrs)))))
-(defun install-optimized-constructor (ctor)
+(defun install-optimized-function (ctor)
   (with-world-lock ()
     (let* ((class-or-name (ctor-class-or-name ctor))
            (class (ensure-class-finalized
@@ -599,41 +584,24 @@
       (when (eq (layout-invalid (class-wrapper class)) t)
         (%force-cache-flushes class))
       (setf (ctor-class ctor) class)
-      (pushnew-in-ctors ctor class)
-      (multiple-value-bind (form locations names optimizedp)
-          (constructor-function-form ctor)
+      ;; Less is more: cons a weak pointer ONLY IF we need it, and not just because
+      ;; we wanted ADJOIN to call weak-pointer-value on it just to discard it.
+      (let ((weakptrs (plist-value class 'ctors)))
+        (unless (find ctor weakptrs :key #'weak-pointer-value)
+          (setf (plist-value class 'ctors)
+                (cons (make-weak-pointer ctor) weakptrs))))
+      (multiple-value-bind (form optimizedp locations names)
+          (ecase (ctor-type ctor)
+            (ctor (constructor-function-form ctor))
+            (allocator (allocator-function-form ctor)))
         (setf (%funcallable-instance-fun ctor)
-              (apply (let ((*compiling-optimized-constructor* t))
-                       (pcl-compile `(lambda ,names ,form)
-                                    (if (ctor-safe-p ctor)
-                                        :safe
-                                        :unsafe)))
-                     locations)
+              (let ((*compiling-optimized-constructor* t)
+                    (safety (if (ctor-safe-p ctor) :safe :unsafe)))
+                (if names
+                    (apply (pcl-compile `(lambda ,names ,form) safety)
+                           locations)
+                    (pcl-compile form safety)))
               (ctor-state ctor) (if optimizedp 'optimized 'fallback))))))
-
-(defun install-optimized-allocator (ctor)
-  (with-world-lock ()
-    (let* ((class-or-name (ctor-class-or-name ctor))
-           (class (ensure-class-finalized
-                   (if (symbolp class-or-name)
-                       (find-class class-or-name)
-                       class-or-name))))
-      ;; We can have a class with an invalid layout here.  Such a class
-      ;; cannot have a LAYOUT-INVALID of (:FLUSH ...) or (:OBSOLETE
-      ;; ...), because part of the deal is that those only happen from
-      ;; FORCE-CACHE-FLUSHES, which create a new valid wrapper for the
-      ;; class.  An invalid layout of T needs to be flushed, however.
-      (when (eq (layout-invalid (class-wrapper class)) t)
-        (%force-cache-flushes class))
-      (setf (ctor-class ctor) class)
-      (pushnew-in-ctors ctor class)
-      (multiple-value-bind (form optimizedp)
-          (allocator-function-form ctor)
-        (setf (%funcallable-instance-fun ctor)
-              (let ((*compiling-optimized-constructor* t))
-                (pcl-compile form :unsafe))
-              (ctor-state ctor) (if optimizedp 'optimized 'fallback))))))
-) ; end FLET
 
 (defun allocator-function-form (ctor)
   (let ((class (ctor-class ctor)))
@@ -796,17 +764,17 @@
       (fake-initialization-emf ctor ii-methods si-methods
                                setf-svuc-slots sbuc-slots)
     (values
-     `(named-lambda
-          (make-instance ,(ctor-class-or-name ctor))
-          ,(make-ctor-parameter-list ctor)
-        (declare ,(remove (and (ctor-safe-p ctor)
+     `(lambda ,(make-ctor-parameter-list ctor)
+        (declare (sb-c::lambda-debug-name
+                  (make-instance ,(ctor-class-or-name ctor)))
+                 ,(remove (and (ctor-safe-p ctor)
                                '(debug 0))
                           '#.*optimize-speed*
                           :test #'equal))
         ,(wrap-in-allocate-forms ctor body early-unbound-markers-p))
+     t
      locations
-     names
-     t)))
+     names)))
 
 (defun optimizing-allocator-generator (ctor)
   `(lambda ()
@@ -1211,7 +1179,7 @@
         do
         (let ((class (find-class (ctor-class-or-name ctor) nil)))
           (when (and class (class-finalized-p class))
-            (install-optimized-constructor ctor)))))
+            (install-optimized-function ctor)))))
 
 (defun maybe-call-ctor (class initargs)
   (flet ((frob-initargs (ctor)
