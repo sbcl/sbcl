@@ -498,3 +498,68 @@
            (make-instances-obsolete super)
            ;; This used to call UPDATE-INSTANCE-FOR-REDEFINED-CLASS.
            (make-instance (opaque-identity (find-class sub)))))
+
+;;; Common constructors are compiled only when they have been called often.
+(defclass closure-1 () ((a :initarg :a) (b :initform nil) (c :initform (list 1)) (d)))
+(defclass closure-2 (closure-1) ())
+(defmethod initialize-instance :after ((x closure-2) &key a) (setf (slot-value x 'd) a))
+(with-test (:name (make-instance :compile-when-called-often))
+  (labels ((find-in (x tree)
+             (or (eq x tree)
+                 (and (consp tree)
+                      (or (find-in x (car tree)) (find-in x (cdr tree)))))))
+    (dolist (test (list (lambda (a) (values (make-instance 'closure-1 :a a) nil))
+                        (lambda (a) (values (make-instance 'closure-2 :a a) t))))
+      (let ((compiled 0) (calls 0))
+        (sb-int:encapsulate 'sb-pcl::pcl-compile 'count
+                            (lambda (compile form &rest args)
+                              (when (find-in 'make-instance form)
+                                (incf compiled))
+                              (apply compile form args)))
+        (unwind-protect
+             (flet ((test (n)
+                      (loop repeat n
+                            do (multiple-value-bind (x d) (funcall test (incf calls))
+                                 (assert (eql (slot-value x 'a) calls))
+                                 (assert (null (slot-value x 'b)))
+                                 (assert (equal (slot-value x 'c) '(1)))
+                                 (if d
+                                     (assert (eql (slot-value x 'd) calls))
+                                     (assert (not (slot-boundp x 'd))))))))
+               (test 100)
+               (assert (= compiled 0))
+               (test 10000)
+               (assert (= compiled 1)))
+          (sb-int:unencapsulate 'sb-pcl::pcl-compile 'count))))))
+
+;;; A constructor that has been called before doesn't wait for other threads.
+(defclass closure-3 () ((a :initarg :a)))
+(with-test (:name (make-instance :compile-without-waiting) :skipped-on (not :sb-thread))
+  (flet ((test (n)
+           (loop for i below n
+                 do (assert (eql (slot-value (make-instance 'closure-3 :a i) 'a) i)))))
+    (test 1)
+    (let* ((locked (sb-thread:make-semaphore))
+           (done (sb-thread:make-semaphore))
+           (thread (sb-thread:make-thread
+                    (lambda ()
+                      (sb-kernel::with-world-lock ()
+                        (sb-thread:signal-semaphore locked)
+                        (assert (sb-thread:wait-on-semaphore done :timeout 60)))))))
+      (sb-thread:wait-on-semaphore locked)
+      (test 20000)
+      (sb-thread:signal-semaphore done)
+      (sb-thread:join-thread thread))
+    (test 20000)))
+
+;;; Errors in initforms and methods show which constructor was running.
+(defclass backtrace-1 () ((a :initform (error "initform"))))
+(with-test (:name (make-instance :backtrace))
+  (let ((backtrace nil))
+    (handler-case
+        (handler-bind ((error (lambda (c)
+                                (declare (ignore c))
+                                (setq backtrace (sb-debug:list-backtrace)))))
+          (make-instance 'backtrace-1))
+      (error ()))
+    (assert (assoc '(make-instance backtrace-1) backtrace :test #'equal))))

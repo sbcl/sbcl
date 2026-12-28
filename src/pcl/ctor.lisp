@@ -559,7 +559,9 @@
 (define-load-time-global *the-system-ii-method* nil)
 (define-load-time-global *the-system-si-method* nil)
 
-;;; Give CTOR an optimized function.
+;;; Install an optimized implementation of CTOR. If COMPILEP is true,
+;;; compile the constructor instead of installing an intermediate
+;;; closure.
 ;;;
 ;;; FIXME:
 ;;; 1. there is probably a lockfree algorithm that would work with weak vectors,
@@ -569,7 +571,7 @@
 ;;     Solution: make it a slot.
 ;;; 2. We could easily remove splatted cells now rather than (or in addition to)
 ;;;    having UPDATE-CTORS do that.
-(defun install-optimized-function (ctor)
+(defun install-optimized-function (ctor &optional compilep)
   (with-world-lock ()
     (let* ((class-or-name (ctor-class-or-name ctor))
            (class (ensure-class-finalized
@@ -592,15 +594,17 @@
                 (cons (make-weak-pointer ctor) weakptrs))))
       (multiple-value-bind (form optimizedp locations names)
           (ecase (ctor-type ctor)
-            (ctor (constructor-function-form ctor))
+            (ctor (constructor-function-form ctor compilep))
             (allocator (allocator-function-form ctor)))
         (setf (%funcallable-instance-fun ctor)
-              (let ((*compiling-optimized-constructor* t)
-                    (safety (if (ctor-safe-p ctor) :safe :unsafe)))
-                (if names
-                    (apply (pcl-compile `(lambda ,names ,form) safety)
-                           locations)
-                    (pcl-compile form safety)))
+              (if (functionp form)
+                  form
+                  (let ((*compiling-optimized-constructor* t)
+                        (safety (if (ctor-safe-p ctor) :safe :unsafe)))
+                    (if names
+                        (apply (pcl-compile `(lambda ,names ,form) safety)
+                               locations)
+                        (pcl-compile form safety))))
               (ctor-state ctor) (if optimizedp 'optimized 'fallback))))))
 
 (defun allocator-function-form (ctor)
@@ -620,7 +624,10 @@
                    (allocate-instance ,class))
                 nil))))
 
-(defun constructor-function-form (ctor)
+;;; Return an optimized constructor implementation. Unless COMPILEP is
+;;; true, return a lightweight closure when possible; otherwise return
+;;; the code needed to compile the constructor.
+(defun constructor-function-form (ctor compilep)
   (let* ((class (ctor-class ctor))
          (proto (class-prototype class))
          (make-instance-methods
@@ -692,7 +699,13 @@
                      ii-methods *the-system-ii-method*))
                (not (around-or-nonstandard-primary-method-p
                      si-methods *the-system-si-method*)))
-          (optimizing-generator ctor ii-methods si-methods setf-svuc-slots sbuc-slots)
+          (let ((closure (unless (or compilep setf-svuc-slots sbuc-slots)
+                           (sb-vm:without-arena "constructor-closure"
+                             (constructor-closure ctor ii-methods si-methods)))))
+            (if closure
+                (values closure t)
+                (optimizing-generator ctor ii-methods si-methods
+                                      setf-svuc-slots sbuc-slots)))
           (fallback-generator ctor ii-methods si-methods
                               (or maybe-invalid-initargs custom-make-instance))))))
 
@@ -775,6 +788,108 @@
      t
      locations
      names)))
+
+;;; Defer compilation until a constructor has been called this many
+;;; times. Most constructors are rarely used, and compiling one costs
+;;; much more than an individual call through its intermediate
+;;; closure.
+(defconstant +constructor-calls-before-compiling+ 1000)
+
+;;; Try to compile CTOR without waiting for the world lock. If the
+;;; lock is unavailable, leave the closure installed and return the
+;;; number of calls before trying again.
+(defun compile-constructor (ctor)
+  (sb-thread:with-recursive-lock (sb-kernel::**world-lock** :wait-p nil)
+    (install-optimized-function ctor t))
+  +constructor-calls-before-compiling+)
+
+;;; Return an intermediate constructor closure that initializes
+;;; instances directly and installs the compiled constructor after
+;;; enough calls. Return NIL when CTOR requires initialization
+;;; behavior not supported by this closure.
+(defun constructor-closure (ctor ii-methods si-methods)
+  (flet ((fast-functions (methods wrappers)
+           (multiple-value-bind (around before primary after)
+               (standard-sort-methods methods)
+             (declare (ignore primary))
+             (when (or around before)
+               (return-from constructor-closure nil))
+             (loop for method in after
+                   collect
+                   (multiple-value-bind (mf method-p fmf pv)
+                       (get-method-function method nil wrappers)
+                     (declare (ignore mf method-p))
+                     (cons (or fmf (return-from constructor-closure nil)) pv))))))
+    (multiple-value-bind (slot-vector class-inits default-inits defaulting-initargs)
+        (slot-inits ctor)
+      (when (or class-inits default-inits
+                (not (typep (ctor-class ctor) 'standard-class)))
+        (return-from constructor-closure nil))
+      (let* ((wrapper (class-wrapper (ctor-class ctor)))
+             (ii-after (fast-functions ii-methods (list wrapper)))
+             (si-after (fast-functions si-methods (list wrapper (layout-of t))))
+             (parameters (make-ctor-parameter-list ctor))
+             (length (length slot-vector))
+             (constants (make-array length :initial-element +slot-unbound+))
+             (parameter-slots ())
+             (function-slots ())
+             ;; Each entry records whether the value comes from a
+             ;; constructor argument. If so, the second element is its
+             ;; argument index; otherwise it is the constant value to
+             ;; use.
+             (initargs
+              (append
+               (loop for (key value) on (ctor-initargs ctor) by #'cddr
+                     collect (cons nil key)
+                     collect (let ((index (position value parameters)))
+                               (if index
+                                   (cons t index)
+                                   (cons nil (constant-form-value value)))))
+               (loop for form in defaulting-initargs
+                     collect (cons nil (constant-form-value form)))))
+             (count +constructor-calls-before-compiling+))
+        (declare (fixnum count)
+                 (optimize (sb-c::store-closure-debug-pointer 3)))
+        (loop for (kind value type) across slot-vector
+              for i from 0
+              do (when (and (ctor-safe-p ctor) kind (neq type t))
+                   (return-from constructor-closure nil))
+                 (ecase kind
+                   ((nil))
+                   (param
+                    (push (cons i (position value parameters)) parameter-slots))
+                   ((constant initform)
+                    (setf (svref constants i) (constant-form-value value)))
+                   (initform/initfn
+                    (push (cons i value) function-slots))))
+        (setq function-slots (nreverse function-slots))
+        (set-fun-name
+         (lambda (&rest arguments)
+           (declare #.*optimize-speed*)
+           (when (zerop (decf count))
+             (setq count (compile-constructor ctor)))
+           (let ((slots (make-array length))
+                 (instance (%new-instance wrapper (1+ sb-vm:instance-data-start))))
+             (%instance-set instance sb-vm:instance-data-start slots)
+             (dotimes (i length)
+               (setf (svref slots i) (svref constants i)))
+             (loop for (slot . index) of-type (index . index) in parameter-slots
+                   do (setf (svref slots slot) (fast-&rest-nth index arguments)))
+             (loop for (slot . function) of-type (index . function) in function-slots
+                   do (setf (svref slots slot) (funcall function)))
+             (when (or ii-after si-after)
+               (let ((initargs
+                      (loop for (parameterp . value) in initargs
+                            collect (if parameterp
+                                        (fast-&rest-nth (truly-the index value)
+                                                        arguments)
+                                        value))))
+                 (loop for (function . pv) of-type (function . t) in si-after
+                       do (apply function pv nil instance t initargs))
+                 (loop for (function . pv) of-type (function . t) in ii-after
+                       do (apply function pv nil instance initargs))))
+             instance))
+         `(make-instance ,(ctor-class-or-name ctor)))))))
 
 (defun optimizing-allocator-generator (ctor)
   `(lambda ()
@@ -943,18 +1058,16 @@
                ,form))
       form))
 
-;;; Return as multiple values bindings for default initialization arguments,
-;;; variable names, defaulting initargs and a body for initializing instance
-;;; and class slots of an object costructed by CTOR. The variable .SLOTS. is
-;;; assumed to bound to the instance's slot vector. EARLY-UNBOUND-MARKERS-P
-;;; means other code will initialize instance slots to +SLOT-UNBOUND+, and we
-;;; have to check if something has already set slots before we initialize
-;;; them.
-(defun slot-init-forms (ctor early-unbound-markers-p setf-svuc-slots sbuc-slots)
+;;; Describe how CTOR initializes the slots of its class. Return:
+;;; - a vector indexed by instance-slot location, containing NIL for
+;;;   uninitialized slots and (KIND VALUE TYPE SLOTD) otherwise;
+;;; - a list of (LOCATION KIND VALUE TYPE SLOTD) entries for class slots;
+;;; - an alist mapping default-initarg variables to their initializer functions;
+;;; - the defaulting initargs.
+(defun slot-inits (ctor)
   (let* ((class (ctor-class ctor))
          (initargs (ctor-initargs ctor))
          (initkeys (plist-keys initargs))
-         (safe-p (ctor-safe-p ctor))
          (wrapper (class-wrapper class))
          (slot-vector
           (make-array (layout-length wrapper) :initial-element nil))
@@ -983,8 +1096,7 @@
                (unless (initializedp location)
                  (setf (aref slot-vector location)
                        (list kind val type slotd))))
-             (default-init-var-name (i) (pcl-symbolicate ".D" i "."))
-             (location-var-name (i) (pcl-symbolicate ".L" i ".")))
+             (default-init-var-name (i) (pcl-symbolicate ".D" i ".")))
       ;; Loop over supplied initargs and values and record which
       ;; instance and class slots they initialize.
       (loop for (key value) on initargs by #'cddr
@@ -1034,6 +1146,21 @@
                     (instance-init location 'initform initform type slotd)
                     (instance-init location
                                    'initform/initfn initfn type slotd))))
+      (values slot-vector class-inits (nreverse default-inits)
+              (nreverse defaulting-initargs)))))
+
+;;; Return as multiple values bindings for default initialization arguments,
+;;; variable names, defaulting initargs and a body for initializing instance
+;;; and class slots of an object costructed by CTOR. The variable .SLOTS. is
+;;; assumed to bound to the instance's slot vector. EARLY-UNBOUND-MARKERS-P
+;;; means other code will initialize instance slots to +SLOT-UNBOUND+, and we
+;;; have to check if something has already set slots before we initialize
+;;; them.
+(defun slot-init-forms (ctor early-unbound-markers-p setf-svuc-slots sbuc-slots)
+  (multiple-value-bind (slot-vector class-inits default-inits defaulting-initargs)
+      (slot-inits ctor)
+    (let ((class (ctor-class ctor))
+          (safe-p (ctor-safe-p ctor)))
       ;; Generate the forms for initializing instance and class slots.
       (let ((instance-init-forms
              (loop for slot-entry across slot-vector and i from 0
@@ -1095,7 +1222,7 @@
                                  ,init-form)
                   into class-init-forms
                   else collect
-                     (let ((name (location-var-name (incf i))))
+                     (let ((name (pcl-symbolicate ".L" (incf i) ".")))
                        (push name names)
                        (push location locations)
                        `(setf (cdr ,name)
@@ -1106,13 +1233,13 @@
                                           (nreverse locations)
                                           class-init-forms)))
           (multiple-value-bind (vars bindings)
-              (loop for (var . initfn) in (nreverse default-inits)
+              (loop for (var . initfn) in default-inits
                     collect var into vars
                     collect `(,var (funcall ,initfn)) into bindings
                     finally (return (values vars bindings)))
             (values locations names
                     bindings vars
-                    (nreverse defaulting-initargs)
+                    defaulting-initargs
                     `(,@(delete nil instance-init-forms)
                       ,@class-init-forms))))))))
 
@@ -1205,7 +1332,7 @@
         do
         (let ((class (find-class (ctor-class-or-name ctor) nil)))
           (when (and class (class-finalized-p class))
-            (install-optimized-function ctor)))))
+            (install-optimized-function ctor t)))))
 
 (defun maybe-call-ctor (class initargs)
   (flet ((frob-initargs (ctor)

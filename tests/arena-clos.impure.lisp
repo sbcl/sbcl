@@ -35,6 +35,19 @@
 (g)
 (assert (not (sb-vm:c-find-heap->arena)))
 
+;;; Constructors called for the first time while an arena is in use
+(defclass thing () ((a :initarg :a) (b :initform (list 1 2)) (c)))
+(defmethod initialize-instance :after ((x thing) &key a)
+  (setf (slot-value x 'c) a))
+(defun make-things (n)
+  (sb-vm:with-arena (*a*)
+    (dotimes (i n)
+      (make-instance 'thing :a i))))
+(make-things 1)
+(assert (not (sb-vm:c-find-heap->arena)))
+(make-things 2000)
+(assert (not (sb-vm:c-find-heap->arena)))
+
 (use-package "SB-VM")
 
 (defun allocate-some-live-and-dead (arena)
