@@ -453,7 +453,7 @@
   (let ((*default-pathname-defaults*
           (truename (merge-pathnames
                      "../../doc/manual/"
-                     sb-sys::*sbcl-homedir-pathname*))))
+                     (sb-int:sbcl-homedir-pathname)))))
     (with-texinfo-to-file "variables.texinfo"
       (format t "@set VERSION ~A~%~
                  @set UPDATE-MONTH ~A~%"

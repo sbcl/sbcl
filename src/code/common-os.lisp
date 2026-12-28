@@ -132,6 +132,4 @@ make sure that the value names the currently-running runtime file.")
      ;; want to output relative pathnames in FASL shebang lines.
      (when (and pathname (eql :absolute (car (pathname-directory pathname))))
        pathname)))
-  (init-var-ignoring-errors
-   *sbcl-homedir-pathname* (sb-impl::%sbcl-homedir-pathname))
   (/show0 "leaving OS-COLD-INIT-OR-REINIT"))

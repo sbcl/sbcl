@@ -666,8 +666,14 @@ it does not exist or if it is a file or a symbolic link."
           (delete-dir physical)))))
 
 
+;; Look up the home directory on the first call instead of at startup.
 (defun sbcl-homedir-pathname ()
-  sb-sys::*sbcl-homedir-pathname*)
+  (or sb-sys::*sbcl-homedir-pathname*
+      (setf sb-sys::*sbcl-homedir-pathname*
+            (handler-case (%sbcl-homedir-pathname)
+              (error (condition)
+                (warn "Error finding SBCL's home directory:~%  ~a" condition)
+                nil)))))
 
 (defun %sbcl-homedir-pathname ()
   ;; Should we absoluteize this if it was obtained automatically?
