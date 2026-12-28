@@ -1,4 +1,4 @@
-#+interpreter
+#+sbcl ; #+interpreter
 (invoke-restart 'run-tests::skip-file)
 
 (sb-c:defknown foldable-placeholder * * (sb-c:foldable))

@@ -1588,7 +1588,7 @@
                (values fun xep)))
             (t
              (let* ((fun (convert lambda))
-                    (keywords (and #+sb-xc-host nil
+                    (keywords (and nil
                                    specialize
                                    (keyword-specialization lambda-list fun))))
                (values fun
