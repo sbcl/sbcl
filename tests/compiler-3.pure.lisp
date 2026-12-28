@@ -1991,3 +1991,18 @@
     (assert (= (funcall fun 1 '(1 nil 2)) 1))
     ;; H is inlined into F.
     (assert (= (sb-kernel:code-n-entries (sb-kernel:fun-code-header fun)) 1))))
+
+(with-test (:name :assignment-calls-with-different-cleanups)
+  (checked-compile-and-assert
+   ()
+   `(lambda ()
+      (progv nil
+          (handler-case
+              (let (x n)
+                (labels ((a (k)
+                           (declare (ignore k)))
+                         (g (k) (a k))
+                         (f (k) (a k)))
+                  (if x (f n) (g n))))
+            (simple-condition nil))))
+   (() nil)))

@@ -1484,6 +1484,15 @@
                (return nil)))
             (t (return nil)))))))
 
+;;; Return the innermost cleanup enclosing NODE which is also CLEANUP
+;;; or encloses it, if there is one.
+(defun common-cleanup (cleanup node)
+  (do-nested-cleanups (outer node)
+    (do ((inner cleanup (node-enclosing-cleanup (cleanup-mess-up inner))))
+        ((null inner))
+      (when (eq inner outer)
+        (return-from common-cleanup outer)))))
+
 ;;; If a potentially TR local call really is TR, then convert it to
 ;;; jump directly to the called function. We also call
 ;;; MAYBE-CONVERT-TO-ASSIGNMENT. The first value is true if we
@@ -1604,17 +1613,24 @@
 
 ;;; Splice the body of FUN, which has already been marked as an
 ;;; assignment, into the environment of its callers at each of CALLS,
-;;; which all have to return to the same place.
+;;; which all have to return to the same place. CLEANUP is the
+;;; innermost cleanup common to the calls.
 ;;;
 ;;; The only time CALLS contains a mix of both tail and non-tail calls is
 ;;; when calls to FUN are derived to not return, in which case it doesn't
 ;;; matter whether a given call is tail, so there is no harm in the
 ;;; arbitrary choice here.
-(defun convert-assignment-calls (fun calls)
+(defun convert-assignment-calls (fun calls cleanup)
   (declare (type clambda fun) (type list calls))
   (let ((first-call (first calls)))
     (let ((original-tail-p (node-tail-p first-call)))
       (let-convert fun first-call)
+      ;; The other calls are not nested in FIRST-CALL's cleanup.
+      (unless (eq (node-enclosing-cleanup first-call) cleanup)
+        (setf (lambda-call-lexenv fun)
+              (make-lexenv :default (node-lexenv first-call)
+                           :lambda (node-home-lambda first-call)
+                           :cleanup cleanup)))
       (unless original-tail-p
         (reoptimize-call first-call)))
     (dolist (call calls)
@@ -1691,7 +1707,10 @@
                                     (eq return-lvar lvar)))
                            (eq return-env env)
                            (or (eq return-cleanup cleanup)
-                               (and return-harmless harmless))))))))
+                               (when (and return-harmless harmless)
+                                 (setq return-cleanup
+                                       (common-cleanup return-cleanup call))
+                                 t))))))))
       (dolist (fun group)
         (unless (ok-initial-convert-p fun)
           (return-from maybe-convert-group-to-assignment nil))
@@ -1768,7 +1787,7 @@
     (let ((*assignment-group* group))
       (dolist (fun-outside-calls-1 fun-outside-calls)
         (destructuring-bind (fun . outside-calls) fun-outside-calls-1
-          (convert-assignment-calls fun outside-calls)))
+          (convert-assignment-calls fun outside-calls return-cleanup)))
       (dolist (fun deferred)
         ;; Only the calls which are already in the common environment need
         ;; splicing in. The others are tail calls out of members which are
@@ -1780,7 +1799,7 @@
           ;; Guaranteed by the order the deferred members were put in.
           (aver calls)
           (setf (functional-kind fun) (functional-kind-attributes assignment))
-          (convert-assignment-calls fun calls))))
+          (convert-assignment-calls fun calls return-cleanup))))
     t))
 
 ;;; This is called when we believe it might make sense to convert
