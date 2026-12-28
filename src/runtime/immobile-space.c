@@ -1030,7 +1030,11 @@ void gc_init_immobile()
     gc_assert(text_page_touched_bits);
     // The conservative value for 'touched' is 1.
     memset(text_page_touched_bits, 0xff, n_bitmap_elts * sizeof (int));
-    text_page_genmask = calloc(n_text_pages, 1);
+    // This table has to start out all zero. os_allocate() gives fresh pages,
+    // which the kernel only supplies when something touches them, while
+    // calloc() may spend startup time clearing the memory itself.
+    text_page_genmask = (unsigned char*)os_allocate(n_text_pages);
+    gc_assert(text_page_genmask);
     tlsf_control = checked_malloc(tlsf_size());
     tlsf_create(tlsf_control);
     gc_queue_init(&worklist);
