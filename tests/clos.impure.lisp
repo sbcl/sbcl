@@ -3206,3 +3206,81 @@
                                          ((:after) precompiled-c))
                                   collect `(,qualifiers ,class ,@args
                                             ,@(when rest (list more))))))))))))
+
+;;; Check which argument lists are accepted, for all lists of up to three
+;;; keywords.
+(with-test (:name (:effective-method :keyword-checks))
+  (dotimes (n 9)
+    (let* ((keys (subseq '(:a :b :c :d :e :f :g :h) 0 n))
+           (vars (mapcar (lambda (key) (intern (string key))) keys))
+           (name (gensym))
+           (pairs `((:bad 1) (:worse 2)
+                    (:allow-other-keys nil) (:allow-other-keys t)
+                    ,@(when keys
+                        `((,(first keys) 3) (,(car (last keys)) 4)))))
+           (lists (list '())))
+      (eval `(defgeneric ,name (x &key)
+               (:method (x &key ,@vars) (list ,@vars))
+               (:method :before (x &key))))
+      (loop repeat 3
+            for new = lists
+              then (loop for pair in pairs
+                         nconc (loop for list in new collect (append pair list)))
+            do (setf lists (union new lists :test #'equal)))
+      (dolist (args lists)
+        (let ((values (mapcar (lambda (key) (getf args key)) keys))
+              (unknown (and (not (getf args :allow-other-keys))
+                            (loop for (key) on args by #'cddr
+                                  unless (member key `(:allow-other-keys ,@keys))
+                                  return key)))
+              (reported nil))
+          (assert (equal (handler-bind
+                             ((program-error
+                                (lambda (c)
+                                  (setq reported (princ-to-string c))
+                                  (continue c))))
+                           (apply name 0 args))
+                         values))
+          (if unknown
+              (assert (search (prin1-to-string unknown) reported))
+              (assert (not reported)))
+          (when args
+            (assert-error (apply name 0 (butlast args)) program-error)))))))
+
+(macrolet
+    ((def ()
+       (let (names)
+         (flet ((def (nreq keys before)
+                  (let* ((name (intern (format nil "PRECOMPILED-~D~{-~A~}~:[~;-BEFORE~]"
+                                               nreq keys before)))
+                         (vars (subseq '(a b c d) 0 nreq)))
+                    (push (list name nreq keys) names)
+                    `(defgeneric ,name (,@vars &key)
+                       ,@(when before
+                           `((:method :before (,@vars &key)
+                               (declare (ignore ,@vars)))))
+                       (:method ((a precompiled-b) ,@(rest vars) &key ,@keys)
+                         (list ,@vars ,@(remove '&allow-other-keys keys)))))))
+           `(progn
+              ,@(loop for nreq from 1 to 4
+                      nconc
+                      (loop for keys in '((k0) (k0 k1) (k0 k1 k2)
+                                          (k0 k1 k2 k3 k4 k5)
+                                          (k0 &allow-other-keys))
+                            collect (def nreq keys nil)
+                            when (< nreq 3)
+                              collect (def nreq keys t)))
+              (defvar *precompiled-keywords* ',names))))))
+  (def))
+
+(with-test (:name (:precompiled :keywords))
+  (let ((object (make-instance 'precompiled-b)))
+    (call-without-pcl-compile
+     (lambda ()
+       (loop for (name nreq keys) in *precompiled-keywords*
+             for args = (make-list nreq :initial-element object)
+             do (assert (equal (apply name (append args '(:k0 2)))
+                               (append args '(2)
+                                       (loop for key in (rest keys)
+                                             unless (eq key '&allow-other-keys)
+                                             collect nil)))))))))

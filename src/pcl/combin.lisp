@@ -324,7 +324,11 @@
             generic-function form method-alist-p wrappers-p)
        (fast-method-call '.fast-call-method-list.)
        (t '.call-method-list.)))
-    (check-applicable-keywords (cons '.check-applicable-keywords. (cdr form)))
+    (check-applicable-keywords
+     (let ((keys (valid-keys-vector form)))
+       (if keys
+           `(.check-few-keywords. ,(length keys))
+           (cons '.check-applicable-keywords. (cdr form)))))
     (t (default-test-converter form))))
 
 ;;; CMUCL comment (2003-10-15):
@@ -350,6 +354,13 @@
        (values `(dolist (emf ,gensym nil)
                  ,(make-emf-call (length metatypes) applyp 'emf type))
                (list gensym))))
+    (check-applicable-keywords
+     (let ((keys (valid-keys-vector form)))
+       (if keys
+           (let ((gensym (get-effective-method-gensym)))
+             (values `(check-few-keywords ,gensym ,(length keys))
+                     (list gensym)))
+           form)))
     (t
      (default-code-converter form))))
 
@@ -365,6 +376,10 @@
                            (make-effective-method-function-simple
                             generic-function form))
                          (cdr form)))))
+    (check-applicable-keywords
+     (let ((keys (valid-keys-vector form)))
+       (when keys
+         (list keys))))
     (t
      (default-constant-converter form))))
 
@@ -611,6 +626,71 @@
                      (sb-c::restart-point ,restart)
                      (sb-c::%unknown-key-arg-error lose ,restart)))))))))
 
+;;; Effective methods that accept only a few keywords get them in a vector, so
+;;; that they can share their code. Return the vector for FORM, a call to
+;;; CHECK-APPLICABLE-KEYWORDS, or NIL. The sizes 2 and 6 are enough, because
+;;; it does no harm to repeat a keyword.
+(defun valid-keys-vector (form)
+  (destructuring-bind (valid-keys keyargs-start) (cdr form)
+    (when (and (listp valid-keys) (eql keyargs-start 0))
+      (let* ((keys (remove :allow-other-keys valid-keys))
+             (n (length keys)))
+        (when (<= 1 n 6)
+          (replace (make-array (if (<= n 2) 2 6) :initial-element (first keys))
+                   keys))))))
+
+(defmacro check-few-keywords (valid-keys size)
+  (let* ((refs (loop for i below size collect `(svref valid-keys ,i)))
+         ;; Two keywords are worth loading before the loop.
+         (vars (when (= size 2) '(key0 key1))))
+    `(multiple-value-bind (more-context more-count) (sb-c::%rest-context .rest.)
+       (unless (= more-count 0)
+         (when (oddp more-count)
+           (sb-c::%odd-key-args-error))
+         (let* ((valid-keys (truly-the (simple-vector ,size) ,valid-keys))
+                ,@(mapcar #'list vars refs)
+                (index more-count))
+           (declare (index index))
+           (loop
+             (setq index (truly-the index (- index 2)))
+             (let ((key (sb-c::%more-arg more-context index)))
+               (unless (or ,@(loop for ref in (or vars refs)
+                                   collect `(eq key ,ref)))
+                 (check-keywords valid-keys more-context more-count)
+                 (return)))
+             (when (= index 0)
+               (return))))))))
+
+;;; Signal an error unless all keywords are valid or :ALLOW-OTHER-KEYS is true.
+(defun check-keywords (valid-keys more-context more-count)
+  (declare (simple-vector valid-keys) (index more-count)
+           #.*optimize-speed*)
+  (let ((allowp nil)
+        (lose (make-unbound-marker))
+        (index more-count))
+    (declare (index index))
+    (loop
+      (setq index (truly-the index (- index 2)))
+      (let ((key (sb-c::%more-arg more-context index)))
+        (cond ((eq key :allow-other-keys)
+               ;; Only the first one counts.
+               (setq allowp (sb-c::%more-arg more-context
+                                             (truly-the index (1+ index)))))
+              ((loop for valid-key across valid-keys
+                     thereis (eq key valid-key)))
+              (t
+               (setq lose key))))
+      (when (= index 0)
+        (return)))
+    (unless (or allowp (unbound-marker-p lose))
+      (macrolet ((lose ()
+                   (let ((restart (sb-c:make-restart-location)))
+                     `(progn
+                        (sb-c::%unknown-key-arg-error lose ,restart)
+                        (sb-c::restart-point ,restart)))))
+        (lose)))
+    nil))
+
 ;;;; the STANDARD method combination type. This is coded by hand
 ;;;; (rather than with DEFINE-METHOD-COMBINATION) for bootstrapping
 ;;;; and efficiency reasons. Note that the definition of the
