@@ -42,6 +42,7 @@
 #include "graphvisit.h"
 #include "genesis/instance.h"
 #include "genesis/symbol.h"
+#include "genesis/vector.h"
 
 #include <errno.h>
 
@@ -1393,23 +1394,23 @@ init_coreparse_spaces(int n, struct coreparse_space* input)
 
 lispobj* tlsindex_to_symbol_map;
 int tls_map_starting_offset;
-static void __attribute__((unused)) construct_tls_map(int starting_tlsoffset)
-{
-    int map_nbytes = N_WORD_BYTES * (dynamic_values_bytes / bytes_per_tls_symbol);
-    tlsindex_to_symbol_map = checked_malloc(map_nbytes);
-    memset(tlsindex_to_symbol_map, 0xff, map_nbytes);
-    // A static Lisp symbol is slightly easier to access than a C symbol from Lisp
-    SYMBOL(TLS_SYMBOL_MAP)->value = (uword_t)tlsindex_to_symbol_map;
 
+// Shift a symbol's TLS index right by this much to get its slot in the map.
 #ifdef LISP_FEATURE_TLS_LOAD_INDIRECT
-    const int shift = 1+WORD_SHIFT;
+# define TLS_MAP_SHIFT (1+WORD_SHIFT)
 #else
-    const int shift = WORD_SHIFT;
+# define TLS_MAP_SHIFT WORD_SHIFT
 #endif
+
+/* Store each symbol whose TLS index is 'starting_tlsoffset' or higher into
+ * 'table', in the symbol's slot. This looks at every symbol in the heap. */
+static void __attribute__((unused))
+find_tls_symbols(int starting_tlsoffset, lispobj* table)
+{
     int offset;
 #define EXAMINE_OBJECT() if (widetag_of(where) == SYMBOL_WIDETAG && \
     (offset = tls_index_of((struct symbol*)where)) >= starting_tlsoffset) \
-        tlsindex_to_symbol_map[offset>>shift] = make_lispobj(where, OTHER_POINTER_LOWTAG)
+        table[offset>>TLS_MAP_SHIFT] = make_lispobj(where, OTHER_POINTER_LOWTAG)
 #ifdef LISP_FEATURE_MARK_REGION_GC
 # define SYMBOL_PAGE_TYPE PAGE_TYPE_MIXED
 #else
@@ -1430,8 +1431,55 @@ static void __attribute__((unused)) construct_tls_map(int starting_tlsoffset)
 #endif
     for ( ; where < end ; where += object_size(where) ) EXAMINE_OBJECT();
 #undef EXAMINE_OBJECT
-    tls_map_starting_offset = starting_tlsoffset; // for later save_to_filehandle()
 }
+
+static void __attribute__((unused)) construct_tls_map(int starting_tlsoffset)
+{
+    // record_tls_symbols() leaves a vector here when the core is saved.
+    lispobj recorded = SYMBOL(TLS_SYMBOL_MAP)->value;
+    int map_nbytes = N_WORD_BYTES * (dynamic_values_bytes / bytes_per_tls_symbol);
+    tlsindex_to_symbol_map = checked_malloc(map_nbytes);
+    memset(tlsindex_to_symbol_map, 0xff, map_nbytes);
+    // A static Lisp symbol is slightly easier to access than a C symbol from Lisp
+    SYMBOL(TLS_SYMBOL_MAP)->value = (uword_t)tlsindex_to_symbol_map;
+    tls_map_starting_offset = starting_tlsoffset; // for later save_to_filehandle()
+
+    // A core made by genesis has no vector, so look for the symbols.
+    if (lowtag_of(recorded) != OTHER_POINTER_LOWTAG
+        || widetag_of(native_pointer(recorded)) != SIMPLE_VECTOR_WIDETAG) {
+        find_tls_symbols(starting_tlsoffset, tlsindex_to_symbol_map);
+        return;
+    }
+    struct vector* v = VECTOR(recorded);
+    int i, nslots = map_nbytes / N_WORD_BYTES;
+    for (i = 0; i < vector_len(v) && i < nslots; ++i)
+        if (v->data[i]) tlsindex_to_symbol_map[i] = v->data[i];
+}
+
+#if defined LISP_FEATURE_SB_THREAD && !defined LISP_FEATURE_MARK_REGION_GC
+/* Record the symbols which have a TLS index in a vector, so that loading the
+ * core can fill the map from it instead of looking at every symbol. The vector
+ * goes in *TLS-SYMBOL-MAP*, whose value is not otherwise saved. Call this after
+ * the last GC, when the symbols won't move again. */
+void record_tls_symbols()
+{
+    // The high half of *FREE-TLS-INDEX* holds a semaphore bit.
+    int n = (unsigned int)SYMBOL(FREE_TLS_INDEX)->value >> TLS_MAP_SHIFT;
+    // A header and a length come before the elements.
+    sword_t nbytes = ALIGN_UP(2 + n, 2) * N_WORD_BYTES;
+    struct vector* v = gc_general_alloc(mixed_region, nbytes, PAGE_TYPE_MIXED);
+    ensure_region_closed(mixed_region, PAGE_TYPE_MIXED);
+    memset(v, 0, nbytes);
+    v->header = SIMPLE_VECTOR_WIDETAG;
+    v->length_ = make_fixnum(n);
+    find_tls_symbols(tls_map_starting_offset, v->data);
+    SYMBOL(TLS_SYMBOL_MAP)->value = make_lispobj(v, OTHER_POINTER_LOWTAG);
+    // gc_and_save() has already cleared the free space, but the page which the
+    // vector is on may have been free then, so clear it again.
+    extern void zero_all_free_ranges(void);
+    zero_all_free_ranges();
+}
+#endif
 
 #if defined LISP_FEATURE_X86_64 && defined LISP_FEATURE_IMMOBILE_SPACE \
     && defined MADV_NOHUGEPAGE

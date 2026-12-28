@@ -882,6 +882,10 @@ gc_and_save(char *filename, int core_format, char *runtime, bool purify,
     gc_assert(!immobile_space_p(lisp_init_function));
     // Defragment and set all objects' generations to pseudo-static
     prepare_immobile_space_for_save(verbose);
+#if defined LISP_FEATURE_SB_THREAD && !defined LISP_FEATURE_MARK_REGION_GC
+    extern void record_tls_symbols(void);
+    record_tls_symbols();
+#endif
 
 #ifdef LISP_FEATURE_PPC64
     NIL_SYMBOL_SLOTS_START[-1] = 0;
