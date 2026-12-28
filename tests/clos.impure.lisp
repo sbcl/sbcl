@@ -951,6 +951,14 @@
       (frob (princ-to-string x)))))
 (assert (= (bug222 t) 1))
 
+(with-test (:name (defmethod macrolet return-from))
+  (let ((f (checked-compile
+            '(lambda ()
+              (defmethod return-from-macro (x)
+                (macrolet ((m (x) (return-from m `(list ,x)) 5)) (m x)))))))
+    (funcall f)
+    (assert (equal (funcall 'return-from-macro 1) '(1)))))
+
 ;;; also, a test case to guard against bogus environment hacking:
 
 (eval-when (:compile-toplevel :load-toplevel :execute)

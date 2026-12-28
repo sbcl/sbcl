@@ -207,24 +207,25 @@
          ((macrolet)
           (dolist (mac (cadr ,macrolet/flet/labels-form))
             (push (list (car mac)
-                        (convert-macro-to-lambda (cadr mac)
+                        (convert-macro-to-lambda (car mac)
+                                                 (cadr mac)
                                                  (cddr mac)
-                                                 ,old-env
-                                                 (string (car mac))))
+                                                 ,old-env))
                   ,macros))))
        (with-augmented-environment
               (,new-env ,old-env :functions ,functions :macros ,macros)
          ,@body))))
 
-(defun convert-macro-to-lambda (llist body env &optional (name "dummy macro"))
-  (declare (ignorable llist body env name))
-  (let ((gensym (make-symbol name)))
-    #+sb-xc-host
+(defun convert-macro-to-lambda (name llist body env)
+  (declare (ignorable env))
+  #+sb-xc-host
+  (let ((gensym (make-symbol (string name))))
     (eval `(sb-xc:defmacro ,gensym ,llist ,@body))
-    #-sb-xc-host
-    (eval-in-lexenv `(defmacro ,gensym ,llist ,@body)
-                    (sb-c::make-restricted-lexenv env))
-    (macro-function gensym)))
+    (macro-function gensym))
+  #-sb-xc-host
+  (eval-in-lexenv
+   `#',(sb-int:make-macro-lambda nil llist body 'macrolet name)
+   (sb-c::make-restricted-lexenv env)))
 
 ;;;; the actual walker
 
