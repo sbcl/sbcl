@@ -1161,9 +1161,10 @@ void immobile_space_coreparse(uword_t fixedobj_len,
     // Set the WP bits for pages occupied by the core file.
     // (There can be no inter-generation pointers.)
     if (gen != 0) {
-        low_page_index_t page;
-        for (page = 0 ; page <= n_pages ; ++page)
-            text_page_touched_bits[page/32] &= ~(1U<<(page & 31));
+        int n_bits = n_pages + 1;
+        memset(text_page_touched_bits, 0, n_bits / 32 * sizeof (int));
+        if (n_bits % 32)
+            text_page_touched_bits[n_bits / 32] &= ~0U << (n_bits % 32);
     }
     page_attributes_valid = 1;
 }
