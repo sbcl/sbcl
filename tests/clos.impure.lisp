@@ -3284,3 +3284,41 @@
                                        (loop for key in (rest keys)
                                              unless (eq key '&allow-other-keys)
                                              collect nil)))))))))
+
+(macrolet
+    ((def ()
+       (let (names)
+         (flet ((def (nreq operator)
+                  (let ((name (intern (format nil "PRECOMPILED-~A-~D"
+                                              operator nreq)))
+                        (vars (subseq '(a b) 0 nreq)))
+                    (push (list name nreq operator) names)
+                    `(defgeneric ,name ,vars
+                       (:method-combination ,operator)
+                       ,@(loop for class in '(t precompiled-b precompiled-c)
+                               collect
+                               `(:method ,operator ((a ,class) ,@(rest vars))
+                                  (declare (ignorable ,@vars))
+                                  (list ',class)))))))
+           `(progn
+              ,@(loop for nreq from 1 to 2
+                      nconc (loop for operator in '(append progn and or)
+                                  collect (def nreq operator)))
+              (defvar *precompiled-short-combinations* ',names))))))
+  (def))
+
+(with-test (:name (:precompiled :short-combinations))
+  (let ((b (make-instance 'precompiled-b))
+        (c (make-instance 'precompiled-c)))
+    (call-without-pcl-compile
+     (lambda ()
+       (loop
+        for (name nreq operator) in *precompiled-short-combinations*
+        do (loop
+            for (object . classes) in `((1 t) (,b precompiled-b t)
+                                        (,c precompiled-c precompiled-b t))
+            do (assert (equal (apply name (make-list nreq :initial-element object))
+                              (ecase operator
+                                (append classes)
+                                ((progn and) (last classes))
+                                (or (list (first classes))))))))))))

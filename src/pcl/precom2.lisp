@@ -41,6 +41,17 @@
               (eval `(defmethod ,name :before (,@args &key)
                        (declare (ignore ,@args))))
               (apply name (make-list nreq :initial-element object)))))
+        ;; two or three methods in a short form method combination; APPEND
+        ;; is also called for a single one
+        (when (< nreq 3)
+          (dolist (operator '(append progn and or))
+            (let ((name (gensym)))
+              (eval `(defgeneric ,name ,args
+                       (:method-combination ,operator)))
+              (dolist (class '(t class standard-class))
+                (eval `(defmethod ,name ,operator ((arg0 ,class) ,@(cdr args))
+                         (declare (ignore arg0 ,@(cdr args)))))
+                (apply name (make-list nreq :initial-element object))))))
         (dolist (rest (if (< nreq 4) '(() (&rest rest)) '(())))
           (labels ((call (&rest methods)
                      (let ((name (gensym)))
