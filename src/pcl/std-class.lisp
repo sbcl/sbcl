@@ -795,17 +795,9 @@
   (let ((dd (find-defstruct-description name)))
     (ecase (dd-type dd)
       (structure
-       ;; This used to call COMPILE directly, which is basically pointless,
-       ;; because it certainly does not avoid compiling code at runtime,
-       ;; which seems to have been the goal. We're also compiling:
-       ;;  (LAMBDA () (SB-PCL::FAST-MAKE-INSTANCE #<STRUCTURE-CLASS THING>))
-       ;; So maybe we can figure out how to bundle two lambdas together?
        (lambda ()
-         (let* ((dd (layout-dd (class-wrapper class)))
-                (f (%make-structure-instance-allocator dd nil nil)))
-           (if (functionp f)
-               (funcall (setf (slot-value class 'defstruct-constructor) f))
-               (error "Can't allocate ~S" class)))))
+         (let ((layout (class-wrapper class)))
+           (sb-kernel::%new-instance* layout (dd-length (layout-dd layout))))))
       (funcallable-structure
        ;; FIXME: you can't dynamically define new funcallable structures
        ;; that are not GENERIC-FUNCTION subtypes, so why this branch?

@@ -198,9 +198,9 @@
 (with-test (:name :allocate-instance-of-struct)
   (let ((old-count *compile-count*))
     (make-instance 'mystruct-r/w)
-    (assert (= *compile-count* (+ old-count 2)))
+    (assert (= *compile-count* (+ old-count 1)))
     (make-instance 'mystruct-r/w)
-    (assert (= *compile-count* (+ old-count 2))))) ; same as before
+    (assert (= *compile-count* (+ old-count 1))))) ; same as before
 
 (with-test (:name (:setf-slot-value-on-readonly-struct-slot))
   (let ((myobj (make-mystruct-r/o))
