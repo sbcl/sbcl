@@ -1,3 +1,10 @@
+(with-test (:name (:keytran :redefinition))
+  (funcall (compile nil '(lambda () (defun foo (&key a) (1+ a)))))
+  (funcall (compile nil '(lambda () (defun bar (x) (foo :a x :a (1+ x))))))
+  (assert (eql (bar 3) 4))
+  (funcall (compile nil '(lambda () (defun foo (a b c d) (list d c b a)))))
+  (assert (equal (bar 3) '(4 :a 3 :a))))
+
 #+sbcl ; #+interpreter
 (invoke-restart 'run-tests::skip-file)
 
