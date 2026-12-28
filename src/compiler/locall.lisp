@@ -1800,6 +1800,9 @@
           (aver calls)
           (setf (functional-kind fun) (functional-kind-attributes assignment))
           (convert-assignment-calls fun calls return-cleanup))))
+    (dolist (fun group)
+      (dolist (ref (leaf-refs fun))
+        (setf (node-tail-p (node-dest ref)) nil)))
     t))
 
 ;;; This is called when we believe it might make sense to convert
