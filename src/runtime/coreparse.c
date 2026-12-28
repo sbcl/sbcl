@@ -1415,7 +1415,7 @@ static void __attribute__((unused)) construct_tls_map(int starting_tlsoffset)
 #else
 # define SYMBOL_PAGE_TYPE PAGE_TYPE_SMALL_MIXED
 #endif
-    for (page_index_t p = 0; p < page_table_pages; p++) {
+    for (page_index_t p = 0; p < next_free_page; p++) {
         if ((page_table[p].type & PAGE_TYPE_MASK) != SYMBOL_PAGE_TYPE) continue;
         lispobj* end = (lispobj*)page_address(p+1);
         lispobj* where = next_object((lispobj*)page_address(p), 0, end);
