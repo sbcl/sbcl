@@ -1934,3 +1934,17 @@
                    (f2 p1 p3 p2))
                  (f1 p1 p1 p1)))
         (f1 x y (error "x"))))))
+
+(with-test (:name :constant-fold-arg-of-deleted-call)
+  (checked-compile-and-assert
+      ()
+      `(lambda (x)
+         (when (and (listp x) (numberp x))
+           (labels ((f (p1 p2 p3 p4)
+                      (declare (ignorable p1))
+                      (if p4
+                          (f p2 p4 1 x)
+                          (f p4 p3 (list p3 p4) (if x p4 x)))))
+             (f 1 2 3 4))))
+    ((1) nil)
+    ((nil) nil)))

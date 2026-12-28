@@ -3850,7 +3850,8 @@ is :ANY, the function name is not checked."
                                 (cast-p dest))
                            (recur (node-lvar dest)))
                           ((and (combination-p dest)
-                                (eq (combination-kind dest) :local))
+                                (eq (combination-kind dest) :local)
+                                (lvar-uses (combination-fun dest)))
                            (let ((lambda (combination-lambda dest)))
                              (when (and multiple-uses
                                         (cdr (leaf-refs lambda)))
