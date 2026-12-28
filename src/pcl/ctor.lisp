@@ -811,11 +811,7 @@
              ,body
              .instance.)))))
 
-;;; Return a form for invoking METHOD with arguments from ARGS.  As
-;;; can be seen in METHOD-FUNCTION-FROM-FAST-FUNCTION, method
-;;; functions look like (LAMBDA (ARGS NEXT-METHODS) ...).  We could
-;;; call fast method functions directly here, but benchmarks show that
-;;; there's no speed to gain, so lets avoid the hair here.
+;;; Return a form for invoking METHOD with arguments from ARGS.
 (defmacro invoke-method (method args &optional next-methods)
   `(funcall ,(the function (method-function method)) ,args ,next-methods))
 
@@ -831,7 +827,7 @@
         (standard-sort-methods si-methods)
       (declare (ignore si-primary))
       (aver (null si-around))
-      (let ((initargs (ctor-initargs ctor))
+      (let ((wrapper (class-wrapper (ctor-class ctor)))
             ;; :BEFORE and :AROUND initialization methods, and SETF SVUC and
             ;; SBUC methods can cause slots to be accessed before the we have
             ;; touched them here, which requires the instance-vector to be
@@ -843,46 +839,76 @@
             (slot-init-forms ctor
                              early-unbound-markers-p
                              setf-svuc-slots sbuc-slots)
-        (values
-         locations
-         names
-         `(let ,bindings
-           (declare (ignorable ,@vars))
-           (flet ((initialize-it (.ii-args. .next-methods.)
-                    ;; This has all the :BEFORE and :AFTER methods,
-                    ;; and BODY does what primary SI method would do.
-                    (declare (ignore .next-methods.))
-                    (let* ((.instance. (car .ii-args.))
-                           ,@(when (or si-before si-after)
-                                  `((.si-args.
-                                     (list* .instance. t (cdr .ii-args.))))))
-                      ,@(loop for method in ii-before
-                              collect `(invoke-method ,method .ii-args.))
-                      ,@(loop for method in si-before
-                              collect `(invoke-method ,method .si-args.))
-                      ,@body
-                      ,@(loop for method in si-after
-                              collect `(invoke-method ,method .si-args.))
-                      ,@(loop for method in ii-after
-                              collect `(invoke-method ,method .ii-args.))
-                      .instance.)))
-             (declare (dynamic-extent #'initialize-it))
-             (let ((.ii-args.
-                    ,@(if (or ii-before ii-after ii-around si-before si-after)
-                          `((list .instance. ,@(quote-plist-keys initargs)
-                                  ,@defaulting-initargs))
-                          `((list .instance.)))))
-               ,(if ii-around
-                    ;; If there are :AROUND methods, call them first -- they get
-                    ;; the normal chaining, with #'INITIALIZE-IT standing in for
-                    ;; the rest.
-                    `(let ((.next-methods.
-                            (list ,@(cdr ii-around) #'initialize-it)))
-                       (declare (dynamic-extent .next-methods.))
-                       (invoke-method ,(car ii-around) .ii-args. .next-methods.))
-                    ;; The simple case.
-                    `(initialize-it .ii-args. nil)))))
-         early-unbound-markers-p))))))
+          (let ((initargs `(,@(quote-plist-keys (ctor-initargs ctor))
+                            ,@defaulting-initargs))
+                (ii-args-p nil)
+                (si-args-p nil))
+            (labels ((invoke-ii (method &optional next-methods next-method-call)
+                       (or (invoke-fast method `(.instance. ,@initargs)
+                                        (list wrapper) next-method-call)
+                           (progn
+                             (setq ii-args-p t)
+                             `(invoke-method ,method .ii-args. ,next-methods))))
+                     (invoke-si (method)
+                       (or (invoke-fast method `(.instance. t ,@initargs)
+                                        (list wrapper (layout-of t)))
+                           (progn
+                             (setq si-args-p t)
+                             `(invoke-method ,method .si-args.))))
+                     (invoke-fast (method args wrappers &optional next-method-call)
+                       (multiple-value-bind (mf method-p fmf pv)
+                           (get-method-function method nil wrappers)
+                         (declare (ignore mf method-p))
+                         (when fmf
+                           `(funcall ,(the function fmf) ',pv ,next-method-call
+                                     ,@args)))))
+              (let* ((body
+                      ;; This has all the :BEFORE and :AFTER methods,
+                      ;; and BODY does what primary SI method would do.
+                      `(,@(mapcar #'invoke-ii ii-before)
+                        ,@(mapcar #'invoke-si si-before)
+                        ,@body
+                        ,@(mapcar #'invoke-si si-after)
+                        ,@(mapcar #'invoke-ii ii-after)))
+                     (body
+                      (if ii-around
+                          ;; If there are :AROUND methods, call them first --
+                          ;; they get the normal chaining, with #'INITIALIZE-IT
+                          ;; standing in for the rest.
+                          `((flet ((initialize-it (.ii-args. .next-methods.)
+                                     (declare (ignorable .ii-args.)
+                                              (ignore .next-methods.))
+                                     ,@body
+                                     .instance.))
+                              (declare (dynamic-extent #'initialize-it))
+                              (let* ((.next-methods.
+                                      (list ,@(cdr ii-around) #'initialize-it))
+                                     (.next-method-call.
+                                      (make-method-call
+                                       :function ,(if (cdr ii-around)
+                                                      `(method-function
+                                                        (car .next-methods.))
+                                                      '#'initialize-it)
+                                       :call-method-args
+                                       (list (cdr .next-methods.)))))
+                                (declare (dynamic-extent .next-methods.
+                                                         .next-method-call.)
+                                         (ignorable .next-method-call.))
+                                ,(invoke-ii (car ii-around)
+                                            '.next-methods.
+                                            '.next-method-call.))))
+                          body)))
+                (values
+                 locations
+                 names
+                 `(let* (,@bindings
+                         ,@(when ii-args-p
+                             `((.ii-args. (list .instance. ,@initargs))))
+                         ,@(when si-args-p
+                             `((.si-args. (list .instance. t ,@initargs)))))
+                    (declare (ignorable ,@vars))
+                    ,@body)
+                 early-unbound-markers-p)))))))))
 
 ;;; Return four values from APPLICABLE-METHODS: around methods, before
 ;;; methods, the applicable primary method, and applicable after

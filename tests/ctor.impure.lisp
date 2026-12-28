@@ -388,6 +388,75 @@
             (mapcar #'make `(,constant-name-2 1 2))
           (check f-6-e-c 1 f-6-e-1 1 f-6-e-2 2))))))
 
+(defvar *initialized*)
+(defclass methods-1 () ((a :initarg :a :reader methods-a)
+                        (b :initarg :b :initform (list 'b) :reader methods-b)
+                        (c :initform 'c :reader methods-c)
+                        (d)))
+(defclass methods-2 (methods-1) () (:default-initargs :d 'default))
+(defclass methods-3 (methods-2) () (:default-initargs :a (list 'a)))
+(defclass methods-4 (methods-2) ())
+(defclass methods-5 (methods-4) ())
+(macrolet ((def (function qualifier class &rest lambda-list)
+             `(defmethod ,function ,qualifier ((x ,class) ,@lambda-list)
+                (push (list ',function ,qualifier ',class
+                            ,@(remove '&rest lambda-list)
+                            (when (slot-boundp x 'a) (slot-value x 'a))
+                            (slot-boundp x 'c)
+                            (slot-boundp x 'd))
+                      *initialized*)
+                ,@(when (eq qualifier :around) '((call-next-method))))))
+  (def shared-initialize :after methods-1 slots &rest initargs)
+  (def initialize-instance :after methods-2 &rest initargs)
+  (def initialize-instance :before methods-4 &rest initargs)
+  (def shared-initialize :before methods-4 slots &rest initargs)
+  (def initialize-instance :around methods-4 &rest initargs)
+  (def initialize-instance :around methods-5 &rest initargs))
+(defmethod initialize-instance :after ((x methods-1) &key d) d)
+
+(with-test (:name (make-instance :initialization-methods))
+  (flet ((test (function a initargs befores)
+           (dotimes (i 6000)
+             (let* ((*initialized* nil)
+                    (x (funcall function))
+                    (class (type-of x)))
+               (when (or (< i 3) (> i 5990))
+                 (assert (equal (methods-a x) a))
+                 (assert (equal (methods-b x) '(b)))
+                 (assert (eq (methods-c x) 'c))
+                 (assert (not (slot-boundp x 'd)))
+                 (assert
+                  (equal (reverse *initialized*)
+                         `(,@befores
+                           (shared-initialize :after methods-1 t ,initargs ,a t nil)
+                           ,@(unless (eq class 'methods-1)
+                               `((initialize-instance
+                                  :after methods-2 ,initargs ,a t nil)))))))))))
+    (test (lambda () (make-instance 'methods-1 :a 1 :d 2)) 1 '(:a 1 :d 2) '())
+    (test (lambda () (make-instance 'methods-2 :a 1)) 1 '(:a 1 :d default) '())
+    (test (lambda () (make-instance 'methods-3)) '(a) '(:a (a) :d default) '())
+    (let ((initargs '(:d nil :a 1)))
+      (test (lambda () (make-instance 'methods-5 :d nil :a (first '(1))))
+            1 initargs
+            `((initialize-instance :around methods-5 ,initargs nil nil nil)
+              (initialize-instance :around methods-4 ,initargs nil nil nil)
+              (initialize-instance :before methods-4 ,initargs nil nil nil)
+              (shared-initialize :before methods-4 t ,initargs nil nil nil))))))
+
+(defclass raw-method () ((a :initarg :a :accessor raw-method-a)))
+(add-method #'initialize-instance
+            (make-instance 'standard-method
+                           :qualifiers '(:after)
+                           :lambda-list '(x &key)
+                           :specializers (list (find-class 'raw-method))
+                           :function (lambda (args next)
+                                       (assert (null next))
+                                       (destructuring-bind (x &key a) args
+                                         (setf (raw-method-a x) (list a))))))
+(with-test (:name (make-instance :raw-method-function))
+  (dotimes (i 3)
+    (assert (equal (raw-method-a (make-instance 'raw-method :a i)) (list i)))))
+
 ;;; Constructors make instances with a valid layout after the class or a
 ;;; superclass has been changed.
 (defclass obsolete-1 () ((a :initform 1 :accessor obsolete-a)))
