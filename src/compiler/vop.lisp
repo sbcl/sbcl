@@ -305,6 +305,11 @@
   ;; These TNs will also appear in the {NORMAL,RESTRICTED,WIRED} TNs
   ;; as appropriate to their location.
   (component-tns () :type list)
+  ;; the stack locations where functions save things for the debugger. Each
+  ;; function has its own frame, so they can all use the same ones.
+  (closure-save-tn nil :type (or tn null))
+  #+unwind-to-frame-and-call-vop
+  (bsp-save-tn nil :type (or tn null))
   #-c-stack-is-control-stack
   ;; If this component has a NFP, then this is it.
   (nfp nil :type (or tn null))

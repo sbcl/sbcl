@@ -1594,6 +1594,13 @@
              max)
         min))))
 
+(defmacro ensure-debug-save-tn (place)
+  `(or ,place
+       (setf ,place
+             (component-live-tn
+              (make-representation-tn *backend-t-primitive-type*
+                                      sb-vm:control-stack-sc-number)))))
+
 ;;; Do all the stuff that needs to be done on XEP entry:
 ;;; -- Create frame.
 ;;; -- Copy any more arg.
@@ -1629,12 +1636,12 @@
           (when (policy fun (> store-closure-debug-pointer 1))
             ;; Save the closure pointer on the stack.
             (let ((closure-save
-                   (make-representation-tn *backend-t-primitive-type*
-                                           sb-vm:control-stack-sc-number)))
+                   (ensure-debug-save-tn
+                    (ir2-component-closure-save-tn
+                     (component-info *component-being-compiled*)))))
               (vop setup-closure-environment node block start-label
                    closure-save)
-              (setf (ir2-environment-closure-save-tn env) closure-save)
-              (component-live-tn closure-save)))
+              (setf (ir2-environment-closure-save-tn env) closure-save)))
           (vop setup-closure-environment node block start-label closure)
           (let ((n -1))
             (dolist (loc (ir2-environment-closure env))
@@ -1701,11 +1708,11 @@
   ;;
   ;; It could be saved from the XEP, but some functions have both
   ;; external and internal entry points, so it will be saved twice.
-  (let ((bsp-save-tn (make-representation-tn *backend-t-primitive-type*
-                                             sb-vm:control-stack-sc-number)))
+  (let ((bsp-save-tn (ensure-debug-save-tn
+                      (ir2-component-bsp-save-tn
+                       (component-info *component-being-compiled*)))))
     (vop current-binding-pointer node block bsp-save-tn)
-    (setf (ir2-environment-bsp-save-tn env) bsp-save-tn)
-    (component-live-tn bsp-save-tn)))
+    (setf (ir2-environment-bsp-save-tn env) bsp-save-tn)))
 
 (defun ir2-convert-bind (node block)
   (declare (type bind node) (type ir2-block block))

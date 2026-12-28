@@ -92,3 +92,22 @@
             0)))
       (setq closure (sb-int:set-closure-name closure t '(a closure)))
       (assert (member '(a closure) (first (funcall closure 1)) :test #'equal)))))
+
+(with-test (:name :closure-names-stack-use)
+  (flet ((frame-size (n)
+           (funcall
+            (first
+             (funcall
+              (checked-compile
+               `(lambda (x &aux list)
+                  (declare (optimize (sb-c::store-closure-debug-pointer 3)))
+                  ,@(loop repeat n
+                          collect
+                          `(push (lambda ()
+                                   (values (abs (sb-sys:sap- (sb-vm::current-sp)
+                                                             (sb-vm::current-fp)))
+                                           (opaque-identity x)))
+                                 list))
+                  list))
+              1)))))
+    (assert (= (frame-size 1) (frame-size 30)))))
