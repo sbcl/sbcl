@@ -44,6 +44,8 @@
                                          (nth position args)
                                          args)
                              rest)))
+            ;; standard method combination with :BEFORE or :AFTER methods
+            (call `(:before (,@args ,@rest)) `((,@args ,@rest)))
             ;; EQL specializers on one argument, without and with a cache
             ;; lookup first
             (dotimes (i nreq)

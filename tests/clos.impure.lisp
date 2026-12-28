@@ -3155,3 +3155,54 @@
                (dolist (more (if rest '(() (1) (1 2) (1 2 3)) '(())))
                  (assert (equal (apply name (append args more))
                                 (cons expected more)))))))))))
+
+(defvar *precompiled-calls*)
+(macrolet
+    ((def ()
+       (let (names)
+         (flet ((def (nreq rest)
+                  (let ((name (intern (format nil "PRECOMPILED-STANDARD-~D~:[~;-REST~]"
+                                              nreq rest)))
+                        (lambda-list `(,@(subseq '(a b c d) 0 nreq)
+                                       ,@(when rest '(&rest rest)))))
+                    (push (list name nreq rest) names)
+                    `(defgeneric ,name ,lambda-list
+                       ,@(loop
+                          for qualifiers in '((:before) (:after) ())
+                          nconc
+                          (loop
+                           for class in '(precompiled-b precompiled-c)
+                           collect
+                           `(:method ,@qualifiers
+                              ((a ,class) ,@(cdr lambda-list))
+                              (push (list ',qualifiers ',class ,@(remove '&rest lambda-list))
+                                    *precompiled-calls*)
+                              (values ',class 2))))))))
+           `(progn
+              ,@(loop for nreq from 1 to 4
+                      collect (def nreq nil)
+                      when (< nreq 4)
+                        collect (def nreq t))
+              (defvar *precompiled-standard* ',names))))))
+  (def))
+
+(with-test (:name (:precompiled :standard-combination))
+  (let ((c (make-instance 'precompiled-c)))
+    (call-without-pcl-compile
+     (lambda ()
+       (loop
+        for (name nreq rest) in *precompiled-standard*
+        for args = (list* c (make-list (1- nreq) :initial-element 1))
+        do (dolist (more (if rest '(() (1) (1 2) (1 2 3)) '(())))
+             (setf *precompiled-calls* nil)
+             (assert (equal (multiple-value-list (apply name (append args more)))
+                            '(precompiled-c 2)))
+             (assert (equal (reverse *precompiled-calls*)
+                            (loop for (qualifiers class)
+                                    in '(((:before) precompiled-c)
+                                         ((:before) precompiled-b)
+                                         (() precompiled-c)
+                                         ((:after) precompiled-b)
+                                         ((:after) precompiled-c))
+                                  collect `(,qualifiers ,class ,@args
+                                            ,@(when rest (list more))))))))))))
