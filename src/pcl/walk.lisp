@@ -692,15 +692,6 @@ instead of
         (repeat
          (aver (null (cddr template)))
          (walk-template-handle-repeat form (cadr template) context env))
-        (if
-          (walk-template form
-                         (if (if (listp (cadr template))
-                                 (eval (cadr template))
-                                 (funcall (cadr template) form))
-                             (caddr template)
-                             (cadddr template))
-                         context
-                         env))
         (remote
           (walk-template form (cadr template) context env))
         (otherwise
