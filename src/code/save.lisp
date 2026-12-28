@@ -169,10 +169,11 @@ The following &KEY arguments are defined:
     related meanings: If :PURIFY is true -- and only for CheneyGC --
     the root structures are those which anchor the set of objects
     moved into static space. On GENCGC -- and only on platforms
-    supporting immobile code -- these are the functions and/or
-    function-names which commence a depth-first scan of code when
-    reordering based on the statically observable call chain. The
-    complete set of reachable objects is not affected per se. This
+    supporting immobile code -- these are functions and/or function
+    names whose code is placed first in the core, in the given order.
+    Listing what a program runs when it starts puts that code on few
+    pages, so it starts faster. Names with no code to move are ignored.
+    The complete set of reachable objects is not affected per se. This
     argument is meaningless if neither enabling precondition holds.
 
 - :ENVIRONMENT-NAME
@@ -665,56 +666,41 @@ sufficiently motivated to do lengthy fixes."
       (append (hashtable-keys-sorted other-stuff)
               (hashtable-keys-sorted compiler-stuff)))))
 
-;;; Passing your own toplevel functions as the root set
-;;; will encourage the defrag procedure to place them early
-;;; in the space, which should be better than leaving the
-;;; organization to random chance.
-;;; Note that these aren't roots in the GC sense, just a locality sense.
+;;; Return the code object of the function which DESIGNATOR is or names, or
+;;; NIL if it has none which defragmentation can move.
+#+immobile-code
+(defun movable-code-of (designator)
+  (let ((fun (cond ((functionp designator) designator)
+                   ((and (legal-fun-name-p designator) (fboundp designator))
+                    (fdefinition designator)))))
+    (when fun
+      (let ((code (fun-code-header (%fun-fun fun))))
+        (when (immobile-space-obj-p code)
+          code)))))
+
+;;; Choose the order of code in the saved core, which decides how many pages
+;;; a program touches when it runs. The assembler routines come first, then
+;;; what they call, then the functions in ROOTS in their given order, and
+;;; then everything else.
 #+immobile-code
 (defun choose-code-component-order (&optional roots)
-  (declare (ignore roots))
   (let ((ordering (make-array 10000 :adjustable t :fill-pointer 0))
         (hashset (make-hash-table :test 'eq)))
 
-    (labels ((emplace (code)
-               (unless (gethash code hashset)
-                 (setf (gethash code hashset) t)
-                 (vector-push-extend code ordering)))
-             (visit (thing)
-               (typecase thing
-                 (code-component (visit-code thing))
-                 (simple-fun (visit-code (fun-code-header thing)))
-                 (closure (visit (%closure-fun thing)))
-                 (symbol (when (and (fboundp thing)
-                                    (not (special-operator-p thing))
-                                    (not (macro-function thing)))
-                           (visit (symbol-function thing))))))
-             (visit-code (code-component)
-               (when (or (not (immobile-space-obj-p code-component))
-                         (gethash code-component hashset))
-                 (return-from visit-code))
-               (setf (gethash code-component hashset) t)
-               (vector-push-extend code-component ordering)
-               (loop for i from sb-vm:code-constants-offset
-                     below (code-header-words code-component)
-                     do (let ((obj (code-header-ref code-component i)))
-                          (typecase obj
-                            (fdefn  (awhen (fdefn-fun obj) (visit it)))
-                            (symbol (visit obj))
-                            (vector (map nil #'visit obj)))))))
+    (flet ((emplace (code)
+             (unless (gethash code hashset)
+               (setf (gethash code hashset) t)
+               (vector-push-extend code ordering))))
 
       ;; Place assembler routines first.
       (emplace sb-fasl:*assembler-routines*)
       ;; Place functions called by assembler routines next.
       (dovector (f +static-fdefns+)
         (emplace (fun-code-header (symbol-function f))))
-      #+nil
-      (mapc #'visit
-            (mapcan (lambda (x)
-                      (let ((f (coerce x 'function)))
-                        (when (simple-fun-p f)
-                          (list (fun-code-header f)))))
-                    (or roots '(read eval print compile))))
+      (dolist (root roots)
+        (let ((code (movable-code-of root)))
+          (when code
+            (emplace code))))
 
       (mapc #'emplace (deterministically-sort-immobile-code))
 
