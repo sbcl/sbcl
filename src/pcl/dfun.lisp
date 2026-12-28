@@ -366,7 +366,7 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
                 (writer 'emit-one-class-writer)))
         (dfun-info (one-class-dfun-info type index wrapper)))
     (values
-     (funcall (get-dfun-constructor emit (consp index))
+     (funcall (funcall emit (consp index))
               wrapper index
               (accessor-miss-function gf dfun-info))
      nil
@@ -380,7 +380,7 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
                 (writer 'emit-two-class-writer)))
         (dfun-info (two-class-dfun-info type index w0 w1)))
     (values
-     (funcall (get-dfun-constructor emit (consp index))
+     (funcall (funcall emit (consp index))
               w0 w1 index
               (accessor-miss-function gf dfun-info))
      nil
@@ -397,7 +397,7 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
          (dfun-info (one-index-dfun-info type index cache)))
     (declare (type cache cache))
     (values
-     (funcall (get-dfun-constructor emit (consp index))
+     (funcall (funcall emit (consp index))
               cache
               index
               (accessor-miss-function gf dfun-info))
@@ -414,7 +414,7 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
          (dfun-info (n-n-dfun-info type cache)))
     (declare (type cache cache))
     (values
-     (funcall (get-dfun-constructor emit)
+     (funcall (funcall emit)
               cache
               (accessor-miss-function gf dfun-info))
      cache

@@ -92,54 +92,54 @@
 ;;; Emitting various accessors.
 
 (defun emit-one-class-reader (class-slot-p)
-  (emit-reader/writer :reader 1 class-slot-p))
+  (emit-reader/writer-function :reader 1 class-slot-p))
 
 (defun emit-one-class-boundp (class-slot-p)
-  (emit-reader/writer :boundp 1 class-slot-p))
+  (emit-reader/writer-function :boundp 1 class-slot-p))
 
 (defun emit-one-class-writer (class-slot-p)
-  (emit-reader/writer :writer 1 class-slot-p))
+  (emit-reader/writer-function :writer 1 class-slot-p))
 
 (defun emit-one-class-makunbound (class-slot-p)
-  (emit-reader/writer :makunbound 1 class-slot-p))
+  (emit-reader/writer-function :makunbound 1 class-slot-p))
 
 (defun emit-two-class-reader (class-slot-p)
-  (emit-reader/writer :reader 2 class-slot-p))
+  (emit-reader/writer-function :reader 2 class-slot-p))
 
 (defun emit-two-class-boundp (class-slot-p)
-  (emit-reader/writer :boundp 2 class-slot-p))
+  (emit-reader/writer-function :boundp 2 class-slot-p))
 
 (defun emit-two-class-writer (class-slot-p)
-  (emit-reader/writer :writer 2 class-slot-p))
+  (emit-reader/writer-function :writer 2 class-slot-p))
 
 (defun emit-two-class-makunbound (class-slot-p)
-  (emit-reader/writer :makunbound 2 class-slot-p))
+  (emit-reader/writer-function :makunbound 2 class-slot-p))
 
 ;;; --------------------------------
 
 (defun emit-one-index-readers (class-slot-p)
-  (emit-one-or-n-index-reader/writer :reader nil class-slot-p))
+  (emit-one-or-n-index-reader/writer-function :reader nil class-slot-p))
 
 (defun emit-one-index-boundps (class-slot-p)
-  (emit-one-or-n-index-reader/writer :boundp nil class-slot-p))
+  (emit-one-or-n-index-reader/writer-function :boundp nil class-slot-p))
 
 (defun emit-one-index-writers (class-slot-p)
-  (emit-one-or-n-index-reader/writer :writer nil class-slot-p))
+  (emit-one-or-n-index-reader/writer-function :writer nil class-slot-p))
 
 (defun emit-one-index-makunbounds (class-slot-p)
-  (emit-one-or-n-index-reader/writer :makunbound nil class-slot-p))
+  (emit-one-or-n-index-reader/writer-function :makunbound nil class-slot-p))
 
 (defun emit-n-n-readers ()
-  (emit-one-or-n-index-reader/writer :reader t nil))
+  (emit-one-or-n-index-reader/writer-function :reader t nil))
 
 (defun emit-n-n-boundps ()
-  (emit-one-or-n-index-reader/writer :boundp t nil))
+  (emit-one-or-n-index-reader/writer-function :boundp t nil))
 
 (defun emit-n-n-writers ()
-  (emit-one-or-n-index-reader/writer :writer t nil))
+  (emit-one-or-n-index-reader/writer-function :writer t nil))
 
 (defun emit-n-n-makunbounds ()
-  (emit-one-or-n-index-reader/writer :makunbound t nil))
+  (emit-one-or-n-index-reader/writer-function :makunbound t nil))
 
 ;;; --------------------------------
 
@@ -159,13 +159,12 @@
 
 ;;; FIXME: What do these variables mean?
 (defvar *precompiling-lap* nil)
-(defvar *emit-function-p* t)
 
 (defun emit-default-only (metatypes applyp)
-  (unless (optimize-cache-functions-p *codegen-parms*)
-    (when (and (null *precompiling-lap*) *emit-function-p*)
-      (return-from emit-default-only
-        (emit-default-only-function metatypes applyp))))
+  (unless (or (optimize-cache-functions-p *codegen-parms*)
+              *precompiling-lap*)
+    (return-from emit-default-only
+      (emit-default-only-function metatypes applyp)))
   (generating-lisp '(emf)
                    (make-dfun-lambda-list (length metatypes) applyp)
                    (make-emf-call (length metatypes) applyp 'emf 'dfun)))
@@ -266,10 +265,8 @@
       (:writer `(setf ,read-form ,(car arglist))))))
 
 (defmacro emit-reader/writer-macro (reader/writer 1-or-2-class class-slot-p)
-  (let ((*emit-function-p* nil)
-        (*precompiling-lap* t))
-    (values
-     (emit-reader/writer reader/writer 1-or-2-class class-slot-p))))
+  (let ((*precompiling-lap* t))
+    (emit-reader/writer reader/writer 1-or-2-class class-slot-p)))
 
 ;; If CACHED-INDEX-P is false, then the slot location is a constant and
 ;; the cache holds layouts eligible to use that index.
@@ -277,11 +274,6 @@
 (defun emit-one-or-n-index-reader/writer (reader/writer
                                           cached-index-p
                                           class-slot-p)
-  (unless (optimize-cache-functions-p *codegen-parms*)
-    (when (and (null *precompiling-lap*) *emit-function-p*)
-      (return-from emit-one-or-n-index-reader/writer
-        (emit-one-or-n-index-reader/writer-function
-         reader/writer cached-index-p class-slot-p))))
   (multiple-value-bind (arglist metatypes)
       (ecase reader/writer
         ((:reader :boundp :makunbound)
@@ -303,11 +295,9 @@
 
 (defmacro emit-one-or-n-index-reader/writer-macro
     (reader/writer cached-index-p class-slot-p)
-  (let ((*emit-function-p* nil)
-        (*precompiling-lap* t))
-    (values
-     (emit-one-or-n-index-reader/writer reader/writer cached-index-p
-                                        class-slot-p))))
+  (let ((*precompiling-lap* t))
+    (emit-one-or-n-index-reader/writer reader/writer cached-index-p
+                                       class-slot-p)))
 
 (defun emit-miss (miss-fn args applyp)
   (if applyp
@@ -323,11 +313,11 @@
 ;;  METATYPES must be acceptable to EMIT-FETCH-WRAPPER.
 ;;  APPLYP says whether there is a &MORE context.
 (defun emit-checking-or-caching (cached-emf-p return-value-p metatypes applyp)
-  (unless (optimize-cache-functions-p *codegen-parms*)
-    (when (and (null *precompiling-lap*) *emit-function-p*)
-      (return-from emit-checking-or-caching
-        (emit-checking-or-caching-function
-         cached-emf-p return-value-p metatypes applyp))))
+  (unless (or (optimize-cache-functions-p *codegen-parms*)
+              *precompiling-lap*)
+    (return-from emit-checking-or-caching
+      (emit-checking-or-caching-function
+       cached-emf-p return-value-p metatypes applyp)))
   (let* ((nargs (length metatypes))
          (args (make-dfun-required-args nargs)))
     (generating-lisp

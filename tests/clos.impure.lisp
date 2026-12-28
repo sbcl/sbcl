@@ -2940,3 +2940,40 @@
            (macrolet ((gen (n)
                         `(progn ,@(make-list n :initial-element 1))))
              (gen 100000)))))
+
+;;; Accessor generic functions with common dispatch configurations
+;;; should not require PCL compilation.
+(defun call-without-pcl-compile (function)
+  (sb-int:encapsulate 'sb-pcl::pcl-compile 'no-compiler
+                      (lambda (compile form &rest args)
+                        (declare (ignore compile args))
+                        (error "~S was not precompiled" form)))
+  (unwind-protect (funcall function)
+    (sb-int:unencapsulate 'sb-pcl::pcl-compile 'no-compiler)))
+
+(defclass precompiled-a () ((x :initform 1 :accessor precompiled-x)
+                            (y :initform 2 :accessor precompiled-y
+                               :allocation :class)))
+(defclass precompiled-b () ((z :initform 3)
+                            (x :initform 4 :accessor precompiled-x)
+                            (y :initform 5 :accessor precompiled-y)))
+(defclass precompiled-c (precompiled-b) ())
+(macrolet ((def (&rest names)
+             `(progn ,@(loop for name in names
+                             collect `(defclass ,name (precompiled-b)
+                                        ((,(sb-int:symbolicate name '-slot))
+                                         (x :accessor precompiled-x)))))))
+  (def precompiled-d precompiled-e precompiled-f))
+
+(with-test (:name (:precompiled :accessors))
+  (let ((objects (mapcar #'make-instance
+                         '(precompiled-a precompiled-b precompiled-c
+                           precompiled-d precompiled-e precompiled-f))))
+    (call-without-pcl-compile
+     (lambda ()
+       (dolist (object objects)
+         (dotimes (i 3)
+           (setf (precompiled-x object) i)
+           (assert (eql (precompiled-x object) i))
+           (setf (precompiled-y object) (- i))
+           (assert (eql (precompiled-y object) (- i)))))))))

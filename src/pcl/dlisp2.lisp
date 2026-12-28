@@ -23,76 +23,41 @@
 
 (in-package "SB-PCL")
 
-;;;; The whole of this file is dead code as long as *optimize-cache-functions-p*
-;;;; is true, which it currently _always_ is.
-
-
 (defun emit-reader/writer-function (reader/writer 1-or-2-class class-slot-p)
-  (values
-   (ecase reader/writer
-     (:reader (ecase 1-or-2-class
-                (1 (if class-slot-p
-                       (emit-reader/writer-macro :reader 1 t)
-                       (emit-reader/writer-macro :reader 1 nil)))
-                (2 (if class-slot-p
-                       (emit-reader/writer-macro :reader 2 t)
-                       (emit-reader/writer-macro :reader 2 nil)))))
-     (:writer (ecase 1-or-2-class
-                (1 (if class-slot-p
-                       (emit-reader/writer-macro :writer 1 t)
-                       (emit-reader/writer-macro :writer 1 nil)))
-                (2 (if class-slot-p
-                       (emit-reader/writer-macro :writer 2 t)
-                       (emit-reader/writer-macro :writer 2 nil)))))
-     (:boundp (ecase 1-or-2-class
-                (1 (if class-slot-p
-                       (emit-reader/writer-macro :boundp 1 t)
-                       (emit-reader/writer-macro :boundp 1 nil)))
-                (2 (if class-slot-p
-                       (emit-reader/writer-macro :boundp 2 t)
-                       (emit-reader/writer-macro :boundp 2 nil)))))
-     (:makunbound (ecase 1-or-2-class
-                    (1 (if class-slot-p
-                           (emit-reader/writer-macro :makunbound 1 t)
-                           (emit-reader/writer-macro :makunbound 1 nil)))
-                    (2 (if class-slot-p
-                           (emit-reader/writer-macro :makunbound 2 t)
-                           (emit-reader/writer-macro :makunbound 2 nil))))))
-   nil))
+  (macrolet ((select ()
+               `(ecase reader/writer
+                  ,@(loop for type in '(:reader :writer :boundp :makunbound)
+                          collect
+                       `(,type
+                         (ecase 1-or-2-class
+                           (1 (if class-slot-p
+                                  (emit-reader/writer-macro ,type 1 t)
+                                  (emit-reader/writer-macro ,type 1 nil)))
+                           (2 (if class-slot-p
+                                  (emit-reader/writer-macro ,type 2 t)
+                                  (emit-reader/writer-macro ,type 2 nil)))))))))
+    (select)))
 
 (defun emit-one-or-n-index-reader/writer-function
     (reader/writer cached-index-p class-slot-p)
-  (values
-   (ecase reader/writer
-     (:reader (if cached-index-p
-                  (if class-slot-p
-                      (emit-one-or-n-index-reader/writer-macro :reader t t)
-                      (emit-one-or-n-index-reader/writer-macro :reader t nil))
-                  (if class-slot-p
-                      (emit-one-or-n-index-reader/writer-macro :reader nil t)
-                      (emit-one-or-n-index-reader/writer-macro :reader nil nil))))
-     (:writer (if cached-index-p
-                  (if class-slot-p
-                      (emit-one-or-n-index-reader/writer-macro :writer t t)
-                      (emit-one-or-n-index-reader/writer-macro :writer t nil))
-                  (if class-slot-p
-                      (emit-one-or-n-index-reader/writer-macro :writer nil t)
-                      (emit-one-or-n-index-reader/writer-macro :writer nil nil))))
-     (:boundp (if cached-index-p
-                  (if class-slot-p
-                      (emit-one-or-n-index-reader/writer-macro :boundp t t)
-                      (emit-one-or-n-index-reader/writer-macro :boundp t nil))
-                  (if class-slot-p
-                      (emit-one-or-n-index-reader/writer-macro :boundp nil t)
-                      (emit-one-or-n-index-reader/writer-macro :boundp nil nil))))
-     (:makunbound (if cached-index-p
-                      (if class-slot-p
-                          (emit-one-or-n-index-reader/writer-macro :makunbound t t)
-                          (emit-one-or-n-index-reader/writer-macro :makunbound t nil))
-                      (if class-slot-p
-                          (emit-one-or-n-index-reader/writer-macro :makunbound nil t)
-                          (emit-one-or-n-index-reader/writer-macro :makunbound nil nil)))))
-   nil))
+  (macrolet ((select ()
+               `(ecase reader/writer
+                  ,@(loop for type in '(:reader :writer :boundp :makunbound)
+                          collect
+                       `(,type
+                         (cond (cached-index-p ; never for class slots
+                                (emit-one-or-n-index-reader/writer-macro
+                                 ,type t nil))
+                               (class-slot-p
+                                (emit-one-or-n-index-reader/writer-macro
+                                 ,type nil t))
+                               (t
+                                (emit-one-or-n-index-reader/writer-macro
+                                 ,type nil nil))))))))
+    (select)))
+
+;;;; The rest of this file is dead code as long as *optimize-cache-functions-p*
+;;;; is true, which it currently _always_ is.
 
 (defun emit-checking-or-caching-function (cached-emf-p return-value-p metatypes applyp)
   (values (emit-checking-or-caching-function-preliminary
