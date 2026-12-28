@@ -682,15 +682,11 @@
           (compute-applicable-methods #'shared-initialize (list proto t)))
          (setf-svuc-slots
           (loop for slot in (class-slots class)
-                when (cdr (compute-applicable-methods
-                           #'(setf slot-value-using-class)
-                           (list nil class proto slot)))
+                unless (slot-accessor-std-p slot 'writer)
                 collect slot))
          (sbuc-slots
           (loop for slot in (class-slots class)
-                when (cdr (compute-applicable-methods
-                           #'slot-boundp-using-class
-                           (list class proto slot)))
+                unless (slot-accessor-std-p slot 'boundp)
                 collect slot)))
     ;; Cannot initialize these variables earlier because the generic
     ;; functions don't exist when PCL is built.

@@ -620,10 +620,10 @@
                                     type-name (car qualifiers)))))
                      (invalid)))))
               (unless skip-dfun-update-p
+                (update-dfun generic-function)
                 (update-ctors 'add-method
                               :generic-function generic-function
-                              :method method)
-                (update-dfun generic-function))
+                              :method method))
               (defer-ftype-computation generic-function)
               (map-dependents generic-function
                               (lambda (dep)
@@ -649,10 +649,10 @@
           (dolist (specializer specializers)
             (remove-direct-method specializer method))
           (set-arg-info generic-function)
+          (update-dfun generic-function)
           (update-ctors 'remove-method
                         :generic-function generic-function
                         :method method)
-          (update-dfun generic-function)
           (defer-ftype-computation generic-function)
           (map-dependents generic-function
                           (lambda (dep)
