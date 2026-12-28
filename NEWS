@@ -13,6 +13,9 @@ changes relative to sbcl 2.7.0:
   * bug fix: creating and freeing alien callables is now thread-safe.
   * bug fix: lowering SB-EXT:BYTES-CONSED-BETWEEN-GCS after raising it no
     longer signals a TYPE-ERROR.
+  * bug fix: SIGTERM no longer gets lost sporadically (always on safepoint
+    builds) when a system thread receives it. when a system thread receives
+    it.
 
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and

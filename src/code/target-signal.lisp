@@ -207,7 +207,9 @@
 
 (defun sigterm-handler (signal info context)
   (declare (ignore signal info context))
-  (exit))
+  (if (sb-thread:thread-ephemeral-p sb-thread:*current-thread*)
+      (sb-thread:interrupt-thread (sb-thread:main-thread) #'exit)
+      (exit)))
 
 #-sb-safepoint
 ;;; SIGURG is not used in SBCL for its original purpose, instead it's

@@ -94,6 +94,25 @@
                 (sb-sys:interactive-interrupt ()
                   :condition)))))
 
+#+(and unix sb-thread)
+(with-test (:name :sigterm-in-system-thread)
+  (let ((process
+         (run-program
+          sb-ext:*runtime-pathname*
+          (list "--core" sb-int:*core-string*
+                "--no-sysinit" "--no-userinit" "--disable-debugger"
+                "--eval"
+                ;; Safepoint builds receive signals in a thread of their own.
+                #+sb-safepoint
+                "(sb-unix:unix-kill (sb-unix:unix-getpid) sb-unix:sigterm)"
+                #-sb-safepoint
+                "(sb-unix:pthread-kill
+                  (sb-thread::thread-os-thread sb-impl::*finalizer-thread*)
+                  sb-unix:sigterm)"
+                "--eval" "(sleep 20)"
+                "--eval" "(exit :code 3 :abort t)"))))
+    (assert (eql (process-exit-code process) 0))))
+
 (with-test (:name :bug-640516
                   :skipped-on :gc-stress)
   ;; On Darwin interrupting a SLEEP so that it took longer than
