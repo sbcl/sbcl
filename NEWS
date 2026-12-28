@@ -1,6 +1,20 @@
 ;;;; -*- coding: utf-8; fill-column: 78 -*-
 
 changes relative to sbcl-2.6.11:
+  * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and
+    UTF8-DECODE-FROM-SAP symbols are no longer exported from SB-UNICODE.
+  * minor incompatible change: the approach for determining the
+    runtime's pathname on Unix makes no effort produce a canonicalized
+    pathname; when either *CORE-PATHNAME* or SB-SYS:*SBCL-HOMEDIR-PATHNAME* is
+    derived from a runtime pathname (rather than from $SBCL_HOME), directory
+    components may non-canonicalized, too. Users can call TRUENAME to
+    canonicalize these pathnames where desired.
+  * minor incompatible change: *DEFAULT-PATHNAME-DEFAULTS* is now initialized
+    to #P"" when the cwd can be obtained but is not searchable on Unix.
+  * minor incompatible change: --script scripts and cores with custom
+    toplevels no longer automatically report warnings during Lisp
+    initialization. Users may call SB-SYS:FINISH-INITIALIZATION-WARNINGS in
+    order to signal & report any warnings deferred at initialization-time.
   * platform support: breakpoint (and breakpoint-based tracing and stepping)
     support has now been added to riscv, loongarch, and arm, and has been
     fixed on ppc, sparc, and mips.  All platforms are now supported.
@@ -23,21 +37,6 @@ changes relative to sbcl-2.6.11:
     STANDARD-SLOT-DEFINITIONs.
   * enhancements: SB-INTROSPECT:DEFINITION-SOURCE-DESCRIPTION and
     SB-POSIX:DIRENT are now exported.
-  * incompatible change: SB-UNICODE:UTF8-DECODE-FROM-{OCTETS,SAP} were moved
-    to SB-EXT next to SB-EXT:OCTETS-TO-STRING, and SB-UNICODE:SCALAR-P was
-    unexported.
-  * minor incompatible change: the approach for determining the
-    runtime's pathname on Unix makes no effort produce a canonicalized
-    pathname; when either *CORE-PATHNAME* or SB-SYS:*SBCL-HOMEDIR-PATHNAME* is
-    derived from a runtime pathname (rather than from $SBCL_HOME), directory
-    components may non-canonicalized, too. Users can call TRUENAME to
-    canonicalize these pathnames where desired.
-  * minor incompatible change: *DEFAULT-PATHNAME-DEFAULTS* is now initialized
-    to #P"" when the cwd can be obtained but is not searchable on Unix.
-  * minor incompatible change: --script scripts and cores with custom
-    toplevels no longer automatically report warnings during Lisp
-    initialization. Users may call SB-SYS:FINISH-INITIALIZATION-WARNINGS in
-    order to signal & report any warnings deferred at initialization-time.
   * enhancement: core and homedir searches are more likely to find the desired
     files when an SBCL installation tree is realized as a set of symlinks.
   * bug fix: Lisp initialization now survives in case the runtime cannot
