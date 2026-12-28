@@ -27,7 +27,7 @@
              `(progn
                 (eval-when (:compile-toplevel)
                   (update-dispatch-dfuns))
-                (precompile-function-generators ,system)
+                (precompile-function-generators)
                 (precompile-dfun-constructors ,system)
                 (precompile-ctors))))
   (precompile-random-code-segments pcl))

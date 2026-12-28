@@ -112,12 +112,10 @@
       (list (constant-form-value form))
       nil))
 
-(defstruct (fgen (:constructor make-fgen (gensyms generator generator-lambda system))
+(defstruct (fgen (:constructor make-fgen (generator generator-lambda))
                  (:copier nil))
-  gensyms
   generator
-  generator-lambda
-  system)
+  generator-lambda)
 (declaim (freeze-type fgen))
 
 ;;; *FGENS* stores all the function generators we have so far. Each
@@ -127,22 +125,19 @@
 ;;; recursion on the mutex. So the table is not specified as :SYNCHRONIZED.
 (define-load-time-global *fgens* (make-hash-table :test #'equal))
 
-(defun ensure-fgen (test gensyms generator generator-lambda system)
+(defun ensure-fgen (test generator generator-lambda)
   (let ((table *fgens*))
     (with-system-mutex ((hash-table-lock table))
       (let ((old (gethash test table)))
         (cond (old
-               (setf (fgen-generator old) generator)
-               (unless (fgen-system old)
-                 (setf (fgen-system old) system)))
+               (setf (fgen-generator old) generator))
               (t
                (unless (eql (sb-vm:thread-current-arena) 0)
-                 (setq gensyms (ensure-heap-list gensyms))
                  (sb-vm:without-arena
                      (setq test (copy-tree test)
                            generator-lambda  (copy-tree generator-lambda))))
                (setf (gethash test table)
-                     (make-fgen gensyms generator generator-lambda system))))))))
+                     (make-fgen generator generator-lambda))))))))
 
 
 (defun get-fun-generator (lambda test-converter code-converter)
@@ -161,7 +156,7 @@
                                                   (sb-c::store-xref-data 0)))
                                (function ,code))))
       (let ((generator (pcl-compile generator-lambda :safe)))
-        (ensure-fgen test gensyms generator generator-lambda nil)
+        (ensure-fgen test generator generator-lambda)
         generator))))
 
 (defun compute-test (lambda test-converter)
@@ -206,23 +201,51 @@
                            f)))))
     (res))))
 
-(defmacro precompile-function-generators (&optional system)
-  (let (collect)
-    ;; In single threaded code, only at system build time, and not used after.
-    (maphash (lambda (test fgen)
-                 (when (or (null (fgen-system fgen))
-                           (eq (fgen-system fgen) system))
-                   (when system
-                     (setf (fgen-system fgen) system))
-                   (push `(ensure-fgen
-                           ',test
-                           ',(fgen-gensyms fgen)
-                           (function ,(fgen-generator-lambda fgen))
-                           ',(fgen-generator-lambda fgen)
-                           ',system)
-                         collect)))
-               *fgens*)
-    `(progn ,@collect)))
+;;; A list of the values of FUNCTIONS, which are FUNCTION forms. The code of
+;;; the enclosing toplevel form is not kept with them.
+(defmacro functions-in-one-component (&rest functions)
+  (let ((groups (loop while functions
+                      collect (loop repeat 4
+                                    while functions
+                                    collect (pop functions)))))
+    `(load-time-value
+      (flet ((functions (&aux list)
+               ;; All functions in a component have a stack frame of the same
+               ;; size, so don't pass all of them to LIST, which would need a
+               ;; large one.
+               ,@(loop for group in (reverse groups)
+                       collect `(setq list (list* ,@group list)))
+               list))
+        (declare (notinline functions))
+        (functions)))))
+
+(defmacro precompile-function-generators ()
+  (let ((conses (make-hash-table :test #'equal))
+        groups)
+    (labels ((share (x) ; The tests have most of their conses in common.
+               (if (atom x)
+                   x
+                   (let ((cons (cons (share (car x)) (share (cdr x)))))
+                     (ensure-gethash cons conses cons)))))
+      ;; In single threaded code, only at system build time, and not used after.
+      (maphash (lambda (test fgen)
+                 ;; Functions with the same arguments need stack frames of
+                 ;; about the same size.
+                 (let* ((lambda (fgen-generator-lambda fgen))
+                        (lambda-list (second (second (car (last lambda)))))
+                        (group (assoc lambda-list groups :test #'equal)))
+                   (unless group
+                     (setq group (list lambda-list () ()))
+                     (push group groups))
+                   (push (share test) (second group))
+                   (push `(function ,lambda) (third group))))
+               *fgens*))
+    `(progn
+       ,@(loop for (nil tests functions) in groups
+               collect
+               `(loop for test in ',tests
+                      for generator in (functions-in-one-component ,@functions)
+                      do (ensure-fgen test generator nil))))))
 
 (defstruct (codegen-parms (:conc-name nil)
                           (:constructor make-codegen-parms ())

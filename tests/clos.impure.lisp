@@ -2951,6 +2951,26 @@
       (assert (member '(sb-pcl::emf backtrace-rest)
                       (car (backtrace-rest 1 #'names 2)) :test #'equal)))))
 
+;;; Calls of precompiled effective methods don't take much stack.
+(defvar *frame*)
+(defgeneric deep-recursion (n &rest r))
+(defmethod deep-recursion ((n integer) &rest r)
+  (declare (ignore r))
+  (cond ((= n 0)
+         (setq *frame* (sb-sys:sap-int (sb-vm::current-fp)))
+         0)
+        (t
+         (1+ (deep-recursion (1- n))))))
+(defmethod deep-recursion :after ((n integer) &rest r)
+  (declare (ignore r)))
+(with-test (:name (:effective-method :stack-use))
+  (flet ((frame (n)
+           (assert (= (deep-recursion n) n))
+           *frame*))
+    (frame 1)
+    (assert (< (/ (abs (- (frame 110) (frame 10))) 100 sb-vm:n-word-bytes)
+               50))))
+
 (with-test (:name :walking-long-progn)
   (eval `(defmethod ,(gensym) ()
            (macrolet ((gen (n)
