@@ -95,10 +95,11 @@ guaranteed to never be modified, so it can be put in read-only storage."
               ;;  (LET ((X 3)) (MACROLET ((M () (HAIR))) (LOAD-TIME-VALUE (THING)))
               ;; can make use of M. We choose to say that it can't.
               (let ((value (handler-case
-                               ;; Pass T for the EPHEMERAL flag.
-                               (eval-with-compile-in-lexenv form
-                                                            (make-null-lexenv)
-                                                            nil nil t)
+                               (if (symbolp form)
+                                   (eval form)
+                                   ;; Pass T for the EPHEMERAL flag.
+                                   (eval-with-compile-in-lexenv
+                                    form (make-null-lexenv) nil nil t))
                              (error (condition)
                                (compiler-error "(during EVAL of LOAD-TIME-VALUE)~%~A"
                                                condition)))))
