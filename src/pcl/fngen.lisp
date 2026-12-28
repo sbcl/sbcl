@@ -227,10 +227,6 @@
 (defstruct (codegen-parms (:conc-name nil)
                           (:constructor make-codegen-parms ())
                           (:predicate nil))
-  ;; If this is NIL, then the whole mechanism for caching dfun constructors is
-  ;; turned off. The only time that makes sense is when debugging LAP code.
-  (enable-dfun-constructor-caching t)
-  (raise-metatypes-to-class-p t)
   ;; Should PCL call compile at runtime to optimize cache functions?
   (optimize-cache-functions-p t)
   ;;

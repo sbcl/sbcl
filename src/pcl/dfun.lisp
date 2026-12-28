@@ -85,19 +85,9 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
 ;;;   (<args> <constructor> <system>).
 (define-load-time-global *dfun-constructors* ())
 
-(defun show-dfun-constructors ()
-  (format t "~&DFUN constructor caching is ~A."
-          (if (enable-dfun-constructor-caching *codegen-parms*) "enabled" "disabled"))
-  (dolist (generator-entry *dfun-constructors*)
-    (dolist (args-entry (cdr generator-entry))
-      (format t "~&~S ~S"
-              (cons (car generator-entry) (caar args-entry))
-              (caddr args-entry)))))
-
 (defun get-dfun-constructor (generator &rest args)
-  (when (and (raise-metatypes-to-class-p *codegen-parms*)
-             (member generator '(emit-checking emit-caching
-                                 emit-in-checking-cache-p emit-constant-value)))
+  (when (member generator '(emit-checking emit-caching
+                            emit-in-checking-cache-p emit-constant-value))
     (setq args (cons (mapcar (lambda (mt)
                                (if (eq mt t)
                                    mt
@@ -106,18 +96,16 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
                      (cdr args))))
   (let* ((generator-entry (assq generator *dfun-constructors*))
          (args-entry (assoc args (cdr generator-entry) :test #'equal)))
-    (if (not (enable-dfun-constructor-caching *codegen-parms*))
-        (apply (fdefinition generator) args)
-        (or (cadr args-entry)
-            (multiple-value-bind (new not-best-p)
-                (apply (symbol-function generator) args)
-              (let ((entry (list (copy-list args) new (unless not-best-p 'pcl)
-                                 not-best-p)))
-                (if generator-entry
-                    (push entry (cdr generator-entry))
-                    (push (list generator entry)
-                          *dfun-constructors*)))
-              (values new not-best-p))))))
+    (or (cadr args-entry)
+        (multiple-value-bind (new not-best-p)
+            (apply (symbol-function generator) args)
+          (let ((entry (list (copy-list args) new (unless not-best-p 'pcl)
+                             not-best-p)))
+            (if generator-entry
+                (push entry (cdr generator-entry))
+                (push (list generator entry)
+                      *dfun-constructors*)))
+          (values new not-best-p)))))
 
 (defun load-precompiled-dfun-constructor (generator args system constructor)
   (let* ((generator-entry (assq generator *dfun-constructors*))
