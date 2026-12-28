@@ -1094,7 +1094,10 @@ initialize_lisp(int argc, char *argv[], char *envp[])
         = load_core_file(core_string, embedded_core_offset, merge_core_pages);
     if (!initfun.lispfun) lose("couldn't find initial function");
 
-#if defined(SVR4) || defined(__linux__) || defined(__NetBSD__) || defined(__HAIKU__)
+    // Linux is not listed, because its C libraries load the time zone by
+    // themselves at the first conversion to local time, and loading it here is
+    // a noticeable part of the startup time.
+#if defined(SVR4) || defined(__NetBSD__) || defined(__HAIKU__)
     tzset();
 #endif
 
