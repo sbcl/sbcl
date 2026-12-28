@@ -2853,6 +2853,88 @@
   (assert (null (sb-mop:class-direct-subclasses (find-class 'super-class-cycle-forward-referenced-a))))
   (defclass super-class-cycle-forward-referenced-b () ()))
 
+;;; Test that method functions using the METHOD-CALL calling
+;;; convention receive the correct argument list, regardless of the
+;;; generic function's number of required arguments or use of
+;;; &OPTIONAL and &REST.
+(defclass raw-a () ())
+(defclass raw-b (raw-a) ())
+(defclass raw-c () ())
+(with-test (:name :method-functions-taking-lists)
+  (flet ((test (nreq rest-lambda-list counts)
+           (let* ((required (subseq '(a b c d e f g) 0 nreq))
+                  (gf (make-instance 'standard-generic-function
+                                     :name 'raw
+                                     :lambda-list (append required rest-lambda-list))))
+             (dolist (class (if (plusp nreq) '(raw-a raw-b raw-c) '(t)))
+               (let ((class class))
+                 (add-method
+                  gf (make-instance
+                      'standard-method
+                      :lambda-list (append required rest-lambda-list)
+                      :specializers (loop for i below nreq
+                                          collect (find-class (if (= i 0) class t)))
+                      :function (lambda (args next-methods)
+                                  (list class args (length next-methods)))))))
+             (dotimes (i 4)
+               (dolist (class (if (plusp nreq) '(raw-a raw-b raw-c) '(t)))
+                 (dolist (count counts)
+                   (let ((args (loop for i below (+ nreq count)
+                                     collect (if (and (= i 0) (plusp nreq))
+                                                 (make-instance class)
+                                                 i))))
+                     (assert (equal (apply gf args)
+                                    (list class args
+                                          (if (eq class 'raw-b) 1 0)))))))))))
+    (dotimes (nreq 8)
+      (test nreq '() '(0))
+      (test nreq '(&optional x) '(0 1))
+      (test nreq '(&rest x) '(0 1 2 3 4 10)))))
+
+;;; Test that METHOD-CALL argument passing also works with EQL
+;;; specializers, including generic functions with optional and rest
+;;; arguments.
+(with-test (:name (:method-functions-taking-lists :default))
+  (dolist (lambda-list '((a) (a b c d) (a &rest r)))
+    (let ((gf (make-instance 'standard-generic-function
+                             :name 'raw :lambda-list lambda-list))
+          (nreq (or (position '&rest lambda-list) (length lambda-list))))
+      (add-method gf (make-instance 'standard-method
+                                    :lambda-list lambda-list
+                                    :specializers (loop repeat nreq collect (find-class t))
+                                    :function (lambda (args next-methods)
+                                                (assert (null next-methods))
+                                                args)))
+      (dotimes (i 5)
+        (dolist (args (if (find '&rest lambda-list) '((1) (1 2) (1 2 3 4 5)) (list (subseq '(1 2 3 4) 0 nreq))))
+          (assert (equal (apply gf args) args)))))))
+
+(with-test (:name (:method-functions-taking-lists :eql))
+  (dolist (lambda-list '((a) (a b c d) (a b c d e) (a &optional b) (a &rest r)))
+    (let ((gf (make-instance 'standard-generic-function
+                             :name 'raw :lambda-list lambda-list))
+          (nreq (or (position-if (lambda (x) (find x '(&optional &rest))) lambda-list)
+                    (length lambda-list))))
+      (dolist (key '(1 k t))
+        (let ((key key))
+          (add-method gf (make-instance
+                          'standard-method
+                          :lambda-list lambda-list
+                          :specializers (cons (if (eq key t)
+                                                  (find-class t)
+                                                  (sb-mop:intern-eql-specializer key))
+                                              (loop repeat (1- nreq) collect (find-class t)))
+                          :function (lambda (args next-methods)
+                                      (list* key (length next-methods) args))))))
+      (dotimes (i 4)
+        (dolist (extra (if (= nreq (length lambda-list)) '(()) '(() (x))))
+          (dolist (key '(1 k other))
+            (let ((args (cons key (append (loop repeat (1- nreq) collect 'arg) extra))))
+              (assert (equal (apply gf args)
+                             (if (eq key 'other)
+                                 (list* t 0 args)
+                                 (list* key 1 args)))))))))))
+
 (with-test (:name :walking-long-progn)
   (eval `(defmethod ,(gensym) ()
            (macrolet ((gen (n)

@@ -1066,8 +1066,10 @@
                                  nkeys wrappers classes metatypes)))
                  (when (and %wrappers (not (probe-cache cache %wrappers)))
                    (let ((value (cond ((eq valuep t)
-                                       (sdfun-for-caching generic-function
-                                                          classes))
+                                       (fast-emf
+                                        (sdfun-for-caching generic-function
+                                                           classes)
+                                        generic-function))
                                       ((eq valuep :constant-value)
                                        (value-for-caching generic-function
                                                           classes)))))

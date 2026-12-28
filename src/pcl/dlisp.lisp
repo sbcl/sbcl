@@ -58,31 +58,33 @@
         (nconc required '(&rest .rest.))
         required)))
 
-(defun make-dlap-lambda-list (nargs applyp)
-  (let ((required (make-dfun-required-args nargs)))
-    (if applyp
-        (values (sys-tlab-append2 required '(&rest .rest.))
-                required
-                '((sb-c::%rest-list .rest.))
-                '(.rest.))
-        (values required required nil nil))))
-
+;;; EMF-TYPE describes what is known about the effective method
+;;; function: FAST-METHOD-CALL when its type is known, or DFUN when it
+;;; comes from FAST-EMF and may still be either a METHOD-CALL or
+;;; FAST-METHOD-CALL.
 (defun make-emf-call (nargs applyp fn-variable &optional emf-type)
-  (let ((required (make-dfun-required-args nargs)))
-    `(,(if (eq emf-type 'fast-method-call)
-           'invoke-effective-method-function-fast
-           'invoke-effective-method-function)
-       ,fn-variable
-       ,applyp
-       :required-args ,required
-       ;; INVOKE-EFFECTIVE-METHOD-FUNCTION will decide whether to use
-       ;; the :REST-ARG version or the :MORE-ARG version depending on
-       ;; the type of the EMF.
-       :rest-arg ,(if applyp
-                      '((sb-c::%rest-list .rest.))
-                      nil)
-       :more-arg ,(when applyp
-                    '(.rest.)))))
+  (let* ((required (make-dfun-required-args nargs))
+         (rest-arg (when applyp '((sb-c::%rest-list .rest.))))
+         (call `(,(if (member emf-type '(fast-method-call dfun))
+                      'invoke-effective-method-function-fast
+                      'invoke-effective-method-function)
+                 ,fn-variable
+                 ,applyp
+                 :required-args ,required
+                 ;; INVOKE-EFFECTIVE-METHOD-FUNCTION will decide whether to use
+                 ;; the :REST-ARG version or the :MORE-ARG version depending on
+                 ;; the type of the EMF.
+                 :rest-arg ,rest-arg
+                 :more-arg ,(when applyp '(.rest.)))))
+    (if (and (eq emf-type 'dfun) (dfun-calls-method-calls-p nargs applyp))
+        `(if (method-call-p (truly-the (or fast-method-call method-call)
+                                       ,fn-variable))
+             (let ((method-call (truly-the method-call ,fn-variable)))
+               (funcall (method-call-function method-call)
+                        (list* ,@required ,@(or rest-arg '(nil)))
+                        (car (method-call-call-method-args method-call))))
+             ,call)
+        call)))
 
 (defun make-fast-method-call-lambda-list (nargs applyp)
   (list* '.pv. '.next-method-call. (make-dfun-lambda-list nargs applyp)))
@@ -164,15 +166,9 @@
     (when (and (null *precompiling-lap*) *emit-function-p*)
       (return-from emit-default-only
         (emit-default-only-function metatypes applyp))))
-  (multiple-value-bind (lambda-list args rest-arg more-arg)
-      (make-dlap-lambda-list (length metatypes) applyp)
-    (generating-lisp '(emf)
-                     lambda-list
-                     `(invoke-effective-method-function emf
-                                                        ,applyp
-                                                        :required-args ,args
-                                                        :more-arg ,more-arg
-                                                        :rest-arg ,rest-arg))))
+  (generating-lisp '(emf)
+                   (make-dfun-lambda-list (length metatypes) applyp)
+                   (make-emf-call (length metatypes) applyp 'emf 'dfun)))
 
 ;;; --------------------------------
 
@@ -332,20 +328,16 @@
       (return-from emit-checking-or-caching
         (emit-checking-or-caching-function
          cached-emf-p return-value-p metatypes applyp))))
-  (multiple-value-bind (lambda-list args rest-arg more-arg)
-      (make-dlap-lambda-list (length metatypes) applyp)
+  (let* ((nargs (length metatypes))
+         (args (make-dfun-required-args nargs)))
     (generating-lisp
      `(cache ,@(unless cached-emf-p '(emf)) miss-fn)
-     lambda-list
+     (make-dfun-lambda-list nargs applyp)
      `(let (,@(when cached-emf-p '(emf)))
         ,(emit-dlap 'cache args metatypes
                     (if return-value-p
                         (if cached-emf-p 'emf t)
-                        `(invoke-effective-method-function
-                          emf ,applyp
-                          :required-args ,args
-                          :more-arg ,more-arg
-                          :rest-arg ,rest-arg))
+                        (make-emf-call nargs applyp 'emf 'dfun))
                     (emit-miss 'miss-fn args applyp)
                     (when cached-emf-p 'emf))))))
 

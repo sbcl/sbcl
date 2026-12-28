@@ -1599,6 +1599,57 @@ bootstrapping.
      (apply emf args))))
 
 
+;;; For generic functions with 1-4 required arguments and no &REST,
+;;; convert METHOD-CALLs to FAST-METHOD-CALLs so that dfuns can invoke
+;;; them without checking their type on every call. For other argument
+;;; counts, retain METHOD-CALLs when possible, since unpacking the
+;;; arguments for a FAST-METHOD-CALL can cost more than the type
+;;; check.
+(defun dfun-calls-method-calls-p (nreq applyp)
+  (or applyp (not (<= 1 nreq 4))))
+
+;;; Return an EMF in a form that a dfun for GENERIC-FUNCTION can invoke
+;;; efficiently, wrapping METHOD-CALLs in FAST-METHOD-CALLs when beneficial.
+(defun fast-emf (emf generic-function)
+  (declare #.*optimize-speed*)
+  (flet ((wrap (function pv next-method-call)
+           (make-fast-method-call :function function :pv pv
+                                  :next-method-call next-method-call
+                                  :arg-info '(0 . t))))
+    (typecase emf
+      (fast-method-call emf)
+      (method-call
+       (multiple-value-bind (nreq applyp) (get-generic-fun-info generic-function)
+         (let ((function (method-call-function emf))
+               (cm-args (method-call-call-method-args emf)))
+           (cond ((not (singleton-p cm-args))
+                  (wrap (lambda (function cm-args &rest args)
+                          (declare (function function))
+                          (apply function args cm-args))
+                        function cm-args))
+                 ((dfun-calls-method-calls-p nreq applyp) emf)
+                 (t
+                  (wrap (macrolet ((args-case (&rest cases)
+                                     `(ecase nreq
+                                        ,@(loop for (n . args) in cases
+                                                collect
+                                                `(,n (lambda (function next ,@args)
+                                                       (declare (function function))
+                                                       (funcall function (list ,@args)
+                                                                next)))))))
+                          (args-case (1 a) (2 a b) (3 a b c) (4 a b c d)))
+                        function (car cm-args)))))))
+      (function
+       (wrap (lambda (function ignore &rest args)
+               (declare (function function) (ignore ignore))
+               (apply function args))
+             emf nil))
+      (t
+       (wrap (lambda (emf ignore &rest args)
+               (declare (ignore ignore))
+               (invoke-emf emf args))
+             emf nil)))))
+
 (defmacro fast-call-next-method-body ((args next-method-call rest-arg) method-cell)
   `(if ,next-method-call
        (invoke-narrow-effective-method-function

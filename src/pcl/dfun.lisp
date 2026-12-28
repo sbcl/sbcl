@@ -433,7 +433,7 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
         (let ((dfun-info (default-method-only-dfun-info)))
           (values
            (let* ((constructor (get-dfun-constructor 'emit-default-only metatypes applyp))
-                  (fun (funcall constructor function))
+                  (fun (funcall constructor (fast-emf function generic-function)))
                   (name (generic-function-name generic-function)))
              (set-fun-name fun `(default-only ,name))
              fun)
@@ -444,7 +444,7 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
           (values
            (funcall (get-dfun-constructor 'emit-checking metatypes applyp)
                     cache
-                    function
+                    (fast-emf function generic-function)
                     (lambda (&rest args)
                       (checking-miss generic-function args dfun-info)))
            cache
@@ -985,7 +985,8 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
     (dfun-miss (generic-function args wrappers invalidp emf nil nil t)
       (cond (invalidp)
             (t
-             (let ((ncache (fill-cache ocache wrappers emf)))
+             (let ((ncache (fill-cache ocache wrappers
+                                       (fast-emf emf generic-function))))
                (unless (eq ncache ocache)
                  (dfun-update generic-function
                               #'make-caching-dfun ncache))))))))
