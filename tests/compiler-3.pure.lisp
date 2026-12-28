@@ -1851,3 +1851,62 @@
           (declare (fixnum i))
           (when (zerop i)
             (f n)))))))
+
+(with-test (:name (:mv-bind-to-let :exit))
+  (checked-compile-and-assert
+      ()
+      `(lambda (x)
+         (multiple-value-bind (a b)
+             (block b
+               (when (cdddr x)
+                 (return-from b (every #'identity (cdr x))))
+               (values 4 (cadr x) 1))
+           (declare (ignore a))
+           b))
+    (('(7 8 9)) 8)
+    (('(7 8 9 10)) nil))
+  (checked-compile-and-assert
+      ()
+      `(lambda (x)
+         (multiple-value-bind (a b c)
+             (block b
+               (when (cadr x)
+                 (return-from b (every #'identity (cdr x))))
+               (values 1 2 3 4))
+           (declare (ignore a))
+           (list b c)))
+    (('(5 nil t)) '(2 3))
+    (('(5 t t)) '(nil nil)))
+  (checked-compile-and-assert
+      (:optimize :safe)
+      `(lambda (x)
+         (nth-value 1
+                    (block nil
+                      (labels ((g (k)
+                                 (if (zerop k)
+                                     (return (the fixnum (car x)))
+                                     (g (1- k)))))
+                        (when (cadr x) (g 1))
+                        (when (caddr x) (g 2)))
+                      (values 1 2))))
+    (('(5 t)) nil)
+    (('(5 nil)) 2))
+  (checked-compile
+   `(lambda (f)
+      (nth-value 1 (block b (funcall f (lambda () (return-from b 7))) (values)))))
+  (checked-compile
+   `(lambda (x d f)
+      (multiple-value-call #'list
+        (multiple-value-bind (p q)
+            (multiple-value-bind (a b c)
+                (block b
+                  (unless x (return-from b (values 1 2)))
+                  (block c (funcall f (lambda () (return-from b))) d))
+              (declare (ignore a))
+              (values c b))
+          (declare (ignore p))
+          q)
+        (multiple-value-bind (a b)
+            (block c (funcall f (lambda () (return-from c))) (values 1 2))
+          (declare (ignore a))
+          b)))))
