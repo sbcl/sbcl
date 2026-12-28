@@ -15,22 +15,27 @@
 
 (declaim (inline dynamic-usage))
 (defun dynamic-usage ()
-  (extern-alien "bytes_allocated" size-t))
+  (truly-the (integer 0 #.sb-vm::max-dynamic-space-size)
+             (extern-alien "bytes_allocated" size-t)))
 
 (defun static-space-usage ()
-  (- (sap-int sb-vm:*static-space-free-pointer*) sb-vm:static-space-start))
+  (truly-the fixnum
+             (- (sap-int sb-vm:*static-space-free-pointer*) sb-vm:static-space-start)))
 
 (defun read-only-space-usage ()
-  (- (sap-int sb-vm:*read-only-space-free-pointer*) sb-vm:read-only-space-start))
+  (truly-the fixnum
+             (- (sap-int sb-vm:*read-only-space-free-pointer*) sb-vm:read-only-space-start)))
 
 (defun control-stack-usage ()
-  #-stack-grows-downward-not-upward
-  (sap- (control-stack-pointer-sap) (descriptor-sap sb-vm:*control-stack-start*))
-  #+stack-grows-downward-not-upward
-  (sap- (descriptor-sap sb-vm:*control-stack-end*) (control-stack-pointer-sap)))
+  (truly-the fixnum ;; can't be that big
+             #-stack-grows-downward-not-upward
+             (sap- (control-stack-pointer-sap) (descriptor-sap sb-vm:*control-stack-start*))
+             #+stack-grows-downward-not-upward
+             (sap- (descriptor-sap sb-vm:*control-stack-end*) (control-stack-pointer-sap))))
 
 (defun binding-stack-usage ()
-  (sap- (binding-stack-pointer-sap) (descriptor-sap sb-vm:*binding-stack-start*)))
+  (truly-the fixnum
+             (sap- (binding-stack-pointer-sap) (descriptor-sap sb-vm:*binding-stack-start*))))
 
 ;;;; GET-BYTES-CONSED
 
@@ -93,7 +98,8 @@ run in any thread.")
 (declaim (inline dynamic-space-size))
 (defun dynamic-space-size ()
   "Size of the dynamic space in bytes."
-  (extern-alien "dynamic_space_size" size-t))
+  (truly-the (integer 0 #.sb-vm::max-dynamic-space-size)
+             (extern-alien "dynamic_space_size" size-t)))
 
 ;;;; SUB-GC
 
@@ -321,7 +327,8 @@ On GENCGC platforms this is the nursery size, and defaults to 5% of dynamic
 space size.
 
 Note that currently, changes to this value are lost when saving core."
-  (extern-alien "bytes_consed_between_gcs" size-t))
+  (truly-the (and fixnum unsigned-byte)
+             (extern-alien "bytes_consed_between_gcs" size-t)))
 
 (defun (setf bytes-consed-between-gcs) (val)
   (declare (type (and fixnum unsigned-byte) val))
