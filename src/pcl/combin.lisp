@@ -271,12 +271,7 @@
              ;; Otherwise the METHOD-COMBINATION slot is not bound.
              (let ((combin (generic-function-method-combination gf)))
                (and (long-method-combination-p combin)
-                    (long-method-combination-args-lambda-list combin)))))
-          ;; FIXME: this name in the lambda almost completely defeats
-          ;; the fngen cache when compiling method combinations
-          ;; since no two expressions will be EQUAL. Perhaps we should
-          ;; teach fngen to remove the name?
-          (name `(emf ,(generic-function-name gf))))
+                    (long-method-combination-args-lambda-list combin))))))
       (cond
         (mc-args-p
          (let* ((required (make-dfun-required-args nreq))
@@ -284,14 +279,14 @@
                              `(list* ,@required (sb-c::%rest-list .rest.))
                              `(list ,@required))))
            `(lambda ,ll
-              (declare (sb-c::lambda-debug-name ,name))
+              (declare (optimize (sb-c::store-closure-debug-pointer 3)))
               (declare (ignore .pv. .next-method-call.))
               (let ((.gf-args. ,gf-args))
                 (declare (ignorable .gf-args.))
                 ,effective-method))))
         (t
          `(lambda ,ll
-            (declare (sb-c::lambda-debug-name ,name))
+            (declare (optimize (sb-c::store-closure-debug-pointer 3)))
             (declare (ignore .pv. .next-method-call.))
             (declare (ignorable ,@(make-dfun-required-args nreq)
                                 ,@(when applyp '(.rest.))))
@@ -412,7 +407,9 @@
                          (t constant)))))
             (let ((fun (apply cfunction
                               (mapcar #'compute-constant constants))))
-              (set-fun-name fun `(combined-method ,name))
+              ;; Generic functions of the same shape share the code, so
+              ;; the name goes on the closure, for backtraces to show.
+              (setq fun (set-fun-name fun `(emf ,name)))
               (make-fast-method-call :function (maybe-trace-method generic-function nil fun t)
                                      :arg-info arg-info))))))))
 

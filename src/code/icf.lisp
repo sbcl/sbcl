@@ -254,9 +254,6 @@
                      ;; Perhaps we should recognize certain common idioms
                      ;; at compile-time, and give back a known function?
                      '(sb-pcl::fast-method
-                       ;; This next one suggests that PCL isn't doing
-                       ;; a good enough job of using FNGEN.
-                       sb-pcl::emf
                        sb-c::vop
                        sb-c::deftransform
                        :source-transform))))))

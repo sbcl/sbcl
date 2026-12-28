@@ -2935,11 +2935,60 @@
                                  (list* t 0 args)
                                  (list* key 1 args)))))))))))
 
+;;; Effective methods show the name of their generic function in backtraces.
+(defgeneric backtrace-fixed (x f))
+(defgeneric backtrace-rest (x f &rest rest))
+(defmethod backtrace-fixed ((x integer) f) (funcall f))
+(defmethod backtrace-fixed :before ((x fixnum) f) f)
+(defmethod backtrace-rest ((x integer) f &rest rest) (cons (funcall f) rest))
+(defmethod backtrace-rest :before ((x fixnum) f &rest rest) (list f rest))
+(with-test (:name (:effective-method :backtrace))
+  (flet ((names ()
+           (mapcar #'car (sb-debug:list-backtrace))))
+    (dotimes (i 3)
+      (assert (member '(sb-pcl::emf backtrace-fixed)
+                      (backtrace-fixed 1 #'names) :test #'equal))
+      (assert (member '(sb-pcl::emf backtrace-rest)
+                      (car (backtrace-rest 1 #'names 2)) :test #'equal)))))
+
 (with-test (:name :walking-long-progn)
   (eval `(defmethod ,(gensym) ()
            (macrolet ((gen (n)
                         `(progn ,@(make-list n :initial-element 1))))
              (gen 100000)))))
+
+;;; Effective methods of the same shape share their code, each with its
+;;; own name. The AND closures are copied to hold the name.
+(defclass emf-shape () ())
+(defclass emf-shape-sub (emf-shape) ())
+(macrolet ((def (&rest names)
+             `(progn
+                ,@(loop for name in names
+                        collect `(defgeneric ,name (x)
+                                   (:method ((x emf-shape)) x)
+                                   (:method :before ((x emf-shape)) nil))
+                        collect `(defgeneric ,(sb-int:symbolicate name "-KEY") (x &key)
+                                   (:method ((x emf-shape) &key k) k)
+                                   (:method :after ((x emf-shape) &key) nil))
+                        collect `(defgeneric ,(sb-int:symbolicate name "-AND") (x)
+                                   (:method-combination and)
+                                   (:method and ((x emf-shape)) t)
+                                   (:method and ((x emf-shape-sub)) x))))))
+  (def emf-shape-1 emf-shape-2 emf-shape-3))
+
+(with-test (:name (:effective-method :shared-code))
+  (flet ((emf-fun (gf)
+           (sb-pcl::fast-method-call-function
+            (sb-pcl::get-effective-method-function
+             gf (sb-mop:compute-applicable-methods-using-classes
+                 gf (list (find-class 'emf-shape-sub)))))))
+    (dolist (names '((emf-shape-1 emf-shape-2 emf-shape-3)
+                     (emf-shape-1-key emf-shape-2-key emf-shape-3-key)
+                     (emf-shape-1-and emf-shape-2-and emf-shape-3-and)))
+      (let ((funs (mapcar (lambda (name) (emf-fun (fdefinition name))) names)))
+        (assert (= 1 (length (remove-duplicates (mapcar #'sb-kernel:%closure-fun funs)))))
+        (assert (equal (mapcar #'sb-kernel:%fun-name funs)
+                       (mapcar (lambda (name) `(sb-pcl::emf ,name)) names)))))))
 
 ;;; Accessor generic functions with common dispatch configurations
 ;;; should not require PCL compilation.
