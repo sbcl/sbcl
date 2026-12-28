@@ -605,7 +605,22 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
       ||#
       ;; This uses improved dispatch-dfun-cost below
       (let ((cdc  (caching-dfun-cost gf))) ; fast
-        (> cdc (dispatch-dfun-cost gf cdc))))))
+        (and (every (lambda (method)
+                      (every (lambda (specl)
+                               (or (not (classp specl))
+                                   (> cdc (class-typep-cost specl))))
+                             (method-specializers method)))
+                    (generic-function-methods gf))
+             (> cdc (dispatch-dfun-cost gf cdc)))))))
+
+(defun class-typep-cost (class)
+  (let ((mcpl (class-precedence-list (class-of class)))
+        (costs *codegen-parms*))
+    (cond ((memq *the-class-system-class* mcpl)
+           (system-typep-cost costs))
+          ((memq *the-class-structure-class* mcpl)
+           (structure-typep-cost costs))
+          (t (non-system-typep-cost costs)))))
 
 ;;; According to comments in the original CMUCL version of PCL,
 ;;; the cost LIMIT is important to cut off exponential growth for
@@ -620,14 +635,7 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
      (declare (ignore position))
      (let* ((type-test-cost
              (if (eq 'class (car type))
-                 (let* ((metaclass (class-of (cadr type)))
-                        (mcpl (class-precedence-list metaclass))
-                        (costs *codegen-parms*))
-                   (cond ((memq *the-class-system-class* mcpl)
-                          (system-typep-cost costs))
-                         ((memq *the-class-structure-class* mcpl)
-                          (structure-typep-cost costs))
-                         (t (non-system-typep-cost costs))))
+                 (class-typep-cost (cadr type))
                  0))
             (max-cost-so-far
              (+ (max true-value false-value) type-test-cost)))
