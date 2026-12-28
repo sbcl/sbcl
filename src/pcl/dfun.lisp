@@ -82,8 +82,16 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
 ;;; an alist in which each entry is of the form
 ;;;   (<generator> . (<subentry> ...)).
 ;;; Each subentry is of the form
-;;;   (<args> <constructor> <system>).
+;;;   (<args> <constructor>).
 (define-load-time-global *dfun-constructors* ())
+
+(defun add-dfun-constructor (generator args constructor)
+  (let ((generator-entry (assq generator *dfun-constructors*)))
+    (unless (assoc args (cdr generator-entry) :test #'equal)
+      (let ((entry (list args constructor)))
+        (if generator-entry
+            (push entry (cdr generator-entry))
+            (push (list generator entry) *dfun-constructors*))))))
 
 (defun get-dfun-constructor (generator &rest args)
   (when (member generator '(emit-checking emit-caching
@@ -97,64 +105,21 @@ Except see also BREAK-VICIOUS-METACIRCLE.  -- CSR, 2003-05-28
   (let* ((generator-entry (assq generator *dfun-constructors*))
          (args-entry (assoc args (cdr generator-entry) :test #'equal)))
     (or (cadr args-entry)
-        (multiple-value-bind (new not-best-p)
-            (apply (symbol-function generator) args)
-          (let ((entry (list (copy-list args) new (unless not-best-p 'pcl)
-                             not-best-p)))
-            (if generator-entry
-                (push entry (cdr generator-entry))
-                (push (list generator entry)
-                      *dfun-constructors*)))
-          (values new not-best-p)))))
+        (let ((new (apply (symbol-function generator) args)))
+          (add-dfun-constructor generator (copy-list args) new)
+          new))))
 
-(defun load-precompiled-dfun-constructor (generator args system constructor)
-  (let* ((generator-entry (assq generator *dfun-constructors*))
-         (args-entry (assoc args (cdr generator-entry) :test #'equal)))
-    (if args-entry
-        (when (fourth args-entry)
-          (let* ((dfun-type (case generator
-                              (emit-checking 'checking)
-                              (emit-caching 'caching)
-                              (emit-constant-value 'constant-value)
-                              (emit-default-only 'default-method-only)))
-                 (metatypes (car args))
-                 (gfs (when dfun-type (gfs-of-type dfun-type))))
-            (dolist (gf gfs)
-              (when (and (equal metatypes
-                                (arg-info-metatypes (gf-arg-info gf)))
-                         (let ((gf-name (generic-function-name gf)))
-                           (and (not (eq gf-name 'slot-value-using-class))
-                                (not (equal gf-name
-                                            '(setf slot-value-using-class)))
-                                (not (eq gf-name 'slot-boundp-using-class))
-                                (not (eq gf-name 'slot-makunbound-using-class)))))
-                (update-dfun gf)))
-            (setf (second args-entry) constructor)
-            (setf (third args-entry) system)
-            (setf (fourth args-entry) nil)))
-        (let ((entry (list args constructor system nil)))
-          (if generator-entry
-              (push entry (cdr generator-entry))
-              (push (list generator entry) *dfun-constructors*))))))
-
-(defmacro precompile-dfun-constructors (&optional system)
+;;; Put constructors for SHAPES, a list of (<generator> . <args>), in the
+;;; fasl.
+(defmacro precompile-dfun-constructors (shapes)
   (let ((*precompiling-lap* t))
-    `(progn
-       ,@(let (collect)
-           (dolist (generator-entry *dfun-constructors*)
-             (dolist (args-entry (cdr generator-entry))
-               (when (or (null (caddr args-entry))
-                         (eq (caddr args-entry) system))
-                 (when system (setf (caddr args-entry) system))
-                 (push `(load-precompiled-dfun-constructor
-                         ',(car generator-entry)
-                         ',(car args-entry)
-                         ',system
-                         ,(apply (fdefinition (car generator-entry))
-                                 (car args-entry)))
-                       collect))))
-           (nreverse collect)))))
-
+    `(loop for (generator . args) in ',shapes
+           for constructor
+             in (functions-in-one-component
+                 ,@(loop for (generator . args) in shapes
+                         collect (apply generator args)))
+           do (add-dfun-constructor generator args constructor))))
+
 ;;; Standardized class slot access: when trying to break vicious
 ;;; metacircles, we need a way to get at the values of slots of some
 ;;; standard classes without going through the whole meta machinery,

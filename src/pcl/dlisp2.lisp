@@ -60,9 +60,8 @@
 ;;;; is true, which it currently _always_ is.
 
 (defun emit-checking-or-caching-function (cached-emf-p return-value-p metatypes applyp)
-  (values (emit-checking-or-caching-function-preliminary
-           cached-emf-p return-value-p metatypes applyp)
-          t))
+  (emit-checking-or-caching-function-preliminary
+   cached-emf-p return-value-p metatypes applyp))
 
 (defun emit-checking-or-caching-function-preliminary
     (cached-emf-p return-value-p metatypes applyp)
@@ -102,7 +101,6 @@
 
 (defun emit-default-only-function (metatypes applyp)
   (declare (ignore metatypes applyp))
-  (values (lambda (emf)
-            (lambda (&rest args)
-              (invoke-emf emf args)))
-          t))
+  (lambda (emf)
+    (lambda (&rest args)
+      (invoke-emf emf args))))

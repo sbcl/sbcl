@@ -182,10 +182,9 @@
                        (let () ; What is this LET doing?
                          (declare #.*optimize-speed*)
                          ,form)))))
-    (values (if *precompiling-lap*
-                `#',lambda
-                (pcl-compile lambda :safe))
-            nil)))
+    (if *precompiling-lap*
+        `#',lambda
+        (pcl-compile lambda :safe))))
 
 ;;; note on implementation for CMU 17 and later (including SBCL):
 ;;; Since STD-INSTANCE-P is weakened, that branch may run on non-PCL
@@ -336,8 +335,7 @@
                                           metatypes
                                           applyp)
   (let ((*precompiling-lap* t))
-    (values
-     (emit-checking-or-caching cached-emf-p return-value-p metatypes applyp))))
+    (emit-checking-or-caching cached-emf-p return-value-p metatypes applyp)))
 
 (defun emit-dlap (cache-var args metatypes hit-form miss-form value-var
                   &optional slot-vars)

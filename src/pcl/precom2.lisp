@@ -23,14 +23,10 @@
 
 (in-package "SB-PCL")
 
-(macrolet ((precompile-random-code-segments (&optional system)
-             `(progn
-                (eval-when (:compile-toplevel)
-                  (update-dispatch-dfuns))
-                (precompile-function-generators)
-                (precompile-dfun-constructors ,system)
-                (precompile-ctors))))
-  (precompile-random-code-segments pcl))
+(eval-when (:compile-toplevel)
+  (update-dispatch-dfuns))
+(precompile-function-generators)
+(precompile-ctors)
 
 (push '("SB-PCL" *built-in-classes*) *!removable-symbols*)
 

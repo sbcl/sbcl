@@ -3046,3 +3046,59 @@
            (assert (eql (precompiled-x object) i))
            (setf (precompiled-y object) (- i))
            (assert (eql (precompiled-y object) (- i)))))))))
+
+;;; Methods on one or two classes at each position of up to four arguments,
+;;; and on three classes.
+(macrolet
+    ((def ()
+       (let (names)
+         (flet ((def (specializers rest)
+                  (let* ((name (intern (format nil "PRECOMPILED~{-~A~}~:[~;-REST~]"
+                                               specializers rest)))
+                         (vars (subseq '(a b c d) 0 (length specializers))))
+                    (push (list name (length vars) rest) names)
+                    `(defgeneric ,name (,@vars ,@(when rest '(&rest rest)))
+                       ,@(loop
+                          for class in (if (find 'c specializers)
+                                           '(precompiled-a precompiled-b)
+                                           '(t))
+                          collect
+                          `(:method (,@(loop for var in vars
+                                             for specializer in specializers
+                                             collect (if (eq specializer 'c)
+                                                         `(,var ,class)
+                                                         var))
+                                     ,@(when rest '(&rest rest)))
+                             (list* ',class ,@vars
+                                    ,(if rest 'rest nil))))))))
+           `(progn
+              ,@(loop for shape in '((t) (t t) (t t t) (t t t t)
+                                     (c) (c t) (t c) (c t t) (t c t) (t t c)
+                                     (c t t t) (t c t t) (t t c t) (t t t c)
+                                     (c c) (c c t) (c t c) (t c c) (c c t t)
+                                     (c c c))
+                      collect (def shape nil))
+              ,@(loop for shape in '((t) (t t) (t t t)
+                                     (c) (c t) (t c) (c t t) (t c t)
+                                     (c t t t) (c c))
+                      collect (def shape t))
+              (defvar *precompiled-shapes* ',names))))))
+  (def))
+
+(with-test (:name (:precompiled :shapes))
+  (let ((a (make-instance 'precompiled-a))
+        (b (make-instance 'precompiled-b))
+        (c (make-instance 'precompiled-c)))
+    (call-without-pcl-compile
+     (lambda ()
+       (loop
+        for (name nreq rest) in *precompiled-shapes*
+        for default-only-p = (not (find #\C (subseq (string name) 12)))
+        do (loop
+            for (object class) in `((,a precompiled-a) (,b precompiled-b)
+                                    (,c precompiled-b) (,a precompiled-a))
+            for args = (make-list nreq :initial-element object)
+            do (dolist (more (if rest '(() (1) (1 2) (1 2 3)) '(())))
+                 (assert (equal (apply name (append args more))
+                                (cons (if default-only-p t class)
+                                      (append args more)))))))))))
