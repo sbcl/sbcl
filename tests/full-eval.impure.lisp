@@ -177,3 +177,9 @@
                                     (integer mv))
                            (multiple-value-list mv))))
                  '(1 2))))
+
+(with-test (:name :with-alien)
+  (assert (equal (eval '(with-alien ((x int 5) (y double 2d0))
+                         (setf x (+ x 1))
+                         (list x (deref (addr x)) y)))
+                 '(6 6 2d0))))

@@ -636,8 +636,11 @@ null byte."
 ;;;; accessing local aliens
 
 (defun make-local-alien (info)
-  (let* ((alien (eval `(make-alien ,(local-alien-info-type info))))
-         (alien-sap (alien-sap alien)))
+  ;; Without the compiler, every local alien is in memory.
+  (setf (local-alien-info-force-to-memory-p info) t)
+  (let* ((type (local-alien-info-type info))
+         (alien-sap (%make-alien (ceiling (alien-type-bits type) 8)))
+         (alien (%sap-alien alien-sap (make-alien-pointer-type :to type))))
     (finalize
      alien
      (lambda ()
