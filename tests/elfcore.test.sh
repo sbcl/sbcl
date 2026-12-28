@@ -97,6 +97,23 @@ $SBCL_PWD/../src/runtime/shrinkwrap-sbcl --disable-debugger --no-sysinit --no-us
 #+x86-64 (assert (search "; QUERY-READ-CHAR" (asm-string)))
 (assert (eq (let ((*query-io* (make-broadcast-stream))) (y-or-n-p)) t))
 (format t "~&Function redef OK~%")
+
+;; Undoing static linkage looked at code which other threads were allocating
+(let* ((stop nil)
+       (threads (loop repeat 3
+                      collect (sb-thread:make-thread
+                               (lambda ()
+                                 (let ((sb-c::*compile-to-memory-space* :immobile))
+                                   (loop until stop
+                                         do (compile nil '(lambda (x) (list x 1))))))))))
+  (dolist (package '("SB-FORMAT" "SB-PRETTY" "SB-UNICODE"))
+    (do-symbols (s package)
+      (when (and (eq (symbol-package s) (find-package package))
+                 (fboundp s) (not (macro-function s)) (not (permanent-fname-p s)))
+        (fset s (symbol-function s)))))
+  (setq stop t)
+  (mapc #'sb-thread:join-thread threads))
+(format t "~&Function redef while compiling OK~%")
 EOF
 (cd $SBCL_PWD/../src/runtime ; rm -f shrinkwrap-sbcl shrinkwrap-sbcl.s shrinkwrap-sbcl-core.o shrinkwrap-sbcl.core)
 

@@ -26,6 +26,8 @@ changes relative to sbcl 2.7.0:
     rotated by 2 bits on 32-bit ppc.
   * bug fix: on x86-64, ROOM no longer fails or hangs while other threads
     allocate or free code in immobile space.
+  * bug fix: redefining functions in a shrinkwrapped x86-64 image no longer
+    fails while other threads compile.
 
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and

@@ -107,7 +107,11 @@
                (declare (ignore obj-size))
                (when (= obj-type code-header-widetag) ,@body))
              (ash text-space-start (- n-fixnum-tag-bits))
-             (%make-lisp-obj (sap-int *text-space-free-pointer*)))))))
+             ;; Only code linked into the image has direct calls. The space above
+             ;; it can change during the walk.
+             (%make-lisp-obj
+              #+immobile-space (sb-alien:extern-alien "tlsf_mem_start" sb-alien:unsigned)
+              #-immobile-space (sap-int *text-space-free-pointer*)))))))
 ;;; Ensure that any caller of FNAME jumps via the linkage table
 ;;; and not directly to the current functional binding.
 (defun sb-vm::unbypass-linkage (fname fun-entry index &aux (all (permanent-fname-p fname)))
