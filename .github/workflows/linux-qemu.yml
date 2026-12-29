@@ -6,9 +6,7 @@ permissions:
   contents: read
 
 jobs:
-  # Only make-target-2, the contribs and the tests run under qemu. sparc
-  # doesn't work, as qemu ignores changes to the register window in signal
-  # handlers.
+  # Only make-target-2, the contribs and the tests run under qemu.
   cross:
     runs-on: ubuntu-latest
     timeout-minutes: 350
@@ -25,6 +23,7 @@ jobs:
           - { arch: loongarch64, qemu: loongarch64, triplet: loongarch64-linux-gnu }
           - { arch: ppc, qemu: ppc, triplet: powerpc-linux-gnu }
           - { arch: mips, qemu: mips, triplet: mips-linux-gnu }
+          - { arch: sparc, qemu: sparc32plus, triplet: sparc64-linux-gnu, gcc: gcc-multilib-sparc64-linux-gnu }
           # Debian has no C library for riscv32.
           - { arch: riscv32, qemu: riscv32, triplet: riscv32-linux, toolchain: riscv32-ilp32d--glibc--stable-2026.08-1, sha256: 716cdf72fbac22707547691c656c50f8c0011d5251668d0aa1bb72ec48083192 }
       fail-fast: false
@@ -37,7 +36,7 @@ jobs:
       - name: install tools
         run: |
           apt-get -qq update
-          apt-get -qq install build-essential git curl bzip2 procps qemu-user qemu-user-binfmt xz-utils ${{ !matrix.toolchain && format('gcc-{0}', matrix.triplet) || '' }}
+          apt-get -qq install build-essential git curl bzip2 procps qemu-user qemu-user-binfmt xz-utils ${{ matrix.gcc || (!matrix.toolchain && format('gcc-{0}', matrix.triplet)) || '' }}
           if [ -n "${{ matrix.toolchain }}" ]; then
               cd /opt
               curl -sSfO https://toolchains.bootlin.com/downloads/releases/toolchains/riscv32-ilp32d/tarballs/${{ matrix.toolchain }}.tar.xz
@@ -45,6 +44,13 @@ jobs:
               tar xf ${{ matrix.toolchain }}.tar.xz
               echo "/opt/${{ matrix.toolchain }}/bin" >> $GITHUB_PATH
               QEMU_LD_PREFIX=$(echo /opt/${{ matrix.toolchain }}/*/sysroot)
+              echo "QEMU_LD_PREFIX=$QEMU_LD_PREFIX" >> $GITHUB_ENV
+          fi
+          if [ ${{ matrix.arch }} = sparc ]; then
+              # The 32-bit loader is in lib32, but the programs want it in lib.
+              QEMU_LD_PREFIX=/opt/sparc
+              mkdir $QEMU_LD_PREFIX
+              ln -s /usr/sparc64-linux-gnu/lib32 $QEMU_LD_PREFIX/lib
               echo "QEMU_LD_PREFIX=$QEMU_LD_PREFIX" >> $GITHUB_ENV
           fi
           if [ -n "${{ matrix.deb }}" ]; then
