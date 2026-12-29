@@ -11,6 +11,11 @@
 (setf (sb-alien:extern-alien "verify_gens" char) 0
       (extern-alien "pre_verify_gen_0" int) 1)
 
+;;; User mode emulation, going by the variable that tells qemu where the
+;;; libraries of the target are.
+(when (sb-ext:posix-getenv "QEMU_LD_PREFIX")
+  (pushnew :qemu *features*))
+
 (defpackage :test-util
   (:use :cl :sb-ext)
   (:export #:with-test #:report-test-status #:*failures*

@@ -924,9 +924,10 @@ fractional bits."
                     (lambda (c)
                       (= (type-error-datum c) 2))))))
 
-;;; The datum is in a float register.
+;;; The datum is in a float register. qemu saves the halves of a double
+;;; separately for programs built with -mfp32.
 (with-test (:name (type-error-datum :float-register)
-            :fails-on (and :openbsd :arm64))
+            :fails-on (or (and :openbsd :arm64) (and :mips :qemu)))
   (loop for (type value) in '((single-float 1.5) (double-float 2.5d0)
                               ((complex single-float) #c(1.5 2.5))
                               ((complex double-float) #c(3.5d0 4.5d0)))
