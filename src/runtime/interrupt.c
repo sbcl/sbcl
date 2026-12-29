@@ -278,6 +278,10 @@ static void record_signal(int sig, void* context)
 #else
 # define should_handle_in_this_thread(c) lisp_thread_p(c)
 #endif
+#ifndef arch_os_leave_handler
+# define arch_os_leave_handler(context)
+#endif
+
 #define SAVE_ERRNO(signal,context,void_context)                 \
     {                                                           \
         int _saved_errno = errno;                               \
@@ -1308,6 +1312,7 @@ maybe_now_maybe_later(int signal, siginfo_t *info, void *void_context)
     struct interrupt_data *data = &thread_interrupt_data(thread);
     if (can_handle_now(interrupt_handle_now, data, signal, info, context))
         interrupt_handle_now(signal, info, context);
+    arch_os_leave_handler(context);
     RESTORE_ERRNO;
 }
 
@@ -1327,6 +1332,7 @@ interrupt_handle_now_handler(int signal, siginfo_t *info, void *void_context)
                                           os_context_pc(context));
     }
     interrupt_handle_now(signal, info, context);
+    arch_os_leave_handler(context);
     RESTORE_ERRNO;
 }
 #endif
@@ -1895,6 +1901,7 @@ low_level_handle_now_handler(int signal, siginfo_t *info, void *void_context)
              (void*)pthread_self(), (void*)os_context_pc(context));
 #endif
     }
+    arch_os_leave_handler(context);
     errno = saved_errno;
 }
 
