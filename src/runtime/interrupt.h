@@ -37,6 +37,7 @@ extern void check_deferrables_unblocked_or_lose(sigset_t *sigset);
 extern void check_gc_signals_unblocked_or_lose(sigset_t *sigset);
 
 extern void block_deferrable_signals(sigset_t *old);
+extern void resend_deferred_sigalrm(void);
 extern void block_blockable_signals(sigset_t *old);
 
 extern void unblock_deferrable_signals(sigset_t *where);

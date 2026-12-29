@@ -1218,6 +1218,18 @@ store_signal_data_for_later (struct interrupt_data *data, void *handler,
     sigaddset_deferrable(os_context_sigmask_addr(context));
 }
 
+#if defined LISP_FEATURE_UNIX && !defined LISP_FEATURE_SB_SAFEPOINT
+/* Called by an exiting thread, with deferrables blocked: it won't run its
+ * deferred handler, so let another thread take the signal. */
+void
+resend_deferred_sigalrm(void)
+{
+    struct interrupt_data *data = &thread_interrupt_data(get_sb_vm_thread());
+    if (data->pending_handler && data->pending_signal == SIGALRM)
+        kill(getpid(), SIGALRM);
+}
+#endif
+
 /* What's going on ?
  *
  *  0: fp=0x7fa86423e7a0 pc=0x27608c Foreign function (null)

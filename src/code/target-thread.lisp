@@ -2216,7 +2216,11 @@ session."
                 ;; thread when we leave without-interrupts.
                 ;; this potentially causes important
                 ;; interupts to be lost: sigint comes to
-                ;; mind.
+                ;; mind. Losing SIGALRM would stop all timers.
+                #+(and unix (not sb-safepoint))
+                (when *interrupt-pending*
+                  (alien-funcall (extern-alien "resend_deferred_sigalrm"
+                                               (function void))))
                 (setq *interrupt-pending* nil)
                 #+sb-safepoint
                 (setq *thruption-pending* nil)

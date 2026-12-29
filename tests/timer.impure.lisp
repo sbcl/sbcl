@@ -292,6 +292,35 @@
         (loop for thread in threads
               do (sb-thread:join-thread thread :timeout 40))))))
 
+(with-test (:name (:timer :signal-in-exiting-thread)
+            :skipped-on (or :win32 :sb-safepoint (not :sb-thread)))
+  (let* ((start (sb-thread:make-semaphore))
+         (ran (sb-thread:make-semaphore))
+         (deferred nil)
+         (thread (sb-thread:make-thread
+                  (lambda ()
+                    (sb-thread:wait-on-semaphore start)
+                    (let ((sb-sys:*interrupts-enabled* nil))
+                      (schedule-timer
+                       (make-timer (lambda () (sb-thread:signal-semaphore ran))
+                                   :thread t)
+                       0.01)
+                      (loop repeat 1000
+                            until sb-unix::*interrupt-pending*
+                            do (sb-unix:nanosleep 0 10000000))
+                      (setq deferred sb-unix::*interrupt-pending*)
+                      (sb-thread:abort-thread))))))
+    (alien-funcall (extern-alien "block_deferrable_signals"
+                                 (function void unsigned-long))
+                   0)
+    (unwind-protect
+         (progn
+           (sb-thread:signal-semaphore start)
+           (sb-thread:join-thread thread :default nil))
+      (sb-unix::unblock-deferrable-signals))
+    (assert deferred)
+    (assert (sb-thread:wait-on-semaphore ran :timeout 10))))
+
 ;; A timer with a repeat interval can be configured to "catch up" in
 ;; case of missed calls.
 (with-test (:name (:timer :catch-up))
