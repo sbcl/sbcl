@@ -59,9 +59,9 @@ jobs:
         include:
           # Debian has libzstd for the architectures with deb.
           - { arch: ppc64, qemu: ppc64le, triplet: powerpc64le-linux-gnu, deb: ppc64el, full: true }
-          - { arch: ppc64, qemu: ppc64, triplet: powerpc64-linux-gnu }
-          - { arch: loongarch64, qemu: loongarch64, triplet: loongarch64-linux-gnu }
-          - { arch: ppc, qemu: ppc, triplet: powerpc-linux-gnu }
+          - { arch: ppc64, qemu: ppc64, triplet: powerpc64-linux-gnu, full: true }
+          - { arch: loongarch64, qemu: loongarch64, triplet: loongarch64-linux-gnu, full: true }
+          - { arch: ppc, qemu: ppc, triplet: powerpc-linux-gnu, full: true }
           - { arch: mips, qemu: mips, triplet: mips-linux-gnu }
       fail-fast: false
     env:
