@@ -800,7 +800,7 @@
    (unsigned-byte 54)))
 
 (with-test (:name :ldb-computed-posn
-            :fails-on (or :ppc64 :riscv :loongarch64))
+            :fails-on (or :ppc64 (and :riscv :64-bit) :loongarch64))
   (assert-type
    (lambda (x y)
      (ldb (byte y (- 32 y)) x))
