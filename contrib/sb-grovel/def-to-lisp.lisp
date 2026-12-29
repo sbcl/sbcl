@@ -212,7 +212,7 @@ int main(int argc, char *argv[]) {
        (split-cflags (sb-ext:posix-getenv "CFLAGS"))
        #+(and linux largefile)
        '("-D_LARGEFILE_SOURCE" "-D_LARGEFILE64_SOURCE" "-D_FILE_OFFSET_BITS=64")
-       #+64-bit-time
+       #+(and 64-bit-time (not riscv))
        '("-D_TIME_BITS=64")
        #+(and (or x86 ppc sparc) (or linux freebsd)) '("-m32")
        #+(and x86-64 darwin inode64)

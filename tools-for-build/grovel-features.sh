@@ -51,7 +51,7 @@ featurep os-provides-posix-spawn
 
 if [ "$sbcl_os" = linux ] ; then
     case "$sbcl_arch" in
-        arm | x86 | ppc | mips | sparc | riscv32)
+        arm | x86 | ppc | mips | sparc | riscv)
             featurep 64-bit-time
     esac
 fi

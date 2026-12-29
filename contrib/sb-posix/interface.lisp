@@ -981,8 +981,9 @@ are running is not supported."
 (progn
   (export 'time :sb-posix)
   (defun time ()
-    (let ((result (alien-funcall (extern-alien #-64-bit-time "time"
-                                               #+64-bit-time "__time64"
+    ;; riscv32 never had a 32-bit time_t, so there is no __time64.
+    (let ((result (alien-funcall (extern-alien #-(and 64-bit-time (not riscv)) "time"
+                                               #+(and 64-bit-time (not riscv)) "__time64"
                                                (function time-t (* time-t)))
                                  nil)))
       (if (minusp result)
@@ -991,8 +992,9 @@ are running is not supported."
   (export 'utime :sb-posix)
   (defun utime (filename &optional access-time modification-time)
     (with-alien ((fun (function int (c-string :not-null t) (* alien-utimbuf))
-                      :extern #-(or 64-bit-time netbsd) "utime" #+netbsd "_utime"
-                      #+64-bit-time "__utime64"))
+                      :extern #-(or (and 64-bit-time (not riscv)) netbsd) "utime"
+                      #+netbsd "_utime"
+                      #+(and 64-bit-time (not riscv)) "__utime64"))
       (let ((name (filename filename)))
         (if (not (and access-time modification-time))
             (alien-funcall fun name nil)
