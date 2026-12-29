@@ -1107,8 +1107,7 @@
   (step-test-callee x)
   x)
 
-(with-test (:name (:debugger :step*-call-site-display)
-            :fails-on :x86)
+(with-test (:name (:debugger :step*-call-site-display))
   (test-debugger
    "ll #'step-test-caller
     br #.(progn (setq *ok-p* t) :start)"
