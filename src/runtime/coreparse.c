@@ -1087,7 +1087,9 @@ void gc_allocate_ptes()
     gc_assert(page_table);
     page_table[0].gen = 9; // an arbitrary never-used value
     ++page_table;
-    gc_page_pins = calloc(page_table_pages, 1);
+    /* Fresh pages are zero already, so calloc() would only clear them again
+     * and make the kernel supply all of them at startup. */
+    gc_page_pins = (void*)os_allocate(page_table_pages);
     gc_assert(gc_page_pins);
 #ifdef LISP_FEATURE_DARWIN_JIT
     page_execp = calloc(page_table_pages, 1);
