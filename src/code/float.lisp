@@ -726,8 +726,8 @@
                            (<= ,(symbolicate 'most-negative-exactly- format '-integer)
                                den
                                ,(symbolicate 'most-positive-exactly- format '-integer)))
-                      (/ (coerce signed-num ',format)
-                         (coerce den ',format))
+                      (sb-xc:/ (coerce signed-num ',format)
+                               (coerce den ',format))
                       ;; This algorithm is used by CPython
                       (let* ((plusp (plusp signed-num))
                              (num (if plusp signed-num (- signed-num)))
@@ -758,7 +758,7 @@
                             ;; Clear the bits we rounded away
                             (setf x (logand x (lognot (1- (* 2 mask)))))
                             (let ((result (scale-float (coerce x ',format) shift)))
-                              (if plusp result (- result)))))))))))
+                              (if plusp result (sb-xc:- result)))))))))))
   (def double-float)
   (def single-float))
 
