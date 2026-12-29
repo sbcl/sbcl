@@ -2925,7 +2925,7 @@ Legal values for OFFSET are -4, -8, -12, ..."
 #-sb-thread
 (defun pad-static-space-to-page ()
   (let ((n-bytes (mod (- (ash (gspace-free-word-index *static*) sb-vm:word-shift))
-                      4096)))
+                      8192))) ; the page size of sparc
     (when (plusp n-bytes)
       (let ((n-words (- (ash n-bytes (- sb-vm:word-shift)) sb-vm:vector-data-offset)))
         (allocate-vector sb-vm:simple-array-unsigned-byte-8-widetag
