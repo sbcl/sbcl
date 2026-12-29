@@ -962,25 +962,36 @@ default-value-8
   (:temporary (:sc any-reg :offset nl3-offset) dst)
   (:temporary (:sc descriptor-reg :offset l0-offset) temp)
   (:info fixed)
+  (:vop-var vop)
   (:generator 20
     (let ((loop (gen-label))
           (do-regs (gen-label))
           (done (gen-label))
           ;; The distance the args on the stack have to move.
           (delta (- (sb-allocated-size 'control-stack) fixed)))
-      (when (or (< fixed register-arg-count) (minusp delta))
-        ;; Save a pointer to the results.
-        (move result csp-tn))
-      ;; Allocate the space on the stack.
+      (let ((nfp-tn (current-nfp-tn vop)))
+        (when nfp-tn
+          (inst sub nsp-tn (bytes-needed-for-non-descriptor-stack-frame))
+          (inst add nfp-tn nsp-tn number-stack-displacement)))
+      ;; The more args go to the end of the fixed frame.
+      (inst add result cfp-tn
+            (* n-word-bytes (sb-allocated-size 'control-stack)))
+      ;; Allocate the space on the stack. CSP must not go below the args
+      ;; before they are copied, or a signal handler overwrites them.
       (cond ((zerop fixed)
              (inst cmp nargs-tn)
              (inst b :eq done)
-             (inst add csp-tn csp-tn nargs-tn))
+             (inst add csp-tn result nargs-tn))
             (t
              (inst subcc count nargs-tn (fixnumize fixed))
-             (inst b :le done)
+             (inst b :le (assemble (:elsewhere)
+                           NO-MORE
+                           (inst b done)
+                           (move csp-tn result)
+                           (values NO-MORE)))
              (inst nop)
-             (inst add csp-tn csp-tn count)))
+             (unless (minusp delta)
+               (inst add csp-tn result count))))
       (when (< fixed register-arg-count)
         ;; We must stop when we run out of stack args, not when we run out of
         ;; more args.
@@ -1013,7 +1024,8 @@ default-value-8
              (inst subcc count count (fixnumize 1))
              (storew temp result)
              (inst b :gt loop)
-             (inst add result result n-word-bytes)))
+             (inst add result result n-word-bytes)
+             (move csp-tn result)))
 
       (emit-label do-regs)
       (when (< fixed register-arg-count)

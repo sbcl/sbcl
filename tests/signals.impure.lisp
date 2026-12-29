@@ -123,3 +123,21 @@
           (assert (and (null nbytes)
                        (= errno sb-unix:epipe))))))
     (sb-unix:unix-close write-side)))
+
+;;; Arguments on the stack have to stay below the stack pointer.
+(with-test (:name (:signal :more-args))
+  (let ((f (checked-compile '(lambda (a &rest rest) (list* a rest))))
+        (g (checked-compile '(lambda (&key a b c d e f) (list a b c d e f))))
+        (args (loop for i from 1 to 20 collect i))
+        (timer (make-timer (lambda ()) :name "more-args"))
+        (end (+ (get-internal-real-time) (* 3 internal-time-units-per-second))))
+    (schedule-timer timer 0.001 :repeat-interval 0.001)
+    (unwind-protect
+         (loop while (< (get-internal-real-time) end)
+               do (loop repeat 1000
+                        do (assert (equal (funcall f 1 2 3 4 5 6 7 8 9 10 11 12 13 14
+                                                   15 16 17 18 19 20)
+                                          args))
+                           (assert (equal (funcall g :a 1 :b 2 :c 3 :d 4 :e 5 :f 6)
+                                          '(1 2 3 4 5 6)))))
+      (unschedule-timer timer))))

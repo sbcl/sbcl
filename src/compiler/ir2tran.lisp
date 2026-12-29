@@ -1618,15 +1618,9 @@
        (cond ((and (optional-dispatch-p ef)
                    (optional-dispatch-more-entry ef)
                    (not (functional-kind-eq (optional-dispatch-more-entry ef) deleted)))
-              ;; XEP-SETUP-SP opens a window for an interrupt
-              ;; clobbering any "more args" that may be on the stack.
-              ;; As such, COPY-MORE-ARG is being given the
-              ;; responsibility for setting up the stack pointer, but
-              ;; not all backends have been updated yet.  On backends
-              ;; that have not been updated, we still need to use
-              ;; XEP-SETUP-SP here.
-              #+(or mips sparc)
-              (vop xep-setup-sp node block)
+              ;; COPY-MORE-ARG sets up the stack pointer itself, as
+              ;; an interrupt after XEP-SETUP-SP would clobber any
+              ;; "more args" that are on the stack.
               (vop copy-more-arg node block (optional-dispatch-max-args ef)
                    #+x86-64 verified))
              (t

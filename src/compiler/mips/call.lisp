@@ -997,24 +997,36 @@ default-value-8
   (:temporary (:sc any-reg :offset nl3-offset) dst)
   (:temporary (:sc descriptor-reg :offset l0-offset) temp)
   (:info fixed)
+  (:vop-var vop)
   (:generator 20
     (let ((loop (gen-label))
           (do-regs (gen-label))
           (done (gen-label))
           ;; The distance the args on the stack have to move.
           (delta (- (sb-allocated-size 'control-stack) fixed)))
-      (when (or (< fixed register-arg-count) (minusp delta))
-        ;; Save a pointer to the results.
-        (move result csp-tn))
-      ;; Allocate the space on the stack.
+      (let ((nfp (current-nfp-tn vop)))
+        (when nfp
+          (inst addu nsp-tn nsp-tn
+                (- (bytes-needed-for-non-descriptor-stack-frame)))
+          (move nfp nsp-tn)))
+      ;; The more args go to the end of the fixed frame.
+      (inst addu result cfp-tn
+            (* n-word-bytes (sb-allocated-size 'control-stack)))
+      ;; Allocate the space on the stack. CSP must not go below the args
+      ;; before they are copied, or a signal handler overwrites them.
       (cond ((zerop fixed)
              (inst beq nargs-tn done)
-             (inst addu csp-tn csp-tn nargs-tn))
+             (inst addu csp-tn result nargs-tn))
             (t
              (inst addu count nargs-tn (fixnumize (- fixed)))
-             (inst blez count done)
+             (inst blez count (assemble (:elsewhere)
+                                NO-MORE
+                                (inst b done)
+                                (move csp-tn result)
+                                (values NO-MORE)))
              (inst nop)
-             (inst addu csp-tn csp-tn count)))
+             (unless (minusp delta)
+               (inst addu csp-tn result count))))
       (when (< fixed register-arg-count)
         ;; We must stop when we run out of stack args, not when we run out of
         ;; more args.
@@ -1046,7 +1058,8 @@ default-value-8
              (inst addu count count (fixnumize -1))
              (storew temp result)
              (inst bgtz count loop)
-             (inst addu result result n-word-bytes)))
+             (inst addu result result n-word-bytes)
+             (move csp-tn result)))
 
       (emit-label do-regs)
       (when (< fixed register-arg-count)
