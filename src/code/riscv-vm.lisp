@@ -57,7 +57,7 @@
        (sap-ref-double sap 0))
       (complex-single-float
        (complex (sap-ref-single sap 0)
-                (sap-ref-single sap 4)))
+                (sap-ref-single sap #+64-bit 4 #-64-bit 8)))
       (complex-double-float
        (complex (sap-ref-double sap 0)
                 (sap-ref-double sap 8))))))
@@ -73,7 +73,7 @@
        (locally
            (declare (type (complex single-float) value))
          (setf (sap-ref-single sap 0) (realpart value)
-               (sap-ref-single sap 4) (imagpart value))))
+               (sap-ref-single sap #+64-bit 4 #-64-bit 8) (imagpart value))))
       (complex-double-float
        (locally
            (declare (type (complex double-float) value))
