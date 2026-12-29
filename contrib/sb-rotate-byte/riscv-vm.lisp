@@ -48,6 +48,7 @@
       (inst srli result result 32))))
 
 ;;; 64-bit
+#+64-bit
 (define-vop (%64bit-rotate-byte/c)
   (:translate %unsigned-64-rotate-byte)
   (:note "inline 64-bit constant rotation")
@@ -66,6 +67,7 @@
       (inst srli result integer (- 64 count))
       (inst or result result temp))))
 
+#+64-bit
 (define-vop (%64bit-rotate-byte)
   (:translate %unsigned-64-rotate-byte)
   (:note "inline 64-bit rotation")

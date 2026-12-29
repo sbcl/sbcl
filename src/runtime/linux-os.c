@@ -66,6 +66,11 @@ int personality (unsigned long);
 #include <unistd.h>
 #include <errno.h>
 
+/* riscv32 has 64-bit time_t only */
+#ifndef SYS_futex
+#define SYS_futex SYS_futex_time64
+#endif
+
 /* values taken from the kernel's linux/futex.h.  This header file
    doesn't exist in userspace, which is our excuse for not grovelling
    them automatically */
