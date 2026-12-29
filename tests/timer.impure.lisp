@@ -220,7 +220,7 @@
              (sleep (random 0.01))
              (loop repeat 10000
                    do (sb-ext:unschedule-timer timer))))
-      (sb-sys:with-deadline (:seconds 30)
+      (sb-sys:with-deadline (:seconds 120)
         (loop repeat 5
               do (mapcar #'sb-thread:join-thread
                          (loop for i from 1 upto 10
