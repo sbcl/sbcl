@@ -73,7 +73,7 @@ jobs:
       - name: install tools
         run: |
           apt-get -qq update
-          apt-get -qq install build-essential git curl bzip2 qemu-user qemu-user-binfmt gcc-${{ matrix.triplet }}
+          apt-get -qq install build-essential git curl bzip2 procps qemu-user qemu-user-binfmt gcc-${{ matrix.triplet }}
           if [ -n "${{ matrix.deb }}" ]; then
               dpkg --add-architecture ${{ matrix.deb }}
               apt-get -qq update
@@ -93,9 +93,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: build
         run: |
-          echo "\"$GITHUB_SHA\"" > version.lisp-expr
+          echo "\"2.7.0-$GITHUB_SHA\"" > version.lisp-expr
           ./make.sh --xc-host='sbcl --dynamic-space-size 700MB --lose-on-corruption --disable-ldb --disable-debugger' --arch=${{ matrix.arch }} ${{ matrix.deb && '--with-sb-core-compression' || '' }}
       - name: test
+        # The owner of the home directory that GitHub sets has no name.
+        env:
+          HOME: /root
         run: cd tests; ${{ matrix.full && './run-tests.sh' || './qemu-tests.sh' }}
       - name: ansi-test
         if: matrix.deb
