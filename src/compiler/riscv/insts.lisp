@@ -1294,7 +1294,7 @@
   (define-rvc-sp-load-instruction c.lwsp  #b010 emit-ci-load-32-inst ci-load-32)
   #+64-bit
   (define-rvc-sp-load-instruction c.ldsp  #b011 emit-ci-load-64-inst ci-load-64)
-  #+(and (not 64-bit) soft-doubles)
+  #-64-bit
   (define-rvc-sp-load-instruction c.flwsp #b011 emit-ci-load-32-inst ci-load-32)
   (define-rvc-sp-load-instruction c.fldsp #b001 emit-ci-load-64-inst ci-load-64))
 
@@ -1313,7 +1313,7 @@
   (define-rvc-sp-store-instruction c.swsp  #b110 32)
   #+64-bit
   (define-rvc-sp-store-instruction c.sdsp  #b111 64)
-  #+(and (not 64-bit) soft-doubles)
+  #-64-bit
   (define-rvc-sp-store-instruction c.fswsp #b111 32)
   (define-rvc-sp-store-instruction c.fsdsp #b101 64))
 
@@ -1331,13 +1331,13 @@
   (define-rvc-load/store-instruction c.lw  #b010 32 rd*)
   #+64-bit
   (define-rvc-load/store-instruction c.ld  #b011 64 rd*)
-  #+(and (not 64-bit) soft-doubles)
+  #-64-bit
   (define-rvc-load/store-instruction c.flw #b011 32 rd*)
   (define-rvc-load/store-instruction c.fld #b001 64 rd*)
   (define-rvc-load/store-instruction c.sw  #b110 32 rs2*)
   #+64-bit
   (define-rvc-load/store-instruction c.sd  #b111 64 rs2*)
-  #+(and (not 64-bit) soft-doubles)
+  #-64-bit
   (define-rvc-load/store-instruction c.fsw #b111 32 rs2*)
   (define-rvc-load/store-instruction c.fsd #b101 64 rs2*))
 

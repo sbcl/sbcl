@@ -194,16 +194,16 @@
   (disassemble sb-fasl:*assembler-routines* :stream (make-broadcast-stream)))
 
 ;;; Not emitted by the compiler, but the data in assembly routines can
-;;; look like these.
+;;; look like these. The encodings of LD and SD are FLW and FSW on rv32.
 #+riscv
 (with-test (:name (disassemble :compressed-instructions))
   (loop for (code . strings) in '((#x1141 "C.ADDI" "-16") ; addi sp, sp, -16
-                                  (#xe406 "C.SDSP" " 8")  ; sd ra, 8(sp)
-                                  (#x60a2 "C.LDSP" " 8")  ; ld ra, 8(sp)
-                                  (#x6582 "C.LDSP" " 0")  ; ld a1, 0(sp)
+                                  (#xe406 #+64-bit "C.SDSP" #-64-bit "C.FSWSP" " 8") ; sd ra, 8(sp)
+                                  (#x60a2 #+64-bit "C.LDSP" #-64-bit "C.FLWSP" " 8") ; ld ra, 8(sp)
+                                  (#x6582 #+64-bit "C.LDSP" #-64-bit "C.FLWSP" " 0") ; ld a1, 0(sp)
                                   (#x0800 "16")           ; addi s0, sp, 16
-                                  (#x639c "C.LD" "(0)")   ; ld a5, 0(a5)
-                                  (#x679c "C.LD" "(8)")   ; ld a5, 8(a5)
+                                  (#x639c #+64-bit "C.LD" #-64-bit "C.FLW" "(0)") ; ld a5, 0(a5)
+                                  (#x679c #+64-bit "C.LD" #-64-bit "C.FLW" "(8)") ; ld a5, 8(a5)
                                   (#xa001 "C.J" "L0"))    ; j .
         do (let* ((v (make-array 4 :element-type '(unsigned-byte 16)
                                    :initial-element code))
