@@ -42,7 +42,7 @@ jobs:
             export SBCL_MAKE_JOBS=-j4
             ./make.sh --with-sb-core-compression --xc-host='sbcl --dynamic-space-size 700MB --lose-on-corruption --disable-ldb --disable-debugger'
             cd tests
-            SBCL_PAREXEC_TMP=/tmp ./qemu-tests.sh 4 || { tail -n 400 $(grep -lE 'UNEXPECTED-FAILURE|Unhandled|fatal error' /tmp/sbcl-test-logs-*/*); exit 1; }
+            ./qemu-tests.sh
             ./ansi-tests.sh
 
   # Only make-target-2, the contribs and the tests run under qemu. sparc
@@ -50,7 +50,7 @@ jobs:
   # handlers.
   cross:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 350
     container:
       image: debian:trixie
       options: --privileged
@@ -96,10 +96,7 @@ jobs:
           echo "\"$GITHUB_SHA\"" > version.lisp-expr
           ./make.sh --xc-host='sbcl --dynamic-space-size 700MB --lose-on-corruption --disable-ldb --disable-debugger' --arch=${{ matrix.arch }} ${{ matrix.deb && '--with-sb-core-compression' || '' }}
       - name: test
-        run: cd tests; SBCL_PAREXEC_TMP=/tmp ${{ matrix.full && 'sh parallel-exec.sh --no-sprof' || './qemu-tests.sh' }} 4
+        run: cd tests; ${{ matrix.full && './run-tests.sh' || './qemu-tests.sh' }}
       - name: ansi-test
         if: matrix.deb
         run: cd tests; ./ansi-tests.sh
-      - name: failures
-        if: failure()
-        run: tail -n 400 $(grep -lE 'UNEXPECTED-FAILURE|Unhandled|fatal error' /tmp/sbcl-test-logs-*/*)
