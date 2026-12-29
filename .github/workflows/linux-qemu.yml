@@ -6,45 +6,6 @@ permissions:
   contents: read
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        arch: [riscv64]
-      fail-fast: false
-    steps:
-      - uses: actions/checkout@v4
-      - name: install host sbcl
-        run: |
-          echo "\"`git rev-parse HEAD`\"" > version.lisp-expr
-          cd tests; git clone --depth 1 https://github.com/sbcl/ansi-test.git
-
-      - uses: uraimo/run-on-arch-action@v3
-        name: Run commands
-        id: runcmd
-        with:
-          arch: none
-          distro: none
-          base_image: --platform=linux/${{ matrix.arch }} debian:trixie
-
-          githubToken: ${{ github.token }}
-          install: |
-            dpkg --add-architecture amd64
-            apt-get -qq update | true
-            apt-get -qq install libzstd-dev build-essential curl libc6:amd64
-            curl -O -L https://github.com/sbcl/sbcl/releases/download/sbcl-1.4.14/sbcl-2.4.8-x86-64-linux-binary.tar.bz2
-            tar xf sbcl-2.4.8-x86-64-linux-binary.tar.bz2
-            cd sbcl-2.4.8-x86-64-linux/
-            ./install.sh
-            useradd -u 1001 -m dtest
-          run: |
-            export SBCL_MAKE_TARGET_2_OPTIONS="--disable-ldb --disable-debugger"
-            export SBCL_MAKE_JOBS=-j4
-            ./make.sh --with-sb-core-compression --xc-host='sbcl --dynamic-space-size 700MB --lose-on-corruption --disable-ldb --disable-debugger'
-            cd tests
-            ./qemu-tests.sh
-            ./ansi-tests.sh
-
   # Only make-target-2, the contribs and the tests run under qemu. sparc
   # doesn't work, as qemu ignores changes to the register window in signal
   # handlers.
@@ -58,11 +19,14 @@ jobs:
       matrix:
         include:
           # Debian has libzstd for the architectures with deb.
-          - { arch: ppc64, qemu: ppc64le, triplet: powerpc64le-linux-gnu, deb: ppc64el, full: true }
-          - { arch: ppc64, qemu: ppc64, triplet: powerpc64-linux-gnu, full: true }
-          - { arch: loongarch64, qemu: loongarch64, triplet: loongarch64-linux-gnu, full: true }
-          - { arch: ppc, qemu: ppc, triplet: powerpc-linux-gnu, full: true }
+          - { arch: ppc64, qemu: ppc64le, triplet: powerpc64le-linux-gnu, deb: ppc64el }
+          - { arch: riscv64, qemu: riscv64, triplet: riscv64-linux-gnu, deb: riscv64 }
+          - { arch: ppc64, qemu: ppc64, triplet: powerpc64-linux-gnu }
+          - { arch: loongarch64, qemu: loongarch64, triplet: loongarch64-linux-gnu }
+          - { arch: ppc, qemu: ppc, triplet: powerpc-linux-gnu }
           - { arch: mips, qemu: mips, triplet: mips-linux-gnu }
+          # Debian has no C library for riscv32.
+          - { arch: riscv32, qemu: riscv32, triplet: riscv32-linux, toolchain: riscv32-ilp32d--glibc--stable-2026.08-1, sha256: 716cdf72fbac22707547691c656c50f8c0011d5251668d0aa1bb72ec48083192 }
       fail-fast: false
     env:
       CC: ${{ matrix.triplet }}-gcc
@@ -73,7 +37,16 @@ jobs:
       - name: install tools
         run: |
           apt-get -qq update
-          apt-get -qq install build-essential git curl bzip2 procps qemu-user qemu-user-binfmt gcc-${{ matrix.triplet }}
+          apt-get -qq install build-essential git curl bzip2 procps qemu-user qemu-user-binfmt xz-utils ${{ !matrix.toolchain && format('gcc-{0}', matrix.triplet) || '' }}
+          if [ -n "${{ matrix.toolchain }}" ]; then
+              cd /opt
+              curl -sSfO https://toolchains.bootlin.com/downloads/releases/toolchains/riscv32-ilp32d/tarballs/${{ matrix.toolchain }}.tar.xz
+              echo "${{ matrix.sha256 }}  ${{ matrix.toolchain }}.tar.xz" | sha256sum -c
+              tar xf ${{ matrix.toolchain }}.tar.xz
+              echo "/opt/${{ matrix.toolchain }}/bin" >> $GITHUB_PATH
+              QEMU_LD_PREFIX=$(echo /opt/${{ matrix.toolchain }}/*/sysroot)
+              echo "QEMU_LD_PREFIX=$QEMU_LD_PREFIX" >> $GITHUB_ENV
+          fi
           if [ -n "${{ matrix.deb }}" ]; then
               dpkg --add-architecture ${{ matrix.deb }}
               apt-get -qq update
@@ -81,6 +54,9 @@ jobs:
           fi
           mountpoint -q /proc/sys/fs/binfmt_misc || mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
           [ -e /proc/sys/fs/binfmt_misc/qemu-${{ matrix.qemu }} ] || cat /usr/lib/binfmt.d/qemu-${{ matrix.qemu }}.conf > /proc/sys/fs/binfmt_misc/register
+          # qemu loses the vector registers in signal handlers, which breaks
+          # an interrupted memset.
+          case ${{ matrix.arch }} in riscv*) echo QEMU_CPU=max,v=false >> $GITHUB_ENV ;; esac
           # The loader for mips crashes if it finds the cache of the host.
           mkdir -p $QEMU_LD_PREFIX/etc; : > $QEMU_LD_PREFIX/etc/ld.so.cache
       - name: install host sbcl
@@ -99,7 +75,7 @@ jobs:
         # The owner of the home directory that GitHub sets has no name.
         env:
           HOME: /root
-        run: cd tests; ${{ matrix.full && './run-tests.sh' || './qemu-tests.sh' }}
+        run: cd tests; ./run-tests.sh
       - name: ansi-test
         if: matrix.deb
         run: cd tests; ./ansi-tests.sh
