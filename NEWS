@@ -16,6 +16,8 @@ changes relative to sbcl 2.7.0:
   * bug fix: SIGTERM no longer gets lost sporadically (always on safepoint
     builds) when a system thread receives it. when a system thread receives
     it.
+  * bug fix: WITH-ALIEN on ppc64 no longer allocates eight times more stack space
+    than it actually needs.
 
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and

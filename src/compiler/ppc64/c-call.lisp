@@ -143,7 +143,7 @@
                        0)
                       (t
                        ;; it's later added by alloc-number-stack-space
-                       (- size (/ number-stack-displacement n-word-bytes)))))
+                       (- (* size n-word-bytes) number-stack-displacement))))
               (arg-tns)
               (invoke-alien-type-method
                :result-tn
@@ -201,8 +201,8 @@
   (:result-types system-area-pointer)
   (:temporary (:scs (unsigned-reg) :to (:result 0)) temp)
   (:generator 0
-    (let ((delta (- (logandc2 (+ (* amount n-word-bytes)
-                                 number-stack-displacement +stack-alignment-mask+)
+    (let ((delta (- (logandc2 (+ amount number-stack-displacement
+                                 +stack-alignment-mask+)
                               +stack-alignment-mask+))))
       (cond ((typep delta '(signed-byte 16))
              (inst stdu nsp-tn nsp-tn delta))
@@ -218,8 +218,8 @@
 (define-vop (dealloc-number-stack-space)
   (:info amount)
   (:generator 0
-    (let ((delta (logandc2 (+ (* amount n-word-bytes)
-                              number-stack-displacement +stack-alignment-mask+)
+    (let ((delta (logandc2 (+ amount number-stack-displacement
+                              +stack-alignment-mask+)
                            +stack-alignment-mask+)))
       (cond ((typep delta '(signed-byte 16))
              (inst addi nsp-tn nsp-tn delta))

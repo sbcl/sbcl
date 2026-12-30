@@ -227,6 +227,15 @@
            (values)))
     (() (values))))
 
+(defun address-of-local-alien ()
+  (with-alien ((alien (array char 4096)))
+    (sb-sys:sap-int (alien-sap alien))))
+(with-test (:name (with-alien :stack-use))
+  (with-alien ((alien (array char 4096)))
+    (let ((distance (- (sb-sys:sap-int (alien-sap alien))
+                       (funcall 'address-of-local-alien))))
+      (assert (<= 4096 (abs distance) 8192)))))
+
 ;;; Non-local exit from WITH-ALIEN caused alien stack to be leaked.
 (defvar *sap-int*)
 (defun try-to-leak-alien-stack (x)
