@@ -135,4 +135,13 @@ extern char *copied_string (char *string);
 #define NO_SANITIZE_MEMORY
 #endif
 
+#ifdef __has_feature
+#  if __has_feature(kcfi)
+#    define NO_SANITIZE_KCFI __attribute__((no_sanitize("kcfi")))
+#  endif
+#endif
+#ifndef NO_SANITIZE_KCFI
+#  define NO_SANITIZE_KCFI
+#endif
+
 #endif /* _SBCL_RUNTIME_H_ */

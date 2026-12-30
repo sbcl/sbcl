@@ -880,7 +880,7 @@ struct thread* find_lisp_thread(void) { return get_sb_vm_thread(); }
 
 /* Called by ALIEN-CALLBACK-ENTRY with a frame that has the arguments if it
  * didn't find a Lisp thread, and then by ENTER_FOREIGN_CALLBACK in the new one */
-void callback_in_foreign_thread(void* frame)
+NO_SANITIZE_KCFI void callback_in_foreign_thread(void* frame)
 {
     typedef CALL_IN void (*callback_routine)(void*, struct thread*);
     struct thread* th = get_sb_vm_thread();

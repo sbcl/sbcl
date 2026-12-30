@@ -589,7 +589,7 @@ void report_heap_exhaustion(long available, long requested, struct thread *th)
     write_heap_exhaustion_report(stderr, available, requested, th);
 }
 
-void gc_heap_exhausted_error_or_lose (sword_t available, sword_t requested)
+NO_SANITIZE_KCFI void gc_heap_exhausted_error_or_lose (sword_t available, sword_t requested)
 {
     struct thread *thread = get_sb_vm_thread();
     /* Write basic information before doing anything else: if we don't

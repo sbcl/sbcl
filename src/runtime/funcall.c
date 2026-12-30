@@ -24,14 +24,14 @@ extern CALL_IN lispobj call_into_lisp(lispobj fun, lispobj *args, int nargs);
 
 typedef CALL_IN lispobj (*call_in_routine)(lispobj, lispobj *, int, struct thread *);
 
-CALL_IN lispobj call_into_lisp(lispobj fun, lispobj *args, int nargs)
+NO_SANITIZE_KCFI CALL_IN lispobj call_into_lisp(lispobj fun, lispobj *args, int nargs)
 {
     return ((call_in_routine)ASM_ROUTINE(CALL_INTO_LISP))
         (fun, args, nargs, get_sb_vm_thread());
 }
 
 #ifdef CALL_INTO_LISP_FIRST_TIME
-lispobj call_into_lisp_first_time(lispobj fun, lispobj *args, int nargs)
+NO_SANITIZE_KCFI lispobj call_into_lisp_first_time(lispobj fun, lispobj *args, int nargs)
 {
     return ((call_in_routine)ASM_ROUTINE(CALL_INTO_LISP_FIRST_TIME))
         (fun, args, nargs, get_sb_vm_thread());
@@ -49,14 +49,14 @@ lispobj call_into_lisp_first_time(lispobj fun, lispobj *args, int nargs)
  * copy the args into a portable vector and let the assembly language
  * call-in function figure it out. */
 
-lispobj
+NO_SANITIZE_KCFI lispobj
 funcall0(lispobj function)
 {
     lispobj *args = NULL;
 
     return call_into_lisp(function, args, 0);
 }
-lispobj
+NO_SANITIZE_KCFI lispobj
 funcall1(lispobj function, lispobj arg0)
 {
     lispobj args[1];
@@ -64,7 +64,7 @@ funcall1(lispobj function, lispobj arg0)
     return call_into_lisp(function, args, 1);
 }
 
-lispobj
+NO_SANITIZE_KCFI lispobj
 funcall2(lispobj function, lispobj arg0, lispobj arg1)
 {
     lispobj args[2];
@@ -73,7 +73,7 @@ funcall2(lispobj function, lispobj arg0, lispobj arg1)
     return call_into_lisp(function, args, 2);
 }
 
-lispobj
+NO_SANITIZE_KCFI lispobj
 funcall3(lispobj function, lispobj arg0, lispobj arg1, lispobj arg2)
 {
     lispobj args[3];
@@ -85,7 +85,7 @@ funcall3(lispobj function, lispobj arg0, lispobj arg1, lispobj arg2)
 
 #else
 
-lispobj
+NO_SANITIZE_KCFI lispobj
 funcall0(lispobj function)
 {
     lispobj **stack_pointer
@@ -95,7 +95,7 @@ funcall0(lispobj function)
     return call_into_lisp(function, args, 0);
 }
 
-lispobj
+NO_SANITIZE_KCFI lispobj
 funcall1(lispobj function, lispobj arg0)
 {
     lispobj **stack_pointer
@@ -108,7 +108,7 @@ funcall1(lispobj function, lispobj arg0)
     return call_into_lisp(function, args, 1);
 }
 
-lispobj
+NO_SANITIZE_KCFI lispobj
 funcall2(lispobj function, lispobj arg0, lispobj arg1)
 {
     lispobj **stack_pointer
@@ -122,7 +122,7 @@ funcall2(lispobj function, lispobj arg0, lispobj arg1)
     return call_into_lisp(function, args, 2);
 }
 
-lispobj
+NO_SANITIZE_KCFI lispobj
 funcall3(lispobj function, lispobj arg0, lispobj arg1, lispobj arg2)
 {
     lispobj **stack_pointer
