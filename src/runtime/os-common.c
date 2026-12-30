@@ -520,7 +520,10 @@ os_protect(os_vm_address_t address, os_vm_size_t length, os_vm_prot_t prot)
 static inline void
 protect_guard_page(void *page, int protect_p, os_vm_prot_t flags, size_t size) {
 #ifdef MADV_GUARD_INSTALL
-    if (flags == OS_VM_PROT_NONE &&
+    // qemu before version 11.1 ignores unknown advice and returns success.
+    static int broken_madvise = -1;
+    if (broken_madvise < 0) broken_madvise = !madvise(page, size, -1);
+    if (flags == OS_VM_PROT_NONE && !broken_madvise &&
         !madvise(page, size, protect_p ? MADV_GUARD_INSTALL : MADV_GUARD_REMOVE))
         return;
 #endif
