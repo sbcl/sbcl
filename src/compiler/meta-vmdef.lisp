@@ -1512,21 +1512,13 @@
 ;;;; function translation stuff
 
 ;;; Return forms to establish this VOP as a IR2 translation template
-;;; for the :TRANSLATE functions specified in the VOP-PARSE. We also
-;;; set the PREDICATE attribute for each translated function when the
-;;; VOP is conditional, causing IR1 conversion to ensure that a call
-;;; to the translated is always used in a predicate position.
+;;; for the :TRANSLATE functions specified in the VOP-PARSE.
 (defun set-up-fun-translation (parse n-template)
   (declare (type vop-parse parse))
   (mapcar (lambda (name)
             `(let ((info (fun-info-or-lose ',name)))
                (setf (fun-info-templates info)
-                     (adjoin-template ,n-template (fun-info-templates info)))
-               ,@(when (vop-parse-conditional-p parse)
-                   '((setf (fun-info-attributes info)
-                           (attributes-union
-                            (ir1-attributes predicate)
-                            (fun-info-attributes info)))))))
+                     (adjoin-template ,n-template (fun-info-templates info)))))
           (vop-parse-translate parse)))
 
 ;;; Return a form that can be evaluated to get the TEMPLATE operand type
@@ -1732,8 +1724,6 @@
 ;;;     There are no result values: the result is a transfer of control.
 ;;;     The target label is passed as the first :INFO arg. The second
 ;;;     :INFO arg is true if the sense of the test should be negated.
-;;;     A side effect is to set the PREDICATE attribute for functions
-;;;     in the :TRANSLATE option.
 ;;;
 ;;;     If some condition descriptors are provided, this is a flag-setting
 ;;;     VOP. Descriptors are interpreted in an architecture-dependent

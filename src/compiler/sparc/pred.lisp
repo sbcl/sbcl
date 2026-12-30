@@ -63,3 +63,13 @@
   (def if-eq-signed/c if-eql-c/signed 4)
   (def if-eq-unsigned if-eql/unsigned 5)
   (def if-eq-unsigned/c if-eql-c/unsigned 4))
+
+(define-vop (move-conditional-result)
+  (:results (res :scs (descriptor-reg)))
+  (:info true)
+  (:generator 1
+    (inst b done)
+    (move res null-tn)
+    (emit-label true)
+    (load-symbol res t)
+    done))

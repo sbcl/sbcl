@@ -114,3 +114,33 @@
   (def if-eq-signed/c if-eql-c/signed 4)
   (def if-eq-unsigned if-eql/unsigned 5)
   (def if-eq-unsigned/c if-eql-c/unsigned 4))
+
+;;; Only handle t and nil coming from ir2-convert-conditional-result
+(define-vop (move-if/t)
+  (:args (then)
+         (else))
+  (:results (res :scs (descriptor-reg any-reg)))
+  (:info flags)
+  (:generator 0
+    (aver (and (eq (tn-value then) t) (eq (tn-value else) nil)))
+    (let* ((flags (conditional-flags-flags flags))
+           (not-p (eq (first flags) 'not))
+           (flag (if not-p
+                     (negate-condition (cadr flags))
+                     (car flags))))
+      (load-symbol res t)
+      (inst jmp flag done)
+      (inst mov res nil-value))
+    done))
+
+(define-vop (move-conditional-result)
+  (:results (res :scs (descriptor-reg)))
+  (:info true)
+  (:generator 1
+    (inst mov res nil-value)
+    (inst jmp done)
+    (emit-label true)
+    (load-symbol res t)
+    done))
+
+

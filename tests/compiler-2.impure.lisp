@@ -49,6 +49,12 @@
    (((make-%instance-ref-eq :n (1- (expt 2 31)))) t)
    (((make-%instance-ref-eq :n -1)) nil)))
 
+(with-test (:name :%instance-ref-eq-catch)
+  (checked-compile
+   `(lambda ()
+      (let ((* (make-%instance-ref-eq :n 0)))
+        (if (catch t (eq (%instance-ref-eq-n *) 0)) 0 1)))))
+
 (declaim (inline make-mystruct))
 (macrolet ((def-mystruct () `(defstruct mystruct a b c)))
   (def-mystruct)) ; MAKE-MYSTRUCT captures a lexenv (rather pointlessly)
@@ -343,7 +349,7 @@
 
 (with-test (:name (function-lambda-expression :unboxed-xep)
             :skipped-on (not (or :arm64 :x86-64)))
-  (declaim (ftype (function (double-float)) unboxed-xep-source))
+  (proclaim '(ftype (function (double-float)) unboxed-xep-source))
   (let ((*evaluator-mode* :compile))
     (eval '(defun unboxed-xep-source (x) x)))
   (assert (equal (car (last (function-lambda-expression #'unboxed-xep-source)))

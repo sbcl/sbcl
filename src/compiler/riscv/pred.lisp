@@ -57,3 +57,13 @@
   (def if-eq-fixnum eql/fixnum 3)
   (def if-eq-signed if-eql/signed 5)
   (def if-eq-unsigned if-eql/unsigned 5))
+
+(define-vop (move-conditional-result)
+  (:results (res :scs (descriptor-reg)))
+  (:info true)
+  (:generator 1
+    (move res null-tn)
+    (inst j done)
+    (emit-label true)
+    (load-symbol res t)
+    done))

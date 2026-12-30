@@ -41,7 +41,7 @@
 (defun convert-conditional-move-p (dst-tn)
   (sc-case dst-tn
     ((descriptor-reg any-reg)
-     'move-if/descriptor)
+     'move-if/t)
     ((unsigned-reg signed-reg)
      'move-if/word)
     (double-reg
@@ -92,7 +92,7 @@
                        (if fixnum
                            (fixnumize v)
                            v)))))))
-  (define-vop (move-if/descriptor)
+  (define-vop (move-if/t)
     (:args (then :scs (descriptor-reg any-reg zero (immediate
                                                     (fixnump (tn-value tn)))))
            (else :scs (descriptor-reg any-reg zero (immediate

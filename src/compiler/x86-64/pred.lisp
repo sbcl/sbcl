@@ -322,6 +322,17 @@
            (inst movzx '(:byte :dword) res res)
            ;; Retain bit 63... if either is negative
            (inst lea (if (or (minusp x) (minusp y)) :qword :dword) res ea)))))))
+
+(define-vop (move-conditional-result)
+  (:results (res :scs (descriptor-reg)))
+  (:info true)
+  (:generator 1
+    (move res null-tn)
+    (inst jmp done)
+    (emit-label true)
+    (load-symbol res t)
+    done))
+
 
 ;;;; conditional VOPs
 

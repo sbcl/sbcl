@@ -922,15 +922,9 @@
 
 ;;; (if boolean t nil)
 (defun unwrap-boolean-if (test con alt)
-  ;; This is similar to UNWRAP-PREDICATES
   (when (and (eq (lvar-type test) (specifier-type 'boolean))
              (equal (block-succ alt) (block-succ con))
-             (let ((uses (lvar-uses test)))
-               (and (atom uses) ;; leave  (if (if x t nil) t nil) for duplicate-if-if-1
-                    (not (and (combination-p uses)
-                              (let ((info (combination-fun-info uses)))
-                                (and info
-                                     (ir1-attributep (fun-info-attributes info) predicate))))))))
+             (atom (lvar-uses test))) ;; leave (if (if x t nil) t nil) for duplicate-if-if-1
     (let ((ref-con (next-node con :type :ref :single-predecessor t))
           ref-alt
           tail-merge
@@ -1865,9 +1859,8 @@ not inlined.")
 ;;; changed. If the call is local, we try to LET-convert it, and
 ;;; derive the result type. If it is a :FULL call, we validate it
 ;;; against the type, which recognizes known calls, does inline
-;;; expansion, etc. If a call to a predicate in a non-conditional
-;;; position or to a function with a source transform, then we
-;;; reconvert the form to give IR1 another chance.
+;;; expansion, etc. If a call is to a function with a source
+;;; transform, then we reconvert the form to give IR1 another chance.
 (defun propagate-fun-change (call &optional (source-transform t))
   (declare (type combination call))
   (let ((*compiler-error-context* call)
@@ -1881,7 +1874,7 @@ not inlined.")
          (unless (functional-kind-eq fun let assignment deleted)
            (derive-node-type call (tail-set-type (lambda-tail-set fun))))))
       (:full
-       (multiple-value-bind (leaf info)
+       (multiple-value-bind (leaf)
            (multiple-value-bind (type name leaf asserted) (lvar-fun-type fun-lvar)
              (declare (ignorable name asserted))
              (when (and (functional-p leaf)
@@ -1935,14 +1928,9 @@ not inlined.")
                      (leaf-has-source-name-p leaf)
                      (or (not (defined-fun-p leaf))
                          (not (eq (defined-fun-inlinep leaf) 'notinline)))
-                     (or (and source-transform
-                              (setf source-transform
-                                    (info :function :source-transform (leaf-%source-name leaf))))
-                         (and info
-                              (ir1-attributep (fun-info-attributes info)
-                                              predicate)
-                              (let ((lvar (node-lvar call)))
-                                (and lvar (not (if-p (lvar-dest lvar))))))))
+                     (and source-transform
+                          (setf source-transform
+                                (info :function :source-transform (leaf-%source-name leaf)))))
                 (let ((name (leaf-%source-name leaf))
                       (dummies (make-gensym-list
                                 (length (combination-args call)))))

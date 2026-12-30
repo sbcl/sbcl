@@ -66,12 +66,6 @@
   ;; consing, and is affected only by its arguments.
   ;; UNUSED, BEWARE OF BITROT.
   movable
-  ;; The function is a true predicate likely to be open-coded. Convert
-  ;; any non-conditional uses into (IF <pred> T NIL). Not usually
-  ;; specified to DEFKNOWN, since this is implementation dependent,
-  ;; and is usually automatically set by the DEFINE-VOP :CONDITIONAL
-  ;; option.
-  predicate
   ;; Inhibit any warning for compiling a recursive definition.
   ;; (Normally the compiler warns when compiling a recursive
   ;; definition for a known function, since it might be a botched

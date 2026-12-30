@@ -974,11 +974,19 @@
                                              (reference-tn widetag nil)
                                              (reference-tn (tn-ref-tn (vop-results vop)) t)
                                              vop)
-                        (let ((next (vop-next vop)))
-                          (when (and next
-                                     (eq (vop-name next) 'branch-if))
-                            (setf info (vop-codegen-info next))
-                            (delete-vop next))
+                        (let ((next (vop-next vop))
+                              add-move
+                              move-result)
+                          (when next
+                            (case (vop-name next)
+                              (branch-if
+                               (setf info (vop-codegen-info next))
+                               (delete-vop next))
+                              (sb-vm::move-if/t
+                               (setf add-move (gen-label)
+                                     move-result (reference-tn (tn-ref-tn (vop-results next)) t)
+                                     info (list* add-move nil))
+                               (delete-vop next))))
                           (when (and (eql (car tags) sb-vm:simple-array-widetag)
                                      (csubtypep (tn-ref-type (vop-args vop)) (specifier-type 'string)))
                             (pop tags))
@@ -991,7 +999,15 @@
                                                (list (first info) (second info) tags
                                                      ;; It would fetch TN-REF-TYPE for
                                                      ;; some further optimizations.
-                                                     (vop-args vop)))))
+                                                     (vop-args vop)))
+                          (when add-move
+                            (emit-and-insert-vop (vop-node vop)
+                                                 (vop-block vop)
+                                                 (template-or-lose 'sb-vm::move-conditional-result)
+                                                 nil
+                                                 move-result
+                                                 vop
+                                                 (list add-move)))))
                     (delete-vop vop)))))))
     nil)
 

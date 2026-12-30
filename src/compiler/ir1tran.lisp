@@ -1145,9 +1145,9 @@
                 ;; The counterargument is that it often requires threading a whole form
                 ;; through several levels of helper functions, which some people dislike.
                 (cond (give-up
-                       (ir1-convert-maybe-predicate start next result
-                                                    (proper-list form)
-                                                    var))
+                       (ir1-convert-combination-checking-type start next result
+                                                              (proper-list form)
+                                                              var))
                       (t
                        (unless (policy env (zerop store-xref-data))
                          (record-call name (ctran-block start) *current-path*))
@@ -1157,52 +1157,9 @@
                          (when (eq (car *current-path*) 'original-source-start)
                            (setf (ctran-source-path start) *current-path*))
                          (ir1-convert start next result transformed)))))
-              (ir1-convert-maybe-predicate start next result
-                                           (proper-list form)
-                                           var))))))
-
-;;; If the function has the PREDICATE attribute, and the RESULT's DEST
-;;; isn't an IF, then we convert (IF <form> T NIL), ensuring that a
-;;; predicate always appears in a conditional context.
-;;;
-;;; If the function isn't a predicate, then we call
-;;; IR1-CONVERT-COMBINATION-CHECKING-TYPE.
-(defun ir1-convert-maybe-predicate (start next result form var)
-  (declare (type ctran start next)
-           (type (or lvar null) result)
-           (list form)
-           (type global-var var))
-  (let ((info (info :function :info (leaf-source-name var))))
-    (if (and info
-             (ir1-attributep (fun-info-attributes info) predicate)
-             (not (if-p (and result (lvar-dest result)))))
-        (wrap-predicate start next result form var)
-        (ir1-convert-combination-checking-type start next result form var))))
-
-;;; Like (if form t nil) but without coverage and without inserting
-;;; leafs coming from %funcall into *current-path*
-(defun wrap-predicate (start next result form var)
-  (let* ((pred-ctran (make-ctran))
-         (pred-lvar (make-lvar))
-         (then-ctran (make-ctran))
-         (then-block (ctran-starts-block then-ctran))
-         (else-ctran (make-ctran))
-         (else-block (ctran-starts-block else-ctran))
-         (node (make-if pred-lvar then-block else-block)))
-    (setf (lvar-dest pred-lvar) node)
-    (ir1-convert-combination-checking-type start pred-ctran pred-lvar form var)
-    (link-node-to-previous-ctran node pred-ctran)
-
-    (let ((start-block (ctran-block pred-ctran)))
-      (setf (block-last start-block) node)
-      (ctran-starts-block next)
-
-      (link-blocks start-block then-block)
-      (link-blocks start-block else-block))
-    (let ((*current-path* (cons t *current-path*)))
-      (reference-constant then-ctran next result t))
-    (let ((*current-path* (cons nil *current-path*)))
-      (reference-constant else-ctran next result nil))))
+              (ir1-convert-combination-checking-type start next result
+                                                     (proper-list form)
+                                                     var))))))
 
 ;;; Actually really convert a global function call that we are allowed
 ;;; to early-bind.

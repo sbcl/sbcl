@@ -674,37 +674,37 @@
                  (register-drop-thru alternative)
                  (vop branch if block (block-label alternative))))))))
 
-(when-vop-existsp (:named sb-vm::move-conditional-result)
-  ;; Use a dedicated VOP instead of wrapping a conditional that needs
-  ;; to return T/NIL in (if x t nil)
-  ;; Produces slightly better code, not emitted when not needed.
-  (defun ir2-convert-conditional-result (node block template args info-args lvar)
-    (declare (type node node) (type ir2-block block)
-             (type template template) (type (or tn-ref null) args)
-             (list info-args))
-    (let* ((res (lvar-result-tns lvar (load-time-value (list *universal-type*))))
-           (res-refs (reference-tn-list res t))
-           (flags (and (consp (template-result-types template))
-                       (rest (template-result-types template)))))
-      (aver (= (template-info-arg-count template)
-               (+ (length info-args)
-                  (if flags 0 2))))
-      (cond ((not flags)
-             (let ((true (gen-label)))
-               (emit-template node block template args nil
-                              (list* true nil info-args))
-               (emit-template node block (template-or-lose 'sb-vm::move-conditional-result) nil res-refs
-                              (list true))))
-            (t
-             (let ((flags (make-conditional-flags flags)))
-              (emit-template node block template args nil (append info-args (list flags)))
-              (emit-template node block (template-or-lose 'sb-vm::move-if/descriptor)
-                             (reference-tn-list
-                              (list (emit-constant t)
-                                    (emit-constant nil))
-                              nil)
-                             res-refs (list flags)))))
-      (move-lvar-result node block res lvar))))
+
+;; Use a dedicated VOP instead of wrapping a conditional that needs
+;; to return T/NIL in (if x t nil)
+;; Produces slightly better code, not emitted when not needed.
+(defun ir2-convert-conditional-result (node block template args info-args lvar)
+  (declare (type node node) (type ir2-block block)
+           (type template template) (type (or tn-ref null) args)
+           (list info-args))
+  (let* ((res (lvar-result-tns lvar (load-time-value (list *universal-type*))))
+         (res-refs (reference-tn-list res t))
+         (flags (and (consp (template-result-types template))
+                     (rest (template-result-types template)))))
+    (aver (= (template-info-arg-count template)
+             (+ (length info-args)
+                (if flags 0 2))))
+    (cond ((not flags)
+           (let ((true (gen-label)))
+             (emit-template node block template args nil
+                            (list* true nil info-args))
+             (emit-template node block (template-or-lose 'sb-vm::move-conditional-result)
+                            nil res-refs (list true))))
+          (t
+           (let ((flags (make-conditional-flags flags)))
+             (emit-template node block template args nil (append info-args (list flags)))
+             (emit-template node block (template-or-lose 'sb-vm::move-if/t)
+                            (reference-tn-list
+                             (list (emit-constant t)
+                                   (emit-constant nil))
+                             nil)
+                            res-refs (list flags)))))
+    (move-lvar-result node block res lvar)))
 
 ;;; Convert an IF that isn't the DEST of a conditional template.
 (defun ir2-convert-if (node block)
@@ -823,12 +823,11 @@
       (aver (not (template-more-results-type template)))
       (if (template-conditional-p template)
           (let ((dest (lvar-dest lvar)))
-            (cond ((when-vop-existsp (:named sb-vm::move-conditional-result)
-                     (unless (and (if-p dest)
-                                  (atom (lvar-uses (if-test dest)))
-                                  (immediately-used-p (if-test dest) call))
-                       (ir2-convert-conditional-result call block template args info-args lvar)
-                       t)))
+            (cond ((unless (and (if-p dest)
+                                (atom (lvar-uses (if-test dest)))
+                                (immediately-used-p (if-test dest) call))
+                     (ir2-convert-conditional-result call block template args info-args lvar)
+                     t))
                   (t
                    (ir2-convert-conditional call block template args info-args
                                             dest nil))))

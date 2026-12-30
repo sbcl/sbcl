@@ -10304,8 +10304,7 @@
                                 (let ((a a)
                                       (b b)
                                       (op op)
-                                      (op2 op2)
-                                      (after-then))
+                                      (op2 op2))
                                   (destructuring-bind (a2 b2) (combination-args then)
                                     (when (and (cond ((same-leaf-ref-p a a2))
                                                      ((same-leaf-ref-p a b2)
@@ -10318,11 +10317,21 @@
                                                      (case op
                                                        ((< <=) '(> >=))
                                                        ((> >=) '(< <=))))
-                                               (and (if-p (setf after-then (next-node then)))
-                                                    (eq alternative
-                                                        (if reverse-if
-                                                            (if-consequent after-then)
-                                                            (if-alternative after-then)))))
+                                               (let ((after-then (next-node then)))
+                                                 (if (if-p after-then)
+                                                     (eq alternative
+                                                         (if reverse-if
+                                                             (if-consequent after-then)
+                                                             (if-alternative after-then)))
+                                                     (unless reverse-if
+                                                       (let ((ref (next-node alternative :type :ref)))
+                                                         (and ref
+                                                              (constant-p (ref-leaf ref))
+                                                              (null (constant-value (ref-leaf ref)))
+                                                              (eq (node-lvar ref)
+                                                                  (node-lvar then))
+                                                              (eq (next-node ref)
+                                                                  (next-node then))))))))
                                       (let* ((integerp (csubtypep (lvar-type a) (specifier-type 'integer)))
                                              (form
                                                (cond ((when (and integerp
