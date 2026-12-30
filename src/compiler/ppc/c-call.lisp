@@ -248,8 +248,8 @@
       (when cur-nfp
         (store-stack-tn nfp-save cur-nfp))
       (load-asm-rtn-addr temp 'call-into-c)
-      (inst mtctr temp)
       (move cfunc function)
+      (inst mtctr temp)
       (inst bctrl)
       (when cur-nfp
         (load-stack-tn cur-nfp nfp-save)))))

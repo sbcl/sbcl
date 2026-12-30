@@ -139,7 +139,8 @@
   (define-vop (set)
     (:args (symbol :scs (descriptor-reg))
            (value :scs (descriptor-reg any-reg)))
-    (:temporary (:sc any-reg) tls-slot temp)
+    (:temporary (:sc non-descriptor-reg) tls-slot)
+    (:temporary (:sc any-reg) temp)
     (:generator 4
       (loadw tls-slot symbol symbol-tls-index-slot other-pointer-lowtag)
       (inst lwzx temp thread-base-tn tls-slot)

@@ -133,9 +133,9 @@
 
   DONE
   ;; We are done.  Do the jump.
+  (inst mtlr lra)
   (loadw lip lexenv closure-fun-slot fun-pointer-lowtag) ; RAW ADDR
   (inst mtctr lip)
-  (inst mtlr lra)
   (inst bctr))
 
 

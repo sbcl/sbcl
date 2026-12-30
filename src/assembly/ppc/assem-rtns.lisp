@@ -159,12 +159,12 @@
                           (:temp nfp any-reg nfp-offset))
   AGAIN
   (let ((error (generate-error-code nil 'invalid-unwind-error)))
-    (inst cmpdi block 0)
+    (inst cmpwi block 0)
     (inst beq error))
 
   (load-tl-symbol-value cur-uwp *current-unwind-protect-block*)
   (loadw target-uwp block unwind-block-uwp-slot)
-  (inst cmpd cur-uwp target-uwp)
+  (inst cmpw cur-uwp target-uwp)
   (inst beq DO-EXIT)
 
   (inst addi csp-tn csp-tn (* 4 n-word-bytes))

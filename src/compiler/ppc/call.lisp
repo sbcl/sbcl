@@ -743,14 +743,14 @@ default-value-8
                  (do-next-filler)
                  (return)))
 
-           (note-this-location vop ,(if (eq return :tail)
-                                        :tail-call-site
-                                        :call-site))
-           (inst mtctr entry-point)
            ,@(if (eq return :tail)
                  '((inst mtlr return-pc-pass)
+                   (inst mtctr entry-point)
+                   (note-this-location vop :tail-call-site)
                    (inst bctr))
-                 '((inst bctrl))))
+                 '((inst mtctr entry-point)
+                   (note-this-location vop :call-site)
+                   (inst bctrl))))
 
          ,@(ecase return
              (:fixed
@@ -929,15 +929,15 @@ default-value-8
       ;; Return with one value.
       (move csp-tn cfp-tn)
       (move cfp-tn old-fp-arg)
-      (lisp-return lra-arg lip :offset 2)
+      (lisp-return lra lip :offset 2)
       ;; Nope, not the single case.
       (emit-label not-single)
       (move old-fp old-fp-arg)
       (move vals vals-arg)
       (move nvals nvals-arg)
       (load-asm-rtn-addr temp 'return-multiple)
-      (inst mtlr temp)
-      (inst blr))))
+      (inst mtctr temp)
+      (inst bctr))))
 
 ;;;; XEP hackery:
 
@@ -983,8 +983,8 @@ default-value-8
     ;; if we take an asynchronous interrupt before they are copied to
     ;; their proper location.
     (cond ((zerop fixed)
-           (inst cmpwi nargs-tn 0)
            (inst add csp-tn result nargs-tn)
+           (inst cmpwi nargs-tn 0)
            (inst beq DONE))
           (t
            (inst addic. count nargs-tn (- (fixnumize fixed)))

@@ -25,10 +25,10 @@
   (:temporary (:scs (non-descriptor-reg)) gc-temp)
   (:results (result :scs (descriptor-reg)))
   (:generator 0
+    (inst addi ndescr rank (+ (* array-dimensions-offset n-word-bytes)
+                              lowtag-mask))
+    (inst clrrwi ndescr ndescr n-lowtag-bits)
     (pseudo-atomic (pa-flag)
-      (inst addi ndescr rank (+ (* array-dimensions-offset n-word-bytes)
-                                lowtag-mask))
-      (inst clrrwi ndescr ndescr n-lowtag-bits)
       (allocation nil ndescr other-pointer-lowtag header
                   :temp-tn gc-temp
                   :flag-tn pa-flag)
@@ -192,10 +192,10 @@
                      (t
                       (inst lr temp offset)
                       (inst lwzx result object temp))))
-             (unless (zerop extra)
-               (inst srwi result result (* ,bits extra)))
-             (unless (= extra ,(1- elements-per-word))
-               (inst andi. result result ,(1- (ash 1 bits)))))))
+             (cond ((zerop extra)
+                    (inst rlwinm result result 0 (- 32 ,bits) 31))
+                   (t
+                     (inst rlwinm result result (- 32 (* ,bits extra)) (- 32 ,bits) 31))))))
        (define-vop (,(symbolicate 'data-vector-set/ type))
          (:note "inline array store")
          (:translate data-vector-set)

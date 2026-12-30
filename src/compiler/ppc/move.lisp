@@ -185,10 +185,11 @@
     ;; Don't even think about using mcrxr, you couldn't make up a
     ;; slower instruction
     (inst mtxer zero-tn)              ; clear sticky overflow bit in XER, CR0
-    (inst addo temp x x)              ; set XER OV if top two bits differ
-    (inst addo. temp temp temp)       ; set CR0 SO if any top three bits differ
-    (inst slwi y x n-fixnum-tag-bits) ; assume fixnum (tagged ok, maybe lost some high bits)
-    (inst bns done)
+    ;; result is not properly tagged until all shifts are performed,
+    ;; so don't move result into Y until the last step.
+    (inst addo temp arg arg)
+    (inst addo. y temp temp)
+    (inst bns done) ; branch if no summary overflow
 
     (with-fixed-allocation (y pa-flag temp bignum-widetag (1+ bignum-digits-offset))
       (storew x y bignum-digits-offset other-pointer-lowtag))
@@ -199,27 +200,23 @@
 (define-vop (move-from-fixnum+1)
   (:args (arg :scs (signed-reg unsigned-reg) :target x))
   (:results (y :scs (any-reg descriptor-reg)))
-  (:temporary (:scs (non-descriptor-reg) :from (:argument 0)) x temp)
+  (:temporary (:scs (non-descriptor-reg) :from (:argument 0)) x)
   (:vop-var vop)
   (:generator 4
-    (move x arg)
     (inst mtxer zero-tn)              ; clear sticky overflow bit in XER, CR0
-    (inst addo temp x x)              ; set XER OV if top two bits differ
-    (inst addo. temp temp temp)       ; set CR0 SO if any top three bits differ
-    (inst slwi y x n-fixnum-tag-bits) ; assume fixnum (tagged ok, maybe lost some high bits)
-    (inst bns done)
+    (inst addo x arg arg)
+    (inst addo. y x x)
+    (inst bns done) ; branch if no summary overflow
     (load-constant vop (emit-constant (1+ most-positive-fixnum))
                    y)
     DONE))
 
 (define-vop (move-from-fixnum-1 move-from-fixnum+1)
   (:generator 4
-    (move x arg)
     (inst mtxer zero-tn)              ; clear sticky overflow bit in XER, CR0
-    (inst addo temp x x)              ; set XER OV if top two bits differ
-    (inst addo. temp temp temp)       ; set CR0 SO if any top three bits differ
-    (inst slwi y x n-fixnum-tag-bits) ; assume fixnum (tagged ok, maybe lost some high bits)
-    (inst bns done)
+    (inst addo x arg arg)
+    (inst addo. y x x)
+    (inst bns done) ; branch if no summary overflow
     (load-constant vop (emit-constant (1- most-negative-fixnum))
                    y)
     DONE))
@@ -235,22 +232,19 @@
   (:note "unsigned word to integer coercion")
   (:generator 20
     (move x arg)
-    (let ((done (gen-label))
-          (one-word (gen-label)))
-      (inst srawi. temp x n-positive-fixnum-bits)
-      (inst slwi y x n-fixnum-tag-bits)
-      (inst beq done)
-
-      (with-fixed-allocation
-          (y pa-flag temp bignum-widetag (+ 2 bignum-digits-offset))
-        (inst cmpwi x 0)
-        (inst li temp (logior (ash 1 n-widetag-bits) bignum-widetag))
-        (inst bge one-word)
-        (inst li temp (logior (ash 2 n-widetag-bits) bignum-widetag))
-        (emit-label one-word)
-        (storew temp y 0 other-pointer-lowtag)
-        (storew x y bignum-digits-offset other-pointer-lowtag))
-      (emit-label done))))
+    (inst clrrwi. temp x n-positive-fixnum-bits)
+    (inst slwi y x n-fixnum-tag-bits)
+    (inst beq done)
+    (with-fixed-allocation
+        (y pa-flag temp bignum-widetag (+ 2 bignum-digits-offset))
+      ;; rotate the sign bit into the LSB of the size in the header
+      (inst rotlwi temp x (1+ n-widetag-bits))
+      (inst andi. temp temp (ash 1 n-widetag-bits)) ; mask only that bit
+      ;; cause the size to be either 1 or 2 bigdigits, and add the widetag
+      (inst addi temp temp (logior (ash 1 n-widetag-bits) bignum-widetag))
+      (storew temp y 0 other-pointer-lowtag)
+      (storew x y bignum-digits-offset other-pointer-lowtag))
+    DONE))
 (define-move-vop move-from-unsigned :move
   (unsigned-reg) (descriptor-reg))
 
