@@ -2419,7 +2419,14 @@ benefit of the function GET-OUTPUT-STREAM-STRING."
   (stream-api-dispatch (stream)
     :simple (error "Unimplemented") ; gets redefined
     :native (ansi-stream-read-sequence seq stream start end)
-    :gray (stream-read-sequence stream (the sequence seq) (the index start) (the sequence-end end))))
+    :gray (let ((%end (or end (length seq))))
+            ;; A method can return START or END unchanged, and the compiler
+            ;; relies on the result being in bounds.
+            (unless (and (<= (the index start) (the index %end))
+                         (or (not end)
+                             (sequence-of-length-at-least-p seq end)))
+              (sequence-bounding-indices-bad-error seq start %end))
+            (stream-read-sequence stream seq start end))))
 
 
 (declaim (inline ansi-stream-read-string-from-frc-buffer))
@@ -2565,7 +2572,11 @@ benefit of the function GET-OUTPUT-STREAM-STRING."
       ((and (ansi-stream-p stream)
             (ansi-stream-cin-buffer stream)
             (typep seq 'simple-string))
-       (ansi-stream-read-string-from-frc-buffer seq stream start %end))
+       (let* ((length (length seq))
+              (end (or %end length)))
+         (unless (<= start end length)
+           (sequence-bounding-indices-bad-error seq start end))
+         (ansi-stream-read-string-from-frc-buffer seq stream start end)))
       ((typep seq 'vector)
        (let ((end (or %end (length seq))))
          (with-array-data ((data seq :offset-var offset)

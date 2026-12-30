@@ -495,6 +495,18 @@
       #-64-bit
       (assert (typep p 'bignum)))))
 
+(with-test (:name (read-sequence simple-string :bounds))
+  (with-scratch-file (file)
+    (with-open-file (s file :direction :output :external-format :utf-8)
+      (write-string (make-string 1000 :initial-element #\x) s))
+    (with-open-file (s file :external-format :utf-8)
+      (let ((string (make-string 10)))
+        (assert-error (read-sequence string s :end (opaque-identity 300))
+                      sb-kernel:bounding-indices-bad-error)
+        (assert-error (read-sequence string s :start (opaque-identity 12))
+                      sb-kernel:bounding-indices-bad-error)
+        (assert (eql (file-position s) 0))))))
+
 ;;; read-sequence misreported the amount read and lost position
 (with-test (:name (read-sequence :read-elements))
   (let ((string (make-array (* 3 sb-impl::+ansi-stream-in-buffer-length+)

@@ -228,6 +228,29 @@
                      (assert (null (peek-char nil our-char-input nil nil nil)))))
                  test-string))))))
 
+;;; A method at end of file returns START, and the compiler relies on the
+;;; result being in bounds.
+(defclass empty-input-stream (fundamental-character-input-stream) ())
+(defmethod stream-read-sequence ((s empty-input-stream) seq &optional (start 0) end)
+  (declare (ignore seq end))
+  start)
+
+(with-test (:name (read-sequence stream-read-sequence :bounds))
+  (let ((s (make-instance 'empty-input-stream)))
+    (flet ((test (start end)
+             (dolist (seq (list (make-string 3) (make-array 3) (list 1 2 3)))
+               (assert-error (read-sequence seq s :start (opaque-identity start)
+                                                  :end (opaque-identity end))
+                             sb-kernel:bounding-indices-bad-error))))
+      (test 12 nil)
+      (test 2 1)
+      (test 0 4))
+    (assert (eql (read-sequence (make-string 3) s :start (opaque-identity 3)) 3))
+    ;; A list isn't walked beyond END.
+    (let ((list (list 1 2)))
+      (setf (cddr list) list)
+      (assert (eql (read-sequence list s :end (opaque-identity 2)) 0)))))
+
 ;;;; example classes for binary output
 
 (defclass binary-to-char-output-stream (fundamental-binary-output-stream)
