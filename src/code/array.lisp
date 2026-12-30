@@ -375,19 +375,26 @@
     (make-case)))
 
 (declaim (inline vector-length-in-words))
-(defun vector-length-in-words (length n-bits-shift)
+(defun vector-length-in-words (widetag length n-bits-shift)
   (declare (type fixnum length)
+           (type (unsigned-byte 8) widetag)
            (type (integer 0 (#.n-word-bits)) n-bits-shift))
-  #.(if (fixnump (ash array-dimension-limit 7))
-        `(values
-          ;; Shifting by n-word-bits-1 will overflow and produce 0 for a nil-vector
-          (ceiling (logand (ash length n-bits-shift) most-positive-fixnum) n-word-bits))
-        `(if (= n-bits-shift ,(1- n-word-bits)) ;; nil-vector
-             0
-             (let ((mask (ash (1- n-word-bits) (- n-bits-shift)))
-                   (shift (- n-bits-shift
-                             (1- (integer-length n-word-bits)))))
-               (ash (+ length mask) shift)))))
+  (let ((length
+          ;; KLUDGE: add SAETP-N-PAD-ELEMENTS "by hand" since there is
+          ;; but a single case involving it now.
+          (if (= widetag simple-base-string-widetag)
+              (1+ length)
+              length)))
+    #.(if (fixnump (ash array-dimension-limit 7))
+          `(values
+            ;; Shifting by n-word-bits-1 will overflow and produce 0 for a nil-vector
+           (ceiling (logand (ash length n-bits-shift) most-positive-fixnum) n-word-bits))
+          `(if (= n-bits-shift ,(1- n-word-bits)) ;; nil-vector
+               0
+               (let ((mask (ash (1- n-word-bits) (- n-bits-shift)))
+                     (shift (- n-bits-shift
+                               (1- (integer-length n-word-bits)))))
+                 (ash (+ length mask) shift))))))
 
 
 ;;; N-BITS-SHIFT is the shift amount needed to turn LENGTH into array-size-in-bits,
@@ -396,11 +403,8 @@
 (defun allocate-vector-with-widetag (#+ubsan poisoned widetag length n-bits-shift)
   (declare (type (unsigned-byte 8) widetag)
            (type index length))
-  (let* (    ;; KLUDGE: add SAETP-N-PAD-ELEMENTS "by hand" since there is
-             ;; but a single case involving it now.
-         (full-length (+ length (if (= widetag simple-base-string-widetag) 1 0)))
-         (nwords (the fixnum
-                      (vector-length-in-words full-length n-bits-shift))))
+  (let* ((nwords (the fixnum
+                      (vector-length-in-words widetag length n-bits-shift))))
     #+ubsan (if poisoned ; first arg to allocate-vector must be a constant
                       (allocate-vector t widetag length nwords)
                       (allocate-vector nil widetag length nwords))
@@ -744,14 +748,9 @@ of specialized arrays is supported."
     (when (eq type simple-vector-widetag)
       (error "Static arrays of type ~/sb-impl:print-type-specifier/ not supported."
              element-type))
-    (let* ((full-length
-             ;; KLUDGE: add SAETP-N-PAD-ELEMENTS "by hand" since there is
-             ;; but a single case involving it now.
-             (+ length (if (= type simple-base-string-widetag) 1 0)))
-           (vector
-             (allocate-static-vector type length
-                                     (vector-length-in-words full-length
-                                                             n-bits-shift))))
+    (let ((vector
+            (allocate-static-vector type length
+                                    (vector-length-in-words type length n-bits-shift))))
       (cond (element-p
              (fill vector initial-element))
             (contents-p
@@ -1406,10 +1405,7 @@ of specialized arrays is supported."
 (defun reallocate-vector-with-widetag (old-vector widetag length n-bits-shift)
   (declare (type (unsigned-byte 8) widetag)
            (type index length))
-  ;; KLUDGE: add SAETP-N-PAD-ELEMENTS "by hand" since there is
-  ;; but a single case involving it now.
-  (let* ((full-length (+ length (if (= widetag simple-base-string-widetag) 1 0)))
-         (nwords (the fixnum (vector-length-in-words full-length n-bits-shift))))
+  (let* ((nwords (the fixnum (vector-length-in-words widetag length n-bits-shift))))
     (if (sb-vm::force-to-heap-p old-vector)
         (locally (declare (sb-c::tlab :system))
           (allocate-vector widetag length nwords))
