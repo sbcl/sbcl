@@ -875,7 +875,7 @@
                                        (values (the (signed-byte 25) (ceiling x 2))))))))
 
 (with-test (:name :word-floor-ceiling
-            :fails-on (or :ppc :arm :riscv :loongarch64 :sparc))
+            :fails-on (or :arm :riscv :loongarch64 :sparc))
   (assert (not (ctu:ir1-named-calls `(lambda (x y)
                                        (declare (sb-vm:signed-word x y))
                                        (floor x y)))))

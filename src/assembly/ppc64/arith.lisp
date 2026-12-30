@@ -206,16 +206,20 @@
 
                           (:res res descriptor-reg a0-offset)
 
+                          (:temp lra descriptor-reg lra-offset)
                           (:temp lip any-reg lip-offset)
                           (:temp nargs any-reg nargs-offset)
                           (:temp ocfp any-reg ocfp-offset))
+  (inst cmpd :cr1 x y)
   (inst and nargs x y) ; (x&y) tag is 0 if at least one is fixnum
   (inst andi. nargs nargs fixnum-tag-mask)
-  (inst beq FIXNUM)
-
+  (inst beq :cr1 RETURN-T)
+  (inst beq RETURN-NIL)
   (tail-call-fallback-fun eql)
 
-  FIXNUM
-  (inst cmpd x y)
-  (load-symbol res t)
-  (inst isel res res null-tn :eq))
+  RETURN-NIL
+  (inst mr res null-tn)
+  (lisp-return lra :mtlr nil)
+
+  RETURN-T
+  (load-symbol res t))

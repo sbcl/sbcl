@@ -65,7 +65,7 @@
   (:arg-types unsigned-num unsigned-num)
   (:results (r :scs (unsigned-reg)))
   (:result-types unsigned-num)
-  (:note "inline (unsigned-byte 32) arithmetic"))
+  (:note "inline word arithmetic"))
 
 (define-vop (signed-binop)
   (:args (x :target r :scs (signed-reg zero))
@@ -73,22 +73,12 @@
   (:arg-types signed-num signed-num)
   (:results (r :scs (signed-reg)))
   (:result-types signed-num)
-  (:note "inline (signed-byte 32) arithmetic"))
+  (:note "inline signed-word arithmetic"))
 
 (define-vop (fixnum-binop-c)
   (:args (x :target r :scs (any-reg zero)))
   (:info y)
-  (:arg-types tagged-num
-              (:constant (and (signed-byte 14) (not (integer 0 0)))))
-  (:results (r :scs (any-reg)))
-  (:result-types tagged-num)
-  (:note "inline fixnum arithmetic"))
-
-(define-vop (fixnum-binop30-c)
-  (:args (x :target r :scs (any-reg zero)))
-  (:info y)
-  (:arg-types tagged-num
-              (:constant (and (signed-byte 30) (not (integer 0 0)))))
+  (:arg-types tagged-num (:constant fixnum))
   (:results (r :scs (any-reg)))
   (:result-types tagged-num)
   (:note "inline fixnum arithmetic"))
@@ -96,17 +86,7 @@
 (define-vop (fixnum-logop-c)
   (:args (x :target r :scs (any-reg zero)))
   (:info y)
-  (:arg-types tagged-num
-              (:constant (and (unsigned-byte 14) (not (integer 0 0)))))
-  (:results (r :scs (any-reg)))
-  (:result-types tagged-num)
-  (:note "inline fixnum logical op"))
-
-(define-vop (fixnum-logop30-c)
-  (:args (x :target r :scs (any-reg zero)))
-  (:info y)
-  (:arg-types tagged-num
-              (:constant (and (unsigned-byte 16) (not (integer 0 0)))))
+  (:arg-types tagged-num (:constant fixnum))
   (:results (r :scs (any-reg)))
   (:result-types tagged-num)
   (:note "inline fixnum logical op"))
@@ -114,74 +94,34 @@
 (define-vop (unsigned-binop-c)
   (:args (x :target r :scs (unsigned-reg zero)))
   (:info y)
-  (:arg-types unsigned-num
-              (:constant (and (signed-byte 16) (not (integer 0 0)))))
+  (:arg-types unsigned-num (:constant word))
   (:results (r :scs (unsigned-reg)))
   (:result-types unsigned-num)
-  (:note "inline (unsigned-byte 32) arithmetic"))
-
-(define-vop (unsigned-binop32-c)
-  (:args (x :target r :scs (unsigned-reg zero)))
-  (:info y)
-  (:arg-types unsigned-num
-              (:constant (and (unsigned-byte 32) (not (integer 0 0)))))
-  (:results (r :scs (unsigned-reg)))
-  (:result-types unsigned-num)
-  (:note "inline (unsigned-byte 32) arithmetic"))
-
-(define-vop (signed-binop32-c)
-  (:args (x :target r :scs (signed-reg zero)))
-  (:info y)
-  (:arg-types signed-num
-              (:constant (and (signed-byte 32) (not (integer 0 0)))))
-  (:results (r :scs (signed-reg)))
-  (:result-types signed-num)
-  (:note "inline (signed-byte 32) arithmetic"))
+  (:note "inline word arithmetic"))
 
 (define-vop (unsigned-logop-c)
   (:args (x :target r :scs (unsigned-reg zero)))
   (:info y)
-  (:arg-types unsigned-num
-              (:constant (and (unsigned-byte 16) (not (integer 0 0)))))
+  (:arg-types unsigned-num (:constant word))
   (:results (r :scs (unsigned-reg)))
   (:result-types unsigned-num)
-  (:note "inline (unsigned-byte 32) logical op"))
-
-(define-vop (unsigned-logop32-c)
-  (:args (x :target r :scs (unsigned-reg zero)))
-  (:info y)
-  (:arg-types unsigned-num
-              (:constant (and (unsigned-byte 32) (not (integer 0 0)))))
-  (:results (r :scs (unsigned-reg)))
-  (:result-types unsigned-num)
-  (:note "inline (unsigned-byte 32) logical op"))
-
-(define-vop (signed-logop32-c)
-  (:args (x :target r :scs (signed-reg zero)))
-  (:info y)
-  (:arg-types signed-num
-              (:constant (and (unsigned-byte 32) (not (integer 0 0)))))
-  (:results (r :scs (signed-reg)))
-  (:result-types signed-num)
-  (:note "inline (signed-byte 32) logical op"))
+  (:note "inline word logical op"))
 
 (define-vop (signed-binop-c)
   (:args (x :target r :scs (signed-reg zero)))
   (:info y)
-  (:arg-types signed-num
-              (:constant (and (signed-byte 16) (not (integer 0 0)))))
+  (:arg-types signed-num (:constant signed-word))
   (:results (r :scs (signed-reg)))
   (:result-types signed-num)
-  (:note "inline (signed-byte 32) arithmetic"))
+  (:note "inline signed-word arithmetic"))
 
 (define-vop (signed-logop-c)
   (:args (x :target r :scs (signed-reg zero)))
   (:info y)
-  (:arg-types signed-num
-              (:constant (and (unsigned-byte 16) (not (integer 0 0)))))
+  (:arg-types signed-num (:constant signed-word))
   (:results (r :scs (signed-reg)))
   (:result-types signed-num)
-  (:note "inline (signed-byte 32) logical op"))
+  (:note "inline signed-word logical op"))
 
 (defmacro !define-var-binop (translate untagged-penalty op
                              &optional arg-swap restore-fixnum-mask)
@@ -214,181 +154,6 @@
              `(inst ,op r y x)
              `(inst ,op r x y))))))
 
-;;; FIXME: the code has really only been checked for adds; we could do
-;;; subtracts, too, but my brain is not up to the task of figuring out
-;;; signs and borrows.
-(defmacro !define-const-binop (translate untagged-penalty op &optional (shifted-op nil))
-  `(progn
-     (define-vop (,(symbolicate translate '-c/fixnum=>fixnum)
-                  ,(if shifted-op
-                       'fixnum-binop30-c
-                       'fixnum-binop-c))
-       (:translate ,translate)
-       ,@(when shifted-op
-          `((:temporary (:sc any-reg :target r) temp)))
-       (:generator 1
-        ,(if shifted-op
-             `(let* ((y (fixnumize y))
-                     (high-half (ldb (byte 16 16) y))
-                     (low-half (ldb (byte 16 0) y)))
-               ;; Compare %LR in insts.lisp.
-               (cond
-                 ((and (logbitp 15 low-half) (= high-half #xffff))
-                  ;; Let sign-extension do the work for us, but make sure
-                  ;; to turn LOW-HALF into a signed integer.
-                  (inst ,op r x (dpb low-half (byte 16 0) -1)))
-                 ((and (not (logbitp 15 low-half)) (zerop high-half))
-                  (inst ,op r x low-half))
-                 ((zerop low-half)
-                  (inst ,shifted-op r x (if (logbitp 15 high-half)
-                                            (dpb high-half (byte 16 0) -1)
-                                            high-half)))
-                 (t
-                  ;; Check to see whether compensating for the sign bit
-                  ;; of LOW-HALF is necessary.
-                  (let ((high-half (let ((top (if (logbitp 15 low-half)
-                                                  (ldb (byte 16 0)
-                                                       (1+ high-half))
-                                                  high-half)))
-                                     (if (logbitp 15 top)
-                                         (dpb top (byte 16 0) -1)
-                                         top))))
-                    (inst ,shifted-op temp x high-half)
-                    (inst ,op r temp low-half)))))
-             `(inst ,op r x (fixnumize y)))))
-     (define-vop (,(symbolicate translate '-c/signed=>signed)
-                  ,(if shifted-op
-                       'signed-binop32-c
-                       'signed-binop-c))
-       (:translate ,translate)
-       ,@(when shifted-op
-          `((:temporary (:sc non-descriptor-reg :target r) temp)))
-       (:generator ,untagged-penalty
-        ,(if shifted-op
-             `(let ((high-half (ldb (byte 16 16) y))
-                    (low-half (ldb (byte 16 0) y)))
-               ;; Compare %LR in insts.lisp.
-               (cond
-                 ((and (logbitp 15 low-half) (= high-half #xffff))
-                  ;; Let sign-extension do the work for us, but make sure
-                  ;; to turn LOW-HALF into a signed integer.
-                  (inst ,op r x (dpb low-half (byte 16 0) -1)))
-                 ((and (not (logbitp 15 low-half)) (zerop high-half))
-                  (inst ,op r x low-half))
-                 ((zerop low-half)
-                  (inst ,shifted-op r x (if (logbitp 15 high-half)
-                                            (dpb high-half (byte 16 0) -1)
-                                            high-half)))
-                 (t
-                  ;; Check to see whether compensating for the sign bit
-                  ;; of LOW-HALF is necessary.
-                  (let ((high-half (let ((top (if (logbitp 15 low-half)
-                                                  (ldb (byte 16 0)
-                                                       (1+ high-half))
-                                                  high-half)))
-                                     (if (logbitp 15 top)
-                                         (dpb top (byte 16 0) -1)
-                                         top))))
-                    (inst ,shifted-op temp x high-half)
-                    (inst ,op r temp low-half)))))
-             `(inst ,op r x y))))
-     (define-vop (,(symbolicate translate '-c/unsigned=>unsigned)
-                  ,(if shifted-op
-                       'unsigned-binop32-c
-                       'unsigned-binop-c))
-       (:translate ,translate)
-       ,@(when shifted-op
-          `((:temporary (:sc non-descriptor-reg :target r) temp)))
-       (:generator ,untagged-penalty
-        ,(if shifted-op
-             `(let ((high-half (ldb (byte 16 16) y))
-                    (low-half (ldb (byte 16 0) y)))
-               ;; Compare %LR in insts.lisp.
-               (cond
-                 ((and (logbitp 15 low-half) (= high-half #xffff))
-                  ;; Let sign-extension do the work for us, but make sure
-                  ;; to turn LOW-HALF into a signed integer.
-                  (inst ,op r x (dpb low-half (byte 16 0) -1)))
-                 ((and (not (logbitp 15 low-half)) (zerop high-half))
-                  (inst ,op r x low-half))
-                 ((zerop low-half)
-                  (inst ,shifted-op r x (if (logbitp 15 high-half)
-                                            (dpb high-half (byte 16 0) -1)
-                                            high-half)))
-                 (t
-                  ;; Check to see whether compensating for the sign bit
-                  ;; of LOW-HALF is necessary.
-                  (let ((high-half (let ((top (if (logbitp 15 low-half)
-                                                  (ldb (byte 16 0)
-                                                       (1+ high-half))
-                                                  high-half)))
-                                     (if (logbitp 15 top)
-                                         (dpb top (byte 16 0) -1)
-                                         top))))
-                    (inst ,shifted-op temp x high-half)
-                    (inst ,op r temp low-half)))))
-             `(inst ,op r x y))))))
-
-;;; For logical operations, we don't have to worry about signed bit
-;;; propagation from the lower half of a 32-bit operand.
-(defmacro !define-const-logop (translate untagged-penalty op &optional (shifted-op nil))
-  `(progn
-     (define-vop (,(symbolicate translate '-c/fixnum=>fixnum)
-                  ,(if shifted-op
-                       'fixnum-logop30-c
-                       'fixnum-logop-c))
-       (:translate ,translate)
-       ,@(when shifted-op
-          `((:temporary (:sc any-reg :target r) temp)))
-       (:generator 1
-        ,(if shifted-op
-             `(let* ((y (fixnumize y))
-                     (high-half (ldb (byte 16 16) y))
-                     (low-half (ldb (byte 16 0) y)))
-               (cond
-                 ((zerop high-half) (inst ,op r x low-half))
-                 ((zerop low-half) (inst ,shifted-op r x high-half))
-                 (t
-                  (inst ,shifted-op temp x high-half)
-                  (inst ,op r temp low-half))))
-             `(inst ,op r x (fixnumize y)))))
-     (define-vop (,(symbolicate translate '-c/signed=>signed)
-                  ,(if shifted-op
-                       'signed-logop32-c
-                       'signed-logop-c))
-       (:translate ,translate)
-       ,@(when shifted-op
-          `((:temporary (:sc non-descriptor-reg :target r) temp)))
-       (:generator ,untagged-penalty
-        ,(if shifted-op
-             `(let ((high-half (ldb (byte 16 16) y))
-                    (low-half (ldb (byte 16 0) y)))
-               (cond
-                 ((zerop high-half) (inst ,op r x low-half))
-                 ((zerop low-half) (inst ,shifted-op r x high-half))
-                 (t
-                  (inst ,shifted-op temp x high-half)
-                  (inst ,op r temp low-half))))
-             `(inst ,op r x y))))
-     (define-vop (,(symbolicate translate '-c/unsigned=>unsigned)
-                  ,(if shifted-op
-                       'unsigned-logop32-c
-                       'unsigned-logop-c))
-       (:translate ,translate)
-       ,@(when shifted-op
-          `((:temporary (:sc non-descriptor-reg :target r) temp)))
-       (:generator ,untagged-penalty
-        ,(if shifted-op
-             `(let ((high-half (ldb (byte 16 16) y))
-                    (low-half (ldb (byte 16 0) y)))
-               (cond
-                 ((zerop high-half) (inst ,op r x low-half))
-                 ((zerop low-half) (inst ,shifted-op r x high-half))
-                 (t
-                  (inst ,shifted-op temp x high-half)
-                  (inst ,op r temp low-half))))
-             `(inst ,op r x y))))))
-
 (!define-var-binop + 4 add)
 (!define-var-binop - 4 sub)
 (!define-var-binop logand 2 and)
@@ -401,17 +166,65 @@
 (!define-var-binop lognand 2 nand nil t)
 (!define-var-binop lognor 2 nor nil t)
 
-(!define-const-binop + 4 addi addis)
-(!define-const-binop - 4 subi)
-;;; Implementing a 32-bit immediate version of LOGAND wouldn't be any
-;;; better than loading the 32-bit constant via LR and then performing
-;;; an /AND/.  So don't bother.  (It would be better in some cases, such
-;;; as when one half of the word is zeros--we save a register--but we
-;;; would have specified one temporary register in the VOP, so we lose
-;;; any possible advantage.)
-(!define-const-logop logand 2 andi.)
-(!define-const-logop logior 2 ori oris)
-(!define-const-logop logxor 2 xori xoris)
+(defun generate-+-c (r x y)
+  (let* ((y (sb-c::mask-signed-field n-word-bits y))
+         (low (ldb (byte 16 0) y))
+         ;; If bit 15 is on, 1 is added to the high part to undo the
+         ;; effect of sign-extension from the low.
+         (high (+ (ash y -16) (ldb (byte 1 15) y))))
+    (cond ((typep y '(signed-byte 16))
+           (inst addi r x y))
+          (t
+           (inst addis r x (sb-c::mask-signed-field 16 high))
+           (unless (zerop low)
+             (inst addi r r low))))))
+
+(macrolet ((define-const-binop (translate untagged-penalty)
+             `(progn
+                (define-vop (,(symbolicate translate '-c/fixnum=>fixnum) fixnum-binop-c)
+                  (:translate ,translate)
+                  (:generator 1
+                    (generate-+-c r x (fixnumize (,translate y)))))
+                (define-vop (,(symbolicate translate '-c/signed=>signed) signed-binop-c)
+                  (:translate ,translate)
+                  (:generator ,untagged-penalty
+                    (generate-+-c r x (,translate y))))
+                (define-vop (,(symbolicate translate '-c/unsigned=>unsigned) unsigned-binop-c)
+                  (:translate ,translate)
+                  (:generator ,untagged-penalty
+                    (generate-+-c r x (,translate y)))))))
+  (define-const-binop + 4)
+  (define-const-binop - 4))
+
+(macrolet ((define-const-logop (translate untagged-penalty op shifted-op)
+  `(flet ((emit (r x y)
+            (let ((y (ldb (byte n-word-bits 0) y)))
+              (cond ((typep y '(unsigned-byte 16))
+                     (inst ,op r x y))
+                    (t
+                     (inst ,shifted-op r x (ash y -16))
+                     (when (ldb-test (byte 16 0) y)
+                       (inst ,op r r (ldb (byte 16 0) y)))))))) ; not sign-extended
+     (define-vop (,(symbolicate translate '-c/fixnum=>fixnum) fixnum-logop-c)
+       (:translate ,translate)
+       ;; A logical AND can't be split into two instructions
+       ,@(when (eq translate 'logand)
+           '((:arg-types tagged-num (:constant (unsigned-byte 14)))))
+       (:generator 1 (emit r x (fixnumize y))))
+     (define-vop (,(symbolicate translate '-c/signed=>signed) signed-logop-c)
+       (:translate ,translate)
+       ,@(when (eq translate 'logand)
+           '((:arg-types signed-num (:constant (unsigned-byte 16)))))
+       (:generator ,untagged-penalty (emit r x y)))
+     (define-vop (,(symbolicate translate '-c/unsigned=>unsigned) unsigned-logop-c)
+       (:translate ,translate)
+       ,@(when (eq translate 'logand)
+           '((:arg-types unsigned-num (:constant (unsigned-byte 16)))))
+       (:generator ,untagged-penalty (emit r x y))))))
+
+  (define-const-logop logand 2 andi. andis.)
+  (define-const-logop logior 2 ori oris)
+  (define-const-logop logxor 2 xori xoris))
 
 (define-vop (logandc2/unsigned-signed=>unsigned logandc2/unsigned=>unsigned)
   (:args (x :scs (unsigned-reg))
@@ -423,9 +236,10 @@
          (y :scs (unsigned-reg) :target r))
   (:arg-types signed-num unsigned-num))
 
-(define-vop (logand-c/signed-unsigned=>unsigned logand-c/unsigned=>unsigned)
+(define-vop (logand-c/signed-unsigned=>unsigned logand/unsigned=>unsigned)
   (:args (x :scs (signed-reg) :target r))
   (:arg-types signed-num (:constant (eql #.most-positive-word)))
+  (:info y)
   (:ignore y)
   (:generator 1
     (move r x)))
@@ -437,39 +251,33 @@
     (inst srawi temp y n-fixnum-tag-bits)
     (inst mullw r x temp)))
 
-(define-vop (*-c/fixnum=>fixnum fixnum-binop-c)
-  (:translate *)
-  (:arg-types tagged-num
-              (:constant (and (signed-byte 16) (not (integer 0 0)))))
-  (:generator 1
-    (inst mulli r x y)))
-
-(define-vop (*-bigc/fixnum=>fixnum fixnum-binop-c)
-  (:translate *)
-  (:arg-types tagged-num
-              (:constant (and fixnum (not (signed-byte 16)))))
-  (:temporary (:scs (non-descriptor-reg)) temp)
-  (:generator 1
-    (inst lr temp y)
-    (inst mullw r x temp)))
-
 (define-vop (*/signed=>signed signed-binop)
   (:translate *)
   (:generator 4
     (inst mullw r x y)))
-
-(define-vop (*-c/signed=>signed signed-binop-c)
-  (:translate *)
-  (:generator 3
-    (inst mulli r x y)))
 
 (define-vop (*/unsigned=>unsigned unsigned-binop)
   (:translate *)
   (:generator 4
     (inst mullw r x y)))
 
+(define-vop (*-c/fixnum=>fixnum fixnum-binop-c)
+  (:translate *)
+  (:temporary (:scs (non-descriptor-reg)) temp)
+  (:generator 1
+    (cond ((typep y '(signed-byte 16))
+           (inst mulli r x y))
+          (t
+           (inst lr temp y)
+           (inst mullw r x temp)))))
+(define-vop (*-c/signed=>signed signed-binop-c)
+  (:translate *)
+  (:arg-types signed-num (:constant (signed-byte 16)))
+  (:generator 3
+    (inst mulli r x y)))
 (define-vop (*-c/unsigned=>unsigned unsigned-binop-c)
   (:translate *)
+  (:arg-types unsigned-num (:constant (signed-byte 16)))
   (:generator 3
     (inst mulli r x y)))
 
@@ -518,7 +326,7 @@
       (inst cmplwi ndesc 31)
       (inst srw result number ndesc)
       (inst ble done)
-      (move result zero-tn)
+      (inst li result 0)
       (inst b done)
 
       (emit-label positive)
@@ -537,10 +345,10 @@
   (:translate ash)
   (:generator 4
     (cond
-      ((and (minusp amount) (< amount -31)) (move result zero-tn))
+      ((and (minusp amount) (< amount -31)) (inst li result 0))
       ((minusp amount) (inst srwi result number (- amount)))
       ;; possible because this is used in the modular version too
-      ((> amount 31) (move result zero-tn))
+      ((> amount 31) (inst li result 0))
       (t (inst slwi result number amount)))))
 
 (define-vop (ash/signed=>signed)
@@ -1057,13 +865,11 @@
          (y :scs (unsigned-reg)))
   (:arg-types positive-fixnum unsigned-num)
   (:temporary (:sc non-descriptor-reg :from :eval :to :result) temp)
-  (:temporary (:sc non-descriptor-reg :from :eval :to :result) mask)
   (:results (hi :scs (any-reg)))
   (:result-types positive-fixnum)
   (:generator 15
     (inst mulhwu temp x y)
-    (inst lr mask fixnum-tag-mask)
-    (inst andc hi temp mask)))
+    (inst clrrwi hi temp n-fixnum-tag-bits)))
 (define-vop ()
   (:translate fastrem-32)
   (:args (dividend :scs (unsigned-reg))
@@ -1077,6 +883,54 @@
     (inst mullw temp dividend c)
     (inst mulhwu remainder temp divisor)))
 
+(define-vop (truncate/signed=>signed)
+  (:translate truncate)
+  (:args (x :scs (signed-reg) :to :result)
+         (y :scs (signed-reg) :to :result))
+  (:arg-types signed-num signed-num)
+  (:arg-refs nil y-ref)
+  (:results (quo :scs (signed-reg) :from :eval)
+            (rem :scs (signed-reg) :from :eval))
+  (:optional-results rem)
+  (:result-types signed-num signed-num)
+  (:note "inline (signed-byte 32) arithmetic")
+  (:vop-var vop)
+  (:save-p :compute-only)
+  (:generator 33
+    (when (types-equal-or-intersect (tn-ref-type y-ref)
+                                    (specifier-type '(eql 0)))
+      (let ((zero (generate-error-code vop 'division-by-zero-error x)))
+        (inst cmpwi y 0)
+        (inst beq zero)))
+    (inst divw quo x y)
+    (unless (eq (tn-kind rem) :unused)
+      (inst mullw rem quo y)
+      (inst subf rem rem x))))
+
+(define-vop (truncate/unsigned=>unsigned)
+  (:translate truncate)
+  (:args (x :scs (unsigned-reg) :to :result)
+         (y :scs (unsigned-reg) :to :result))
+  (:arg-types unsigned-num unsigned-num)
+  (:arg-refs nil y-ref)
+  (:results (quo :scs (unsigned-reg) :from :eval)
+            (rem :scs (unsigned-reg) :from :eval))
+  (:optional-results rem)
+  (:result-types unsigned-num unsigned-num)
+  (:note "inline (unsigned-byte 32) arithmetic")
+  (:vop-var vop)
+  (:save-p :compute-only)
+  (:generator 30
+    (when (types-equal-or-intersect (tn-ref-type y-ref)
+                                    (specifier-type '(eql 0)))
+      (let ((zero (generate-error-code vop 'division-by-zero-error x)))
+        (inst cmpwi y 0)
+        (inst beq zero)))
+    (inst divwu quo x y)
+    (unless (eq (tn-kind rem) :unused)
+      (inst mullw rem quo y)
+      (inst subf rem rem x))))
+
 (in-package "SB-C")
 
 (deftransform * ((x y)
