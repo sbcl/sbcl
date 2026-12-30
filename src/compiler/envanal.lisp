@@ -282,6 +282,60 @@
   (values))
 
 
+;;; Return true if a callee's DYNAMIC-EXTENT declaration on a funarg of
+;;; FUN-NAME can be trusted at call NODE.
+;;;
+;;; Experience shows that users place incorrect DYNAMIC-EXTENT declarations
+;;; without due consideration and care. Since the declaration was ignored
+;;; in more contexts than not, it was relatively harmless.
+;;; In light of that, only make this transform if willing to generate
+;;; wrong code, or if the declaration can be trusted.
+;;; [It seems to be true that users who want this are OK with lack of
+;;; tail-callability and/or potential stack exhaustion due to the assumption
+;;; that callers should always use more stack space. You should really
+;;; only do that if you don't also need an arbitrarily long call chain.
+;;; MAP and friends are good examples where this pertains]
+;;;
+;;; Regarding the gating factors to perform auto-dxification:
+;;; During cross-compilation (bypassed at the call site), existence of
+;;; DXABLE-ARGS suffices, because our uses of DYNAMIC-EXTENT are known to
+;;; be correct.
+;;; Otherwise, we have to make a very good guess about whether the user
+;;; intends to possibly redefine the funarg-receiving function incompatibly.
+;;; The package lock check is fairly straightforward as it implies lack of
+;;; willingness to blindly allow redefinition.  SAFETY=0, which has been the
+;;; allowance for auto-dx (since about 2018) is actually not ideal, since
+;;; it says that the only way to get code which is possibly faster is
+;;; to be rashly unsafe with little chance of error recovery.
+;;; This does not make sense! You want semi-detectable downstream failures
+;;; (like "FOO is not a FUNCTION"), at least opportunistically, instead of
+;;; random delayed crashes for misplaced declarations AND elided type-checks.
+;;; Therefore, in order to allow safe code to compile compatibly with unsafe
+;;; code, we say that *DERIVE-FUNCTION-TYPES* and (< SAFETY 3) together
+;;; allow auto-dxification, unless a callee is declared NOTINLINE.
+;;; Also note that the package-lock case already allowed for user code in
+;;; _any_ safety to have auto-dxification, so it's really not very different
+;;; to say that either this or that language extension (package locks,
+;;; ftype inference) has this behavior.
+#-sb-xc-host
+(defun trust-dx-funarg-decl-p (node fun-name)
+  (cond ((basic-combination-fun-info node) t) ; if you DEFKNOWN'ed it, ok
+        ((policy node (= safety 0)) t)
+        ((let ((pkg (sb-xc:symbol-package (fun-name-block-name fun-name))))
+           ;; callee "probably" won't get redefined
+           (or (not pkg)
+               (package-locked-p pkg)
+               (system-package-p pkg)
+               (eq pkg *cl-package*))))
+        ((and *derive-function-types* (policy node (< safety 3)))
+         ;; Check both the call site and the callee leaf, in case a NOTINLINE
+         ;; reference propagated here from another lexical scope.
+         (let ((use (principal-lvar-use (combination-fun node))))
+           (cond ((fun-lexically-notinline-p fun-name (node-lexenv node)) nil)
+                 ((and (ref-p use) (defined-fun-p (ref-leaf use)))
+                  (neq (defined-fun-inlinep (ref-leaf use)) 'notinline))
+                 (t t))))))
+
 ;;; For each downward funarg, mark the funarg as dynamic extent. For
 ;;; now this only works on globally named functions.
 (defun dxify-downward-funargs (node)
@@ -289,27 +343,9 @@
          (dxable-args (and fun-name
                            (fun-name-dx-args fun-name)))
          dynamic-extent)
-    ;; Experience shows that users place incorrect DYNAMIC-EXTENT declarations
-    ;; without due consideration and care. Since the declaration was ignored
-    ;; in more contexts than not, it was relatively harmless.
-    ;; In light of that, only make this transform if willing to generate
-    ;; wrong code, or if the declaration can be trusted.
-    ;; [It's seems to be true that users who want this are OK with lack of
-    ;; tail-callability and/or potential stack exhaustion due to the assumption
-    ;; that callers should always use more stack space. You should really
-    ;; only do that if you don't also need an arbitrarily long call chain.
-    ;; MAP and friends are good examples where this pertains]
     (when (and dxable-args
-               #-sb-xc-host                   ; always trust our own code
-               (or (let ((pkg (sb-xc:symbol-package
-                               (fun-name-block-name fun-name))))
-                     ;; callee "probably" won't get redefined
-                     (or (not pkg)
-                         (package-locked-p pkg)
-                         (system-package-p pkg)
-                         (eq pkg *cl-package*)
-                         (basic-combination-fun-info node)))
-                   (policy node (= safety 0))))
+               #-sb-xc-host ; always trust our own code
+               (trust-dx-funarg-decl-p node fun-name))
       (dolist (arg-spec dxable-args)
         (when (symbolp arg-spec)
           ;; Can't do anything unless we can ascertain where

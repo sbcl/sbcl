@@ -1409,8 +1409,9 @@
 
 (defun autodxclosure1 (&optional (x 4))
   ;; Calling a higher-order function will only implicitly
-  ;; stack-allocate a funarg if the callee is trusted (a CL: function)
-  ;; or the caller is unsafe.
+  ;; stack-allocate a funarg if the callee is trusted (a CL: function),
+  ;; the caller is unsafe, or *DERIVE-FUNCTION-TYPES* is true with
+  ;; (< SAFETY 3) and the callee is not NOTINLINE.
   (declare (optimize speed (safety 0) (debug 0)))
   (trivial-hof (lambda (a b) (+ a b x)) 92))
 
@@ -1438,6 +1439,44 @@
                  '((sb-int:specialized-xep unboxed-hof (double-float function)
                                            (values fixnum &rest t)))))
   (assert-no-consing (autodxclosure3 3d0)))
+
+(defun dx-stackp-hof (fun)
+  (declare (dynamic-extent fun))
+  (sb-ext:stack-allocated-p fun))
+
+(with-test (:name (:auto-dx-closures :derive-function-types))
+  (flet ((check (derive-p safety notinline-p expected)
+           (let ((sb-ext:*derive-function-types* derive-p))
+             (let ((fn (checked-compile
+                        `(lambda (x)
+                           (declare (optimize (speed 1) (safety ,safety))
+                                    ,@(when notinline-p
+                                        '((notinline dx-stackp-hof))))
+                           (dx-stackp-hof (lambda () x))))))
+               (assert (eq (not (not (funcall fn 1))) expected))))))
+    (check t 1 nil t)
+    (check t 2 nil t)
+    (check t 3 nil nil)
+    (check t 1 t nil)
+    (check nil 1 nil nil))
+  ;; A NOTINLINE reference escaping its lexical scope must also opt out.
+  (let ((sb-ext:*derive-function-types* t))
+    (dolist (form '((lambda (x)
+                      (declare (optimize (speed 1) (safety 1)))
+                      (let ((f (locally (declare (notinline dx-stackp-hof))
+                                 #'dx-stackp-hof)))
+                        (funcall f (lambda () x))))
+                    (lambda (x)
+                      (declare (optimize (speed 1) (safety 1)))
+                      (funcall (locally (declare (notinline dx-stackp-hof))
+                                 #'dx-stackp-hof)
+                               (lambda () x)))
+                    (lambda (x)
+                      (declare (optimize (speed 1) (safety 1)))
+                      (flet ((call (f) (funcall f (lambda () x))))
+                        (locally (declare (notinline dx-stackp-hof))
+                          (call #'dx-stackp-hof))))))
+      (assert (not (funcall (checked-compile form) 1))))))
 
 (with-test (:name (:no-consing :more-auto-dx-closures))
   (assert-no-consing
