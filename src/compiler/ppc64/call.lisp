@@ -598,8 +598,7 @@
                       (:load-nargs
                        ,@(if variable
                              `((inst sub nargs-pass csp-tn new-fp)
-                               (inst sradi nargs-pass nargs-pass
-                                     (- word-shift n-fixnum-tag-bits))
+                               (word-offset-to-fixnum nargs-pass)
                                ,@(let ((index -1))
                                    (mapcar #'(lambda (name)
                                                `(loadw ,name new-fp
@@ -892,11 +891,7 @@
     ;; if we take an asynchronous interrupt before they are copied to
     ;; their proper location.
     (cond ((zerop fixed)
-           (let ((delta (cond ((= n-fixnum-tag-bits word-shift) nargs-tn)
-                              (t (inst slwi temp-reg-tn nargs-tn
-                                       (- word-shift n-fixnum-tag-bits))
-                                 temp-reg-tn))))
-             (inst add csp-tn result delta))
+           (inst add csp-tn result (word-offset nargs-tn))
            (inst cmpwi nargs-tn 0)
            (inst beq DONE))
           (t
@@ -912,8 +907,7 @@
                        ;; VALUES here to prevent ASSEMBLE from
                        ;; emitting it as a label (again).
                        (values FIX-CSP)))
-           (inst slwi temp-reg-tn count (- word-shift n-fixnum-tag-bits))
-           (inst add csp-tn result temp-reg-tn)))
+           (inst add csp-tn result (word-offset count))))
     (when (< fixed register-arg-count)
       ;; We must stop when we run out of stack args, not when we run out of
       ;; more args.
@@ -1066,16 +1060,11 @@
   (:info fixed)
   (:results (context :scs (descriptor-reg))
             (count :scs (any-reg)))
-  (:temporary (:sc non-descriptor-reg) temp)
   (:result-types t tagged-num)
   (:note "more-arg-context")
   (:generator 5
     (inst subi count supplied (fixnumize fixed))
-    (let ((delta (cond ((= n-fixnum-tag-bits word-shift) count)
-                       (t
-                        (inst slwi temp count (- word-shift n-fixnum-tag-bits))
-                        temp))))
-      (inst sub context csp-tn delta))))
+    (inst sub context csp-tn (word-offset count))))
 
 (define-vop (verify-arg-count)
   (:args (nargs :scs (any-reg)))

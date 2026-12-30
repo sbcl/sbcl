@@ -32,6 +32,18 @@
   (def loadw ld ldx)
   (def storew std stdx))
 
+;;; Return a TN holding the byte offset of the word that the fixnum INDEX
+;;; counts. That is INDEX itself if a fixnum has WORD-SHIFT tag bits.
+(defun word-offset (index &optional (temp temp-reg-tn))
+  (cond ((= n-fixnum-tag-bits word-shift) index)
+        (t (inst sldi temp index (- word-shift n-fixnum-tag-bits))
+           temp)))
+
+;;; Turn the byte offset of a word in REG into a fixnum.
+(defun word-offset-to-fixnum (reg)
+  (unless (= n-fixnum-tag-bits word-shift)
+    (inst sradi reg reg (- word-shift n-fixnum-tag-bits))))
+
 (defmacro load-symbol (reg symbol)
   `(inst addi ,reg null-tn (static-symbol-offset ,symbol)))
 

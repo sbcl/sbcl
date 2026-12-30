@@ -31,11 +31,9 @@
          (offset :scs (any-reg)))
   (:arg-types system-area-pointer positive-fixnum)
   (:results (result :scs (descriptor-reg)))
-  (:temporary (:scs (unsigned-reg)) temp)
   (:result-types *)
   (:generator 5
-    (inst sldi temp offset (- word-shift n-fixnum-tag-bits))
-    (inst ldx result sap temp)))
+    (inst ldx result sap (word-offset offset))))
 
 (define-vop ()
   (:translate %set-stack-ref)
@@ -43,10 +41,8 @@
          (offset :scs (any-reg))
          (value :scs (descriptor-reg)))
   (:arg-types system-area-pointer positive-fixnum *)
-  (:temporary (:scs (unsigned-reg)) temp)
   (:generator 5
-    (inst sldi temp offset (- word-shift n-fixnum-tag-bits))
-    (inst stdx value sap temp)))
+    (inst stdx value sap (word-offset offset))))
 
 (define-vop (code-from-mumble)
   (:args (thing :scs (descriptor-reg)))

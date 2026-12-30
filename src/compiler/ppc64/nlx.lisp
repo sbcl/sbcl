@@ -203,12 +203,12 @@
     (load-stack-tn csp-tn sp)))
 
 (define-vop (nlx-entry-multiple)
-  (:args (top :target result) (src) (count :target limit))
+  (:args (top :target result) (src) (count))
   ;; Again, no SC restrictions for the args, 'cause the loading would
   ;; happen before the entry label.
   (:info label)
   (:temporary (:scs (any-reg)) dst)
-  (:temporary (:scs (descriptor-reg)) temp limit)
+  (:temporary (:scs (descriptor-reg)) temp)
   (:results (result :scs (any-reg) :from (:argument 0))
             (num :scs (any-reg) :from (:argument 0)))
   (:save-p :force-to-stack)
@@ -223,7 +223,6 @@
     (inst cmpwi count 0)
     (inst li num 0)
     (inst beq done)
-    (inst slwi limit count (- word-shift n-fixnum-tag-bits))
 
     ;; Compute dst as one slot down from result, because we inc the index
     ;; before we use it.
@@ -233,14 +232,14 @@
     LOOP
     (inst ldx temp src num)
     (inst addi num num n-word-bytes)
-    (inst cmpw num limit)
+    (inst cmpd num (word-offset count))
     (inst stdx temp dst num)
     (inst bne loop)
 
     ;; Reset the CSP.
     DONE
     (inst add csp-tn result num)
-    (inst srwi num num (- word-shift n-fixnum-tag-bits))))
+    (word-offset-to-fixnum num)))
 
 
 ;;; This VOP is just to force the TNs used in the cleanup onto the stack.

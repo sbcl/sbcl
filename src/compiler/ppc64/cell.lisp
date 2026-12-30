@@ -410,11 +410,10 @@
     DONE))
 
 (define-vop (unbind-to-here)
-  (:args (arg :scs (descriptor-reg any-reg) :target where))
-  (:temporary (:scs (any-reg) :from (:argument 0)) where zero)
+  (:args (where :scs (descriptor-reg any-reg)))
+  (:temporary (:scs (any-reg)) zero)
   (:temporary (:scs (descriptor-reg)) symbol value)
   (:generator 0
-    (move where arg)
     (unbind-to-here where symbol value zero)))
 
 
@@ -571,9 +570,8 @@
   (:results (result :scs (unsigned-reg) :from :load))
   (:result-types unsigned-num)
   (:generator 4
-    (inst sldi offset index (- word-shift n-fixnum-tag-bits))
-    (inst addi offset offset (- (ash instance-slots-offset word-shift)
-                                instance-pointer-lowtag))
+    (inst addi offset (word-offset index offset)
+          (- (ash instance-slots-offset word-shift) instance-pointer-lowtag))
     ;; load the slot value, add DIFF, write the sum back, and return
     ;; the original slot value, atomically, and include a memory
     ;; barrier.
@@ -594,9 +592,8 @@
   (:temporary (:scs (non-descriptor-reg)) offset)
   (:result-types single-float)
   (:generator 5
-    (inst sldi offset index (- word-shift n-fixnum-tag-bits))
-    (inst addi offset offset (- (ash instance-slots-offset word-shift)
-                               instance-pointer-lowtag))
+    (inst addi offset (word-offset index offset)
+          (- (ash instance-slots-offset word-shift) instance-pointer-lowtag))
     (inst lfsx value object offset)))
 
 (define-vop ()
@@ -607,9 +604,8 @@
   (:arg-types * positive-fixnum single-float)
   (:temporary (:scs (non-descriptor-reg)) offset)
   (:generator 5
-    (inst sldi offset index (- word-shift n-fixnum-tag-bits))
-    (inst addi offset offset (- (ash instance-slots-offset word-shift)
-                               instance-pointer-lowtag))
+    (inst addi offset (word-offset index offset)
+          (- (ash instance-slots-offset word-shift) instance-pointer-lowtag))
     (inst stfsx value object offset)))
 
 (define-vop ()
@@ -621,9 +617,8 @@
   (:temporary (:scs (non-descriptor-reg)) offset)
   (:result-types double-float)
   (:generator 5
-    (inst sldi offset index (- word-shift n-fixnum-tag-bits))
-    (inst addi offset offset (- (ash instance-slots-offset word-shift)
-                               instance-pointer-lowtag))
+    (inst addi offset (word-offset index offset)
+          (- (ash instance-slots-offset word-shift) instance-pointer-lowtag))
     (inst lfdx value object offset)))
 
 (define-vop ()
@@ -634,9 +629,8 @@
   (:arg-types * positive-fixnum double-float)
   (:temporary (:scs (non-descriptor-reg)) offset)
   (:generator 5
-    (inst sldi offset index (- word-shift n-fixnum-tag-bits))
-    (inst addi offset offset (- (ash instance-slots-offset word-shift)
-                               instance-pointer-lowtag))
+    (inst addi offset (word-offset index offset)
+          (- (ash instance-slots-offset word-shift) instance-pointer-lowtag))
     (inst stfdx value object offset)))
 
 (define-vop ()
@@ -648,9 +642,8 @@
   (:temporary (:scs (non-descriptor-reg)) offset)
   (:result-types complex-single-float)
   (:generator 5
-    (inst sldi offset index (- word-shift n-fixnum-tag-bits))
-    (inst addi offset offset (- (ash instance-slots-offset word-shift)
-                               instance-pointer-lowtag))
+    (inst addi offset (word-offset index offset)
+          (- (ash instance-slots-offset word-shift) instance-pointer-lowtag))
     (inst lfsx (complex-single-reg-real-tn value) object offset)
     (inst addi offset offset (/ n-word-bytes 2))
     (inst lfsx (complex-single-reg-imag-tn value) object offset)))
@@ -663,9 +656,8 @@
   (:arg-types * positive-fixnum complex-single-float)
   (:temporary (:scs (non-descriptor-reg)) offset)
   (:generator 5
-    (inst sldi offset index (- word-shift n-fixnum-tag-bits))
-    (inst addi offset offset (- (ash instance-slots-offset word-shift)
-                               instance-pointer-lowtag))
+    (inst addi offset (word-offset index offset)
+          (- (ash instance-slots-offset word-shift) instance-pointer-lowtag))
     (inst stfsx (complex-single-reg-real-tn value) object offset)
     (inst addi offset offset (/ n-word-bytes 2))
     (inst stfsx (complex-single-reg-imag-tn value) object offset)))
@@ -679,9 +671,8 @@
   (:temporary (:scs (non-descriptor-reg)) offset)
   (:result-types complex-double-float)
   (:generator 5
-    (inst sldi offset index (- word-shift n-fixnum-tag-bits))
-    (inst addi offset offset (- (ash instance-slots-offset word-shift)
-                               instance-pointer-lowtag))
+    (inst addi offset (word-offset index offset)
+          (- (ash instance-slots-offset word-shift) instance-pointer-lowtag))
     (inst lfdx (complex-double-reg-real-tn value) object offset)
     (inst addi offset offset n-word-bytes)
     (inst lfdx (complex-double-reg-imag-tn value) object offset)))
@@ -694,9 +685,8 @@
   (:arg-types * positive-fixnum complex-double-float)
   (:temporary (:scs (non-descriptor-reg)) offset)
   (:generator 5
-    (inst sldi offset index (- word-shift n-fixnum-tag-bits))
-    (inst addi offset offset (- (ash instance-slots-offset word-shift)
-                               instance-pointer-lowtag))
+    (inst addi offset (word-offset index offset)
+          (- (ash instance-slots-offset word-shift) instance-pointer-lowtag))
     (inst stfdx (complex-double-reg-real-tn value) object offset)
     (inst addi offset offset n-word-bytes)
     (inst stfdx (complex-double-reg-imag-tn value) object offset)))

@@ -168,8 +168,7 @@
        (let ((offset (- (ash (+ (tn-value index) offset) word-shift) lowtag)))
          (inst lr temp offset)))
       (t
-       (inst sldi temp index (- word-shift n-fixnum-tag-bits))
-       (inst addi temp temp (- (ash offset word-shift) lowtag))))
+       (inst addi temp (word-offset index temp) (- (ash offset word-shift) lowtag))))
     (inst sync)
     LOOP
     (inst ldarx result temp object)

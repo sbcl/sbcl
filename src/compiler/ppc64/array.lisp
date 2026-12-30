@@ -26,8 +26,7 @@
   #-gencgc (:ignore gc-temp)
   (:results (result :scs (descriptor-reg)))
   (:generator 0
-    (inst sldi ndescr rank (- word-shift n-fixnum-tag-bits))
-    (inst addi ndescr ndescr (+ (* array-dimensions-offset n-word-bytes)
+    (inst addi ndescr (word-offset rank ndescr) (+ (* array-dimensions-offset n-word-bytes)
                                 lowtag-mask))
     (inst clrrwi ndescr ndescr n-lowtag-bits)
     (pseudo-atomic (pa-flag)
@@ -342,11 +341,8 @@
 
 (defmacro compute-lispword-offset () ; for {tagged word, double float, complex single}
   '(progn
-     (unless (= word-shift n-fixnum-tag-bits)
-       (inst sldi offset index (- word-shift n-fixnum-tag-bits))
-       (setf index offset))
-     (inst addi offset index (- (* vector-data-offset n-word-bytes)
-                                other-pointer-lowtag))))
+     (inst addi offset (word-offset index offset)
+           (- (* vector-data-offset n-word-bytes) other-pointer-lowtag))))
 
 (macrolet ((compute-sfloat-offset ()
              '(progn

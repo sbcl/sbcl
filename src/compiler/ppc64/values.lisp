@@ -109,7 +109,7 @@
 
     DONE
     (inst sub count csp-tn start)
-    (inst sradi count count (- word-shift n-fixnum-tag-bits))))
+    (word-offset-to-fixnum count)))
 
 ;;; Copy the more arg block to the top of the stack so we can use them
 ;;; as function arguments.
@@ -130,10 +130,7 @@
     (inst mr start csp-tn)
     (inst beq done)
     (inst mr dst csp-tn)
-    (let ((delta (cond ((= n-fixnum-tag-bits word-shift) count)
-                       (t (inst slwi temp-reg-tn count
-                                (- word-shift n-fixnum-tag-bits))
-                          temp-reg-tn))))
+    (let ((delta (word-offset count)))
       (inst add csp-tn csp-tn delta)
       (inst mr i delta))
     LOOP

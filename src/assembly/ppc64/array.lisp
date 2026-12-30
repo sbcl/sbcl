@@ -26,8 +26,8 @@
      (:temp vector descriptor-reg a3-offset)
      (:temp temp non-descriptor-reg nl2-offset))
   (pseudo-atomic (pa-flag)
-    (inst addi ndescr words (fixnumize (1+ vector-data-offset)))
-    (inst rldicr ndescr ndescr (- word-shift n-fixnum-tag-bits) (- 63 n-lowtag-bits))
+    (inst addi ndescr (word-offset words ndescr) (* (1+ vector-data-offset) n-word-bytes))
+    (inst clrrdi ndescr ndescr n-lowtag-bits)
     (allocation nil ndescr other-pointer-lowtag vector
                 :temp-tn temp
                 :flag-tn pa-flag)
@@ -51,8 +51,8 @@
      (:temp vector descriptor-reg a3-offset)
      (:temp temp non-descriptor-reg nl2-offset))
   (pseudo-atomic (pa-flag)
-    (inst addi ndescr words (fixnumize (1+ vector-data-offset)))
-    (inst rldicr ndescr ndescr (- word-shift n-fixnum-tag-bits) (- 63 n-lowtag-bits))
+    (inst addi ndescr (word-offset words ndescr) (* (1+ vector-data-offset) n-word-bytes))
+    (inst clrrdi ndescr ndescr n-lowtag-bits)
     (generate-stack-overflow-check nil ndescr temp)
     (align-csp temp)
     (inst ori vector csp-tn other-pointer-lowtag)

@@ -69,8 +69,7 @@
   ;; Clear the stack.
   (move ocfp-tn cfp-tn)
   (move cfp-tn ocfp)
-  (inst sldi temp nvals (- word-shift n-fixnum-tag-bits))
-  (inst add csp-tn ocfp-tn temp)
+  (inst add csp-tn ocfp-tn (word-offset nvals temp))
 
   ;; Return.
   (lisp-return lra :multiple t :mflr nil :mtlr nil))
@@ -108,7 +107,7 @@
 
   ;; Calculate NARGS (as a fixnum)
   (inst sub nargs csp-tn args)
-  (inst srdi nargs nargs (- word-shift n-fixnum-tag-bits))
+  (word-offset-to-fixnum nargs)
 
   ;; Load the argument regs (must do this now, 'cause the blt might
   ;; trash these locations)
