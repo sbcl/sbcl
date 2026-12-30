@@ -547,51 +547,39 @@
         ;; KLUDGE: assume all parameters are 8 bytes or less
         (inst str zr-tn (@ temp n))))
     (assemble ()
-      #+sb-thread
-      (progn
-        (inst add temp csp-tn (* 2 n-word-bytes))
-        ;; Build a new frame to stash a pointer to the current code object
-        ;; for the GC to see.
-        (inst adr temp2 return)
-        (inst stp cfp-tn temp2 (@ csp-tn))
-        (storew-pair csp-tn thread-control-frame-pointer-slot temp thread-control-stack-pointer-slot thread-tn)
-        ;; OK to run GC without stopping this thread from this point
-        ;; on.
-        #+(or sb-safepoint nonstop-foreign-call)
-        (storew csp-tn thread-tn thread-saved-csp-slot)
-        (cond ((stringp function)
-               (invoke-foreign-routine function cfunc))
-              (t
-               (sc-case function
-                 (sap-reg (move cfunc function))
-                 (sap-stack
-                  (load-stack-offset cfunc cur-nfp function)))
-               (inst blr cfunc)))
-        ;; Blank all boxed registers that potentially contain Lisp
-        ;; pointers, not just volatile ones, since GC could
-        ;; potentially observe stale pointers otherwise.
-        (loop for reg in (set-difference descriptor-regs
-                                         ;; any-reg temporaries contain no pointers
-                                         (list #-immobile-space r9-offset ;; invoke-foreign-routine doesn't touch it
-                                               r10-offset lexenv-offset))
-              do (inst mov
-                       (make-random-tn (sc-or-lose 'descriptor-reg) reg)
-                       0))
-        ;; No longer OK to run GC except at safepoints.
-        #+(or sb-safepoint nonstop-foreign-call)
-        (storew zr-tn thread-tn thread-saved-csp-slot))
+      (inst add temp csp-tn (* 2 n-word-bytes))
+      ;; Build a new frame to stash a pointer to the current code object
+      ;; for the GC to see.
+      (inst adr temp2 return)
+      (inst stp cfp-tn temp2 (@ csp-tn))
+      (storew-pair csp-tn thread-control-frame-pointer-slot temp thread-control-stack-pointer-slot thread-tn)
+      ;; OK to run GC without stopping this thread from this point
+      ;; on.
+      #+(or sb-safepoint nonstop-foreign-call)
+      (storew csp-tn thread-tn thread-saved-csp-slot)
+      (cond ((stringp function)
+             (invoke-foreign-routine function cfunc))
+            (t
+             (sc-case function
+               (sap-reg (move cfunc function))
+               (sap-stack
+                (load-stack-offset cfunc cur-nfp function)))
+             (inst blr cfunc)))
+      ;; Blank all boxed registers that potentially contain Lisp
+      ;; pointers, not just volatile ones, since GC could
+      ;; potentially observe stale pointers otherwise.
+      (loop for reg in (set-difference descriptor-regs
+                                       ;; any-reg temporaries contain no pointers
+                                       (list #-immobile-space r9-offset ;; invoke-foreign-routine doesn't touch it
+                                             r10-offset lexenv-offset))
+            do (inst mov
+                     (make-random-tn (sc-or-lose 'descriptor-reg) reg)
+                     0))
+      ;; No longer OK to run GC except at safepoints.
+      #+(or sb-safepoint nonstop-foreign-call)
+      (storew zr-tn thread-tn thread-saved-csp-slot)
       (storew zr-tn thread-tn thread-control-stack-pointer-slot)
       return
-      #-sb-thread
-      (progn
-        temp2
-        (if (stringp function)
-            (load-foreign-symbol cfunc function)
-            (sc-case function
-              (sap-reg (move cfunc function))
-              (sap-stack
-              (load-stack-offset cfunc cur-nfp function))))
-        (invoke-foreign-routine "call_into_c" temp))
       (when cur-nfp
         (load-stack-tn cur-nfp nfp-save)))))
 

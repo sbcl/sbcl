@@ -247,7 +247,7 @@
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
         (store-stack-tn nfp-save cur-nfp))
-      (inst lr temp (make-fixup "call_into_c" :foreign))
+      (load-asm-rtn-addr temp 'call-into-c)
       (inst mtctr temp)
       (move cfunc function)
       (inst bctrl)

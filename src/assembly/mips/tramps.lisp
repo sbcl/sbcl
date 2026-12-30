@@ -70,8 +70,6 @@
   (inst j lip-tn)
   (inst nop))
 
-;;;; Calls from C, see call-in.lisp
-
 ;;; The doubles come first, for their alignment.
 (let* ((float-regs (loop for i from 20 to 30 by 2
                          collect (make-random-tn (sc-or-lose 'double-reg) i)))
@@ -105,55 +103,59 @@
 (defun load-current-thread (label)
   (declare (ignore label)))
 
+(defun load-c-variable (reg name)
+  (inst li reg (make-fixup name :foreign-dataref))
+  (inst lw reg reg 0)
+  (inst lw reg reg 0))
+
+(defun save-lisp-context (thread)
+  (storew bsp-tn thread thread-binding-stack-pointer-slot)
+  (storew csp-tn thread thread-control-stack-pointer-slot)
+  (storew cfp-tn thread thread-control-frame-pointer-slot)
+  (storew csp-tn thread thread-ffcall-active-p-slot))
+
 ;;; Call the function in LEXENV with NARGS arguments at CFP, or the callback at
 ;;; offset LEXENV.
 (defun call-lisp (&optional callback)
   (let ((temp (make-random-tn (sc-or-lose 'any-reg) nl3-offset))
         (result (make-random-tn (sc-or-lose 'any-reg) cfunc-offset)))
-    (flet ((load-c-variable (reg name)
-             (inst li reg (make-fixup name :foreign-dataref))
-             (loadw reg reg)
-             (loadw reg reg)))
-      (dolist (offset boxed-regs)
-        (unless (member offset (list lexenv-offset ocfp-offset))
-          (zeroize (make-random-tn (sc-or-lose 'descriptor-reg) offset))))
-      (load-c-variable cardbase-tn "gc_card_mark")
-      (load-c-variable temp "all_threads")
-      (pseudo-atomic (temp)
-        (loadw bsp-tn temp thread-binding-stack-pointer-slot)
-        (loadw csp-tn temp thread-control-stack-pointer-slot)
-        (loadw ocfp-tn temp thread-control-frame-pointer-slot)
-        (storew zero-tn temp thread-ffcall-active-p-slot))
-      (cond (callback
-             (move cfp-tn csp-tn)
-             (load-symbol-value code-tn sb-alien::*alien-callback-functions*)
-             (inst addu lip-tn code-tn lexenv-tn)
-             (loadw lexenv-tn lip-tn))
-            (t
-             (loop for tn in *register-arg-tns*
-                   for index from 0
-                   do (loadw tn cfp-tn index))))
-      (loadw code-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
-      (inst addu lip-tn code-tn
-            (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag))
-      (inst jal lra-tn lip-tn)
-      (inst nop)
-      (unless callback
-        (without-scheduling ()
-          (inst move csp-tn ocfp-tn)    ; multiple values
-          (inst nop)))
-      (load-c-variable temp "all_threads")
-      (pseudo-atomic (temp)
-        (storew bsp-tn temp thread-binding-stack-pointer-slot)
-        (storew csp-tn temp thread-control-stack-pointer-slot)
-        (storew cfp-tn temp thread-control-frame-pointer-slot)
-        (storew csp-tn temp thread-ffcall-active-p-slot))
-      (cond (callback
-             (inst move result (make-random-tn (sc-or-lose 'any-reg) nl0-offset))
-             (inst move (make-random-tn (sc-or-lose 'any-reg) nl4-offset)
-                   (make-random-tn (sc-or-lose 'any-reg) nl1-offset)))
-            (t
-             (move result (first *register-arg-tns*)))))))
+    (dolist (offset boxed-regs)
+      (unless (member offset (list lexenv-offset ocfp-offset))
+        (zeroize (make-random-tn (sc-or-lose 'descriptor-reg) offset))))
+    (load-c-variable cardbase-tn "gc_card_mark")
+    (load-c-variable temp "all_threads")
+    (pseudo-atomic (temp)
+      (loadw bsp-tn temp thread-binding-stack-pointer-slot)
+      (loadw csp-tn temp thread-control-stack-pointer-slot)
+      (loadw ocfp-tn temp thread-control-frame-pointer-slot)
+      (storew zero-tn temp thread-ffcall-active-p-slot))
+    (cond (callback
+           (move cfp-tn csp-tn)
+           (load-symbol-value code-tn sb-alien::*alien-callback-functions*)
+           (inst addu lip-tn code-tn lexenv-tn)
+           (loadw lexenv-tn lip-tn))
+          (t
+           (loop for tn in *register-arg-tns*
+                 for index from 0
+                 do (loadw tn cfp-tn index))))
+    (loadw code-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
+    (inst addu lip-tn code-tn
+          (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag))
+    (inst jal lra-tn lip-tn)
+    (inst nop)
+    (unless callback
+      (without-scheduling ()
+        (inst move csp-tn ocfp-tn)    ; multiple values
+        (inst nop)))
+    (load-c-variable temp "all_threads")
+    (pseudo-atomic (temp)
+      (save-lisp-context temp))
+    (cond (callback
+           (inst move result (make-random-tn (sc-or-lose 'any-reg) nl0-offset))
+           (inst move (make-random-tn (sc-or-lose 'any-reg) nl4-offset)
+                 (make-random-tn (sc-or-lose 'any-reg) nl1-offset)))
+          (t
+           (move result (first *register-arg-tns*))))))
 
 (defun load-function-arguments ()
   (flet ((arg (offset)
@@ -161,6 +163,48 @@
     (move lexenv-tn (arg nl0-offset))
     (move cfp-tn (arg nl1-offset))
     (inst sll nargs-tn (arg nl2-offset) n-fixnum-tag-bits)))
+
+;;; Call the C function in CFUNC. The VOP has put the arguments where C expects
+;;; them.
+(define-assembly-routine (call-into-c (:return-style :none))
+    ((:temp cfunc any-reg cfunc-offset)
+     (:temp nl0 any-reg nl0-offset)
+     (:temp nl1 any-reg nl1-offset)
+     (:temp nl4 any-reg nl4-offset)
+     (:temp thread any-reg l0-offset))  ; C preserves this
+  ;; Make a frame.
+  (move ocfp-tn cfp-tn)
+  (move cfp-tn csp-tn)
+  (inst addu csp-tn cfp-tn 32)
+  (storew ocfp-tn cfp-tn ocfp-save-offset)
+  (storew lip-tn cfp-tn lra-save-offset)
+  (storew code-tn cfp-tn 2)
+  (storew (make-random-tn (sc-or-lose 'any-reg) gp-do-not-use-offset) cfp-tn 3)
+  (load-c-variable thread "all_threads")
+  (pseudo-atomic (nl4)
+    (save-lisp-context thread))
+  ;; Position-independent code finds its address in $25.
+  (without-scheduling ()
+    (inst jal cfunc)
+    (inst move cardbase-tn cfunc))
+  (inst lw (make-random-tn (sc-or-lose 'any-reg) gp-do-not-use-offset)
+        cfp-tn (* 3 n-word-bytes))
+  (move nl0 cfunc)                      ; the results
+  (move nl1 nl4)
+  ;; C has saved these where the GC doesn't see them. The others are no objects.
+  (dolist (offset boxed-regs)
+    (unless (member offset (list nfp-offset ocfp-offset l0-offset))
+      (inst li (make-random-tn (sc-or-lose 'any-reg) offset) 0)))
+  (pseudo-atomic (nl4)
+    (inst lw bsp-tn thread (* thread-binding-stack-pointer-slot n-word-bytes))
+    (inst lw lip-tn cfp-tn (* lra-save-offset n-word-bytes))
+    (inst lw code-tn cfp-tn (* 2 n-word-bytes))
+    (storew zero-tn thread thread-ffcall-active-p-slot))
+  (move csp-tn cfp-tn)
+  (load-c-variable cardbase-tn "gc_card_mark")
+  (without-scheduling ()
+    (inst j lip-tn)
+    (inst move cfp-tn ocfp-tn)))
 
 ;;; C calls this to run what a pseudo-atomic section has deferred.
 (define-assembly-routine do-pending-interrupt ()

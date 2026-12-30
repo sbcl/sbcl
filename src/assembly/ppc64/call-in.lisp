@@ -44,6 +44,10 @@
 (defun push-frame (size)
   (inst #+64-bit stdu #-64-bit stwu nsp-tn nsp-tn (- size)))
 
+(defun load-null ()
+  (inst lis null-tn (ash nil-value -16))
+  (inst ori null-tn null-tn (ldb (byte 16 0) nil-value)))
+
 (let* ((temp (make-reg-tn zero-offset))
        (float-regs (make-reg-tns 14 31 'double-reg))
        (regs (make-reg-tns #-darwin 14 #+darwin 13 31))
@@ -60,8 +64,7 @@
     (storew temp nsp-tn cr-slot)
     (move lexenv-tn nargs-tn)           ; from the stub
     (inst addi (make-reg-tn l0-offset) nsp-tn size)
-    (inst lis null-tn (ash nil-value -16))
-    (inst ori null-tn null-tn (ldb (byte 16 0) nil-value)))
+    (load-null))
 
   (defun return-to-c (&optional callback)
     (declare (ignore callback))
@@ -127,6 +130,12 @@
     (inst #+64-bit cmpdi #-64-bit cmpwi thread-base-tn 0)
     (inst beq label)))
 
+(defun save-lisp-context ()
+  (storew bsp-tn thread-base-tn thread-binding-stack-pointer-slot)
+  (storew csp-tn thread-base-tn thread-control-stack-pointer-slot)
+  (storew cfp-tn thread-base-tn thread-control-frame-pointer-slot)
+  (storew csp-tn thread-base-tn thread-ffcall-active-p-slot))
+
 ;;; Call the function in LEXENV with NARGS arguments at CFP, or the callback at
 ;;; offset LEXENV.
 (defun call-lisp (&optional callback)
@@ -174,10 +183,7 @@
                  (inst nop))
       (move (make-reg-tn nl0-offset) (first *register-arg-tns*)))
     (pseudo-atomic (temp :sync nil)
-      (storew bsp-tn thread-base-tn thread-binding-stack-pointer-slot)
-      (storew csp-tn thread-base-tn thread-control-stack-pointer-slot)
-      (storew cfp-tn thread-base-tn thread-control-frame-pointer-slot)
-      (storew csp-tn thread-base-tn thread-ffcall-active-p-slot))))
+      (save-lisp-context))))
 
 (defun load-function-arguments ()
   (destructuring-bind (function args count thread)

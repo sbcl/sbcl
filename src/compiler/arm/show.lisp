@@ -30,7 +30,7 @@
           (cur-nfp (current-nfp-tn vop)))
       (assemble (:elsewhere)
         (emit-label call-into-c-fixup)
-        (inst word (make-fixup "call_into_c" :foreign))
+        (inst word (make-fixup 'call-into-c :assembly-routine))
         (emit-label debug-print-fixup)
         (inst word (make-fixup "debug_print" :foreign)))
       (when cur-nfp

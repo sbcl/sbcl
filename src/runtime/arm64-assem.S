@@ -1,16 +1,7 @@
 #include "globals.h"
 #include "lispregs.h"
 #include "thread.h"
-#include "genesis/static-symbols.h"
-#ifdef LISP_FEATURE_SB_THREAD
 #include "genesis/thread.h"
-
-// For LDP/STP to work right
-#if THREAD_CONTROL_STACK_POINTER_OFFSET - THREAD_CONTROL_FRAME_POINTER_OFFSET != 8
-#error "THREAD_CONTROL_FRAME_POINTER_OFFSET - THREAD_CONTROL_STACK_POINTER_OFFSET not sequential"
-#endif
-
-#endif
 
 #ifdef LISP_FEATURE_DARWIN
 #define TYPE(name)
@@ -28,46 +19,6 @@
 
 #endif
 
-
-#ifdef LISP_FEATURE_UDF_BREAKPOINTS
-/* .inst emits UDF #code without requiring binutils >= 2.35 */
-#define TRAP(code) .inst code
-#else
-#define TRAP(code) brk code
-#endif
-
-#ifdef LISP_FEATURE_SB_THREAD
-.macro ENTER_PA
-        str reg_wNULL,[reg_THREAD,THREAD_PSEUDO_ATOMIC_BITS_OFFSET]
-.endm
-
-.macro LEAVE_PA
-        str wzr,[reg_THREAD,THREAD_PSEUDO_ATOMIC_BITS_OFFSET]
-        ldr reg_wTMP,[reg_THREAD,THREAD_PSEUDO_ATOMIC_BITS_OFFSET+4]
-        cbz reg_wTMP,1f
-	TRAP(trap_PendingInterrupt)
-1:
-.endm
-#else
-#define LOAD_STATIC_SYMBOL_VALUE(value,sym) \
-        mov reg_TMP,((sym)-NIL+SYMBOL_VALUE_OFFSET) ;\
-        ldr value,[reg_NULL, reg_TMP]
-
-#define STORE_STATIC_SYMBOL_VALUE(value,sym) \
-        mov reg_TMP,((sym)-NIL+SYMBOL_VALUE_OFFSET) ;\
-        str value,[reg_NULL, reg_TMP]
-#define ENTER_PA \
-        STORE_STATIC_SYMBOL_VALUE(reg_CFP,PSEUDO_ATOMIC_ATOMIC)
-
-#define LEAVE_PA \
-        STORE_STATIC_SYMBOL_VALUE(reg_NULL,PSEUDO_ATOMIC_ATOMIC) ;\
-        LOAD_STATIC_SYMBOL_VALUE(reg_TMP,PSEUDO_ATOMIC_INTERRUPTED) ;\
-        cbz reg_TMP, 1f     ; \
-	TRAP(trap_PendingInterrupt)       ; \
-1:
-#endif
-
-#define THREAD_SAVED_CSP_OFFSET (- N_WORD_BYTES)
 
 #ifdef LISP_FEATURE_OS_THREAD_STACK
 	.align 2
@@ -97,92 +48,6 @@ GNAME(funcall1_switching_stack):
 #endif
 
 
-#ifdef LISP_FEATURE_SB_THREAD
-	.align 2
-	.global	GNAME(call_into_c)
-	TYPE(call_into_c)
-GNAME(call_into_c):
-	// At this point, we have:
-	// R9 -- C function to call.
-        // LR -- Return address within the code component.
-        // X0-X7 arguments
-        // All other C arguments are already stashed on the C stack.
-
-        // Build a Lisp stack frame.
-        // Can store two values above the stack pointer, interrupts ignore them.
-        stp     reg_CFP, reg_LR, [reg_CSP]
-        add     reg_R10, reg_CSP, #2*8
-
-        mov     reg_LEXENV, reg_LR
-
-        // Save the lisp stack and frame pointers.
-#ifdef LISP_FEATURE_SB_THREAD
-        stp     reg_CSP, reg_R10, [reg_THREAD, THREAD_CONTROL_FRAME_POINTER_OFFSET]
-#else
-        ENTER_PA
-	ldr	reg_NFP, =GNAME(current_control_stack_pointer)
-	str	reg_CSP, [reg_NFP]
-	ldr	reg_NFP, =GNAME(current_control_frame_pointer)
-	str	reg_R10, [reg_NFP]
-
-        // Set FFCA, so the runtime knows that we're not "in lisp".
-	ldr     reg_OCFP, =GNAME(foreign_function_call_active)
-	str     reg_OCFP, [reg_OCFP]
-        LEAVE_PA
-#endif
-
-#if defined LISP_FEATURE_SB_SAFEPOINT || defined LISP_FEATURE_NONSTOP_FOREIGN_CALL
-	/* OK to run GC without stopping this thread from this point on. */
-	str     reg_CSP, [reg_THREAD, THREAD_SAVED_CSP_OFFSET]
-#endif
-
-        // And call the C function.
-        //
-        // R9 is important for undefined_alien_function.
-        blr      reg_R9
-
-        // We're back.  Our main tasks are to move the C return value
-        // to where Lisp expects it, and to re-establish the Lisp
-        // environment.
-
-        // Blank the boxed registers. R9, R10, LEXENV do not need to be
-        // blanked because its saved and restored by C and the above
-        // code puts fixnums into it.
-
-        mov     reg_R0, #0
-        mov     reg_R1, #0
-        mov     reg_R2, #0
-        mov     reg_R3, #0
-        mov     reg_R4, #0
-        mov     reg_R5, #0
-        mov     reg_R6, #0
-        mov     reg_R7, #0
-#if !defined(LISP_FEATURE_DARWIN) && !defined(LISP_FEATURE_WIN32)
-        // x18 is reserved on Darwin (macOS) and Windows (TEB pointer)
-        mov     reg_R8,#0
-#endif
-#ifndef LISP_FEATURE_SB_THREAD
-        mov     reg_R11,#0
-#endif
-
-#if defined LISP_FEATURE_SB_SAFEPOINT || defined LISP_FEATURE_NONSTOP_FOREIGN_CALL
-	/* No longer OK to run GC except at safepoints. */
-	str     xzr, [reg_THREAD, THREAD_SAVED_CSP_OFFSET]
-#endif
-
-#ifdef LISP_FEATURE_SB_THREAD
-        str     xzr, [reg_THREAD, THREAD_CONTROL_STACK_POINTER_OFFSET]
-#else
-	// Clear FFCA, so the runtime knows that we're "in lisp".
-	str     xzr, [reg_OCFP]
-#endif
-        mov     reg_LR, reg_LEXENV
-
-        ret
-
-	SIZE(call_into_c)
-#endif
-
 #ifdef __ELF__
 // Mark the object as not requiring an executable stack.
 .section .note.GNU-stack,"",%progbits

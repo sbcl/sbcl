@@ -78,8 +78,6 @@
   (loadw temp lexenv closure-fun-slot fun-pointer-lowtag)
   (inst add pc-tn temp (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag)))
 
-;;;; Calls from C, see call-in.lisp
-
 (let* ((float-regs (loop for i from 16 to 30 by 2 ; D8 to D15
                          collect (make-random-tn (sc-or-lose 'double-reg) i)))
        (regs (loop for i in '(4 5 6 7 8 9 10 11 14)
@@ -115,23 +113,30 @@
 (defun load-current-thread (label)
   (declare (ignore label)))
 
+;;; LABEL is that of a word with the fixup.
+(defun load-current-thread-base (reg label)
+  (inst load-from-label reg lr-tn label)
+  (loadw reg reg)
+  (loadw reg reg))
+
+(defun save-lisp-context (thread frame-pointer)
+  (storew frame-pointer thread thread-control-frame-pointer-slot)
+  (storew csp-tn thread thread-control-stack-pointer-slot)
+  (storew csp-tn thread thread-ffcall-active-p-slot))
+
 ;;; Call the function in LEXENV with NARGS arguments at NL2, or a callback.
 (defun call-lisp (&optional callback)
   (flet ((reg (offset)
-           (make-random-tn (sc-or-lose 'any-reg) offset))
-         (load-thread (reg)
-           (let ((label (gen-label)))
-             (assemble (:elsewhere)
-               (emit-label label)
-               (inst word (make-fixup "all_threads" :foreign-dataref)))
-             (inst load-from-label reg lr-tn label)
-             (loadw reg reg)
-             (loadw reg reg))))
+           (make-random-tn (sc-or-lose 'any-reg) offset)))
     (let ((r0 (reg r0-offset))
           (lexenv (reg lexenv-offset))
           (r8 (reg r8-offset))
           (args (reg nl2-offset))
-          (temp (reg nfp-offset)))
+          (temp (reg nfp-offset))
+          (all-threads (gen-label)))
+      (assemble (:elsewhere)
+        (emit-label all-threads)
+        (inst word (make-fixup "all_threads" :foreign-dataref)))
       (when callback
         (dotimes (i +max-register-args+)
           (move (reg (register-args-offset i)) (reg i)))
@@ -139,7 +144,7 @@
       (dolist (offset boxed-regs)
         (unless (member offset (list* lexenv-offset (when callback (list r8-offset))))
           (inst mov (reg offset) 0)))
-      (load-thread temp)
+      (load-current-thread-base temp all-threads)
       (pseudo-atomic (temp)
         (storew r0 temp thread-ffcall-active-p-slot)
         (loadw cfp-tn temp thread-control-stack-pointer-slot)
@@ -161,11 +166,9 @@
         (inst blx lr-tn))
       (unless callback
         (move csp-tn ocfp-tn :eq))      ; drop multiple values
-      (load-thread temp)
+      (load-current-thread-base temp all-threads)
       (pseudo-atomic (temp)
-        (storew cfp-tn temp thread-control-frame-pointer-slot)
-        (storew csp-tn temp thread-control-stack-pointer-slot)
-        (storew csp-tn temp thread-ffcall-active-p-slot))
+        (save-lisp-context temp cfp-tn))
       (when callback
         (dotimes (i 2)
           (move (reg i) (reg (result-reg-offset i))))))))
@@ -176,6 +179,47 @@
     (move (reg lexenv-offset) (reg 0))
     (move (reg nl2-offset) (reg 1))
     (inst mov nargs-tn (lsl (reg 2) n-fixnum-tag-bits))))
+
+;;; Call the C function in R8 with the arguments in the registers of
+;;; REGISTER-ARGS-OFFSET and those that the VOP has stored for C.
+(define-assembly-routine (call-into-c (:return-style :none))
+    ((:temp r0 any-reg r0-offset)
+     (:temp r1 any-reg r1-offset)
+     (:temp r2 any-reg r2-offset)
+     (:temp r3 any-reg lexenv-offset)
+     (:temp r8 any-reg r8-offset)
+     (:temp nl2 any-reg nl2-offset)
+     (:temp nl3 any-reg nl3-offset)
+     (:temp nfp any-reg nfp-offset))
+  (let ((all-threads (gen-label)))
+    ;; Make a frame.
+    (inst add csp-tn csp-tn (* 2 n-word-bytes))
+    (storew cfp-tn csp-tn (- ocfp-save-offset 2))
+    (storew lr-tn csp-tn (- lra-save-offset 2))
+    (load-current-thread-base nfp all-threads)
+    (pseudo-atomic (ocfp-tn)
+      (inst sub r0 csp-tn (* 2 n-word-bytes))
+      (save-lisp-context nfp r0)
+      (move r0 ocfp-tn))
+    (move r1 nargs-tn)
+    (move r2 nl2)
+    (move r3 nl3)
+    ;; C preserves this. The linkage table uses NFP.
+    (move nl2 nfp)
+    (inst blx r8)
+    (move nargs-tn r0)                  ; the results
+    (move nl3 r1)
+    ;; C has saved these where the GC doesn't see them.
+    (dolist (tn (list r0 r1 r2 r3 r8))
+      (inst mov tn 0))
+    ;; C has preserved the other registers that Lisp needs, so storing this is
+    ;; all it takes to be in Lisp again.
+    (storew r0 nl2 thread-ffcall-active-p-slot)
+    (loadw lr-tn csp-tn (- lra-save-offset 2))
+    (inst sub csp-tn csp-tn (* 2 n-word-bytes))
+    (inst bx lr-tn)
+    (emit-label all-threads)
+    (inst word (make-fixup "all_threads" :foreign-dataref))))
 
 ;;; PSEUDO-ATOMIC and C call this to run what was deferred.
 (define-assembly-routine do-pending-interrupt ()

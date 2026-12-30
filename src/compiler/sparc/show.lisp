@@ -27,8 +27,7 @@
         (store-stack-tn nfp-save cur-nfp))
       (move nl0 object)
       (inst li cfunc (make-fixup "debug_print" :foreign))
-      (inst li temp (make-fixup "call_into_c" :foreign))
-      (inst jal lip temp)
+      (inst jali lip temp (make-fixup 'call-into-c :assembly-routine))
       (inst nop)
       (when cur-nfp
         (load-stack-tn cur-nfp nfp-save))

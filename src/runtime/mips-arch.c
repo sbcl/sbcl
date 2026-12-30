@@ -422,7 +422,7 @@ arch_install_interrupt_handlers(void)
     ll_install_handler(SIGTRAP,sigtrap_handler);
 }
 
-// Calls into C are mediated by the handwritten call_into_c routine
+// Calls into C are mediated by the assembly routine CALL-INTO-C
 // which spills registers, recomputes GP, etc.
 // So text and data entries are the same, because all we need
 // to represent a function is its address, no 'jr' instruction.

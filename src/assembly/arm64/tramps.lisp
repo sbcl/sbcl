@@ -205,8 +205,6 @@
   (inst add lr-tn lr-tn 4)
   (inst br lr-tn))
 
-;;;; Calls from C, see call-in.lisp
-
 (flet ((regs (sc from to)
          (loop for offset from from to to
                collect (make-random-tn (sc-or-lose sc) offset))))
@@ -340,6 +338,30 @@
 (defun store-callback-registers ()
   (inst ldr lr-tn (@ nsp-tn 16 :post-index))
   (store-regs (callback-regs) lr-tn))
+
+;;; Call the C function in R9 for VOPs other than CALL-OUT. The VOP has put the
+;;; arguments where C expects them.
+(define-assembly-routine (call-into-c (:return-style :none))
+    ((:temp r9 any-reg r9-offset)
+     (:temp r10 any-reg r10-offset))
+  ;; Make a frame.
+  (inst stp cfp-tn lr-tn (@ csp-tn))
+  (inst add r10 csp-tn (* 2 n-word-bytes))
+  (move lexenv-tn lr-tn)
+  (storew-pair csp-tn thread-control-frame-pointer-slot
+               r10 thread-control-stack-pointer-slot thread-tn)
+  #+(or sb-safepoint nonstop-foreign-call)
+  (storew csp-tn thread-tn thread-saved-csp-slot)
+  (inst blr r9)
+  ;; C has saved these where the GC doesn't see them. The others are no objects.
+  (dolist (offset (set-difference descriptor-regs
+                                  (list r9-offset r10-offset lexenv-offset)))
+    (inst mov (make-random-tn (sc-or-lose 'descriptor-reg) offset) 0))
+  #+(or sb-safepoint nonstop-foreign-call)
+  (storew zr-tn thread-tn thread-saved-csp-slot)
+  (storew zr-tn thread-tn thread-control-stack-pointer-slot)
+  (move lr-tn lexenv-tn)
+  (inst ret))
 
 ;;; C calls this to run what a pseudo-atomic section has deferred.
 (define-assembly-routine do-pending-interrupt ()

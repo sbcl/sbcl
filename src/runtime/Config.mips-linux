@@ -13,7 +13,6 @@
 CFLAGS += -mfp32
 LINKFLAGS += -Wl,--export-dynamic
 
-ASSEM_SRC = mips-assem.S
 ARCH_SRC = mips-arch.c
 
 OS_SRC = linux-os.c linux-mman.c mips-linux-os.c

@@ -122,7 +122,7 @@ void establish_return_frame(callback_ptr callback)
      *   asm("" : : : "%esi", "%edi", "%ebx");
      * which is needed because otherwise those registers would be trashed
      * following the stack unwind, and leave us with a likely crash upon
-     * return to call_into_c.
+     * return to CALL-INTO-C.
      *
      * The returns_twice attribute on invoke_callback should take care
      * of this already, but does not seem to take effect, at least with

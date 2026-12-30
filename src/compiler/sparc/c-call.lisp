@@ -133,10 +133,9 @@
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
         (store-stack-tn nfp-save cur-nfp))
-      (move cfunc function)
-      (inst li temp (make-fixup "call_into_c" :foreign))
-      (inst jal lip temp)
-      (inst nop)
+      (without-scheduling ()
+        (inst jali lip temp (make-fixup 'call-into-c :assembly-routine))
+        (inst move cfunc function))
       (when cur-nfp
         (load-stack-tn cur-nfp nfp-save)))))
 

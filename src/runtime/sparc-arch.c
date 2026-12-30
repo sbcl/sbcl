@@ -270,7 +270,7 @@ void arch_install_interrupt_handlers()
  * Define the registers to use in the linkage jump table. Can be the
  * same. Some care must be exercised when choosing these. It has to be
  * a register that is not otherwise being used. reg_L0 is a good
- * choice. call_into_c trashes reg_L0 without preserving it, so we can
+ * choice. CALL-INTO-C trashes reg_L0 without preserving it, so we can
  * trash it in the linkage jump table.
  */
 #define LINKAGE_TEMP_REG        reg_L0

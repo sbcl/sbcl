@@ -578,7 +578,7 @@ ppc_flush_icache(os_vm_address_t address, os_vm_size_t length)
  * Define the registers to use in the linkage jump table. Can be the
  * same. Some care must be exercised when choosing these. It has to be
  * a register that is not otherwise being used. reg_NFP is a good
- * choice. call_into_c trashes reg_NFP without preserving it, so we can
+ * choice. CALL-INTO-C trashes reg_NFP without preserving it, so we can
  * trash it in the linkage jump table.
  */
 #define LINKAGE_TEMP_REG        reg_NFP
@@ -597,88 +597,77 @@ arch_write_linkage_table_entry(int index, void *target_addr, int datap)
   }
 
 #if defined LISP_FEATURE_64_BIT
-  extern long call_into_c; // actually a function entry address,
-  // but trick the compiler into thinking it isn't, so that it does not
-  // indirect through a descriptor, but instead we get its logical address.
-  if (target_addr != &call_into_c) {
 #ifndef LISP_FEATURE_PPC64_ELFV1
-      /* ELFv2: no function descriptors, so the linkage entry is an inline
-       * jump that materializes the target address in r12 and branches to it. */
-      int* inst_ptr;
-      unsigned long a0,a16,a32,a48;
-      unsigned int inst;
+  /* ELFv2: no function descriptors, so the linkage entry is an inline
+   * jump that materializes the target address in r12 and branches to it. */
+  int* inst_ptr;
+  unsigned long a0,a16,a32,a48;
+  unsigned int inst;
 
-      inst_ptr = (int*) reloc_addr;
+  inst_ptr = (int*) reloc_addr;
 
-      a48 = (unsigned long) target_addr >> 48 & 0xFFFF;
-      a32 = (unsigned long) target_addr >> 32 & 0xFFFF;
-      a16 = (unsigned long) target_addr >> 16 & 0xFFFF;
-      a0 =  (unsigned long) target_addr       & 0xFFFF;
+  a48 = (unsigned long) target_addr >> 48 & 0xFFFF;
+  a32 = (unsigned long) target_addr >> 32 & 0xFFFF;
+  a16 = (unsigned long) target_addr >> 16 & 0xFFFF;
+  a0 =  (unsigned long) target_addr       & 0xFFFF;
 
 
-      /* addis 12, 0, a48 */
+  /* addis 12, 0, a48 */
 
-      inst = (15 << 26) | (12 << 21) | (0 << 16) | a48;
-      *inst_ptr++ = inst;
+  inst = (15 << 26) | (12 << 21) | (0 << 16) | a48;
+  *inst_ptr++ = inst;
 
-      /* ori 12, 12, a32 */
+  /* ori 12, 12, a32 */
 
-      inst = (24 << 26) | (12 << 21) | (12 << 16) | a32;
-      *inst_ptr++ = inst;
+  inst = (24 << 26) | (12 << 21) | (12 << 16) | a32;
+  *inst_ptr++ = inst;
 
-      /* sldi 12, 12, 32 */
-      inst = (30 << 26) | (12 << 21) | (12 << 16) | 0x07C6;
-      *inst_ptr++ = inst;
+  /* sldi 12, 12, 32 */
+  inst = (30 << 26) | (12 << 21) | (12 << 16) | 0x07C6;
+  *inst_ptr++ = inst;
 
-      /* oris 12, 12, a16 */
+  /* oris 12, 12, a16 */
 
-      inst = (25 << 26) | (12 << 21) | (12 << 16) | a16;
-      *inst_ptr++ = inst;
+  inst = (25 << 26) | (12 << 21) | (12 << 16) | a16;
+  *inst_ptr++ = inst;
 
-      /* ori 12, 12, a0 */
+  /* ori 12, 12, a0 */
 
-      inst = (24 << 26) | (12 << 21) | (12 << 16) | a0;
-      *inst_ptr++ = inst;
+  inst = (24 << 26) | (12 << 21) | (12 << 16) | a0;
+  *inst_ptr++ = inst;
 
-      /*
-       * mtctr 12
-       */
+  /*
+   * mtctr 12
+   */
 
-      inst = (31 << 26) | (12 << 21) | (9 << 16) | (467 << 1);
-      *inst_ptr++ = inst;
+  inst = (31 << 26) | (12 << 21) | (9 << 16) | (467 << 1);
+  *inst_ptr++ = inst;
 
-      /*
-       * bctr
-       */
+  /*
+   * bctr
+   */
 
-      inst = (19 << 26) | (20 << 21) | (528 << 1);
-      *inst_ptr++ = inst;
+  inst = (19 << 26) | (20 << 21) | (528 << 1);
+  *inst_ptr++ = inst;
 
-      os_flush_icache((os_vm_address_t) reloc_addr, (char*) inst_ptr - reloc_addr);
+  os_flush_icache((os_vm_address_t) reloc_addr, (char*) inst_ptr - reloc_addr);
 
 #else
-      /* ELFv1: function pointers are descriptors, as detailed below. */
-      /* In the 64-bit v1 ABI, function pointers are alway passed around
-       * as "function descriptors", not directly the jump target address.
-       * A descriptor is 3 words:
-       *   word 0 = address to jump to
-       *   word 1 = value to place in r2
-       *   word 2 = value to place in r11
-       * For foreign calls, the value that we hand off to call_into_c
-       * is therefore a function descriptor. To make things consistent,
-       * this linkage table entry itself has to look like a function descriptor.
-       * We can just copy the real descriptor to here, except in one case:
-       * call_into_c is not itself an ABI-compatible call. It really should be
-       * a lisp assembly routine, but then we have a turtles-all-the-way-down problem:
-       * it's tricky to access C global data from lisp assembly routines.
-       */
-      memcpy(reloc_addr, target_addr, 24);
+  /* ELFv1: function pointers are descriptors, as detailed below. */
+  /* In the 64-bit v1 ABI, function pointers are alway passed around
+   * as "function descriptors", not directly the jump target address.
+   * A descriptor is 3 words:
+   *   word 0 = address to jump to
+   *   word 1 = value to place in r2
+   *   word 2 = value to place in r11
+   * For foreign calls, the value that we hand off to CALL-INTO-C
+   * is therefore a function descriptor. To make things consistent,
+   * this linkage table entry itself has to look like a function descriptor.
+   * We can just copy the real descriptor to here.
+   */
+  memcpy(reloc_addr, target_addr, 24);
 #endif
-      return;
-  }
-  // Can't encode more than 32 bits of jump address
-  gc_assert(((unsigned long) target_addr >> 32) == 0);
-#endif
+#else
 
   /*
    * Make JMP to function entry.
@@ -731,6 +720,7 @@ arch_write_linkage_table_entry(int index, void *target_addr, int datap)
   *inst_ptr++ = inst;
 
   os_flush_icache((os_vm_address_t) reloc_addr, (char*) inst_ptr - reloc_addr);
+#endif
 }
 
 #ifdef LISP_FEATURE_64_BIT

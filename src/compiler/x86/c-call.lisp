@@ -211,9 +211,8 @@
   (:save-p t)
   (:ignore args)
   (:generator 0
-    ;; FIXME & OAOOM: This is brittle and error-prone to maintain two
-    ;; instances of the same logic, on in arch-assem.S, and one in
-    ;; c-call.lisp. If you modify this, modify that one too...
+    ;; The assembly routine CALL-INTO-C does the same as the inline code. If you
+    ;; modify this, modify that one too.
     (cond ((and
             ;; On safepoints builds, we currently use the out-of-line
             ;; calling routine irrespectively of SPACE and SPEED policy.
@@ -228,7 +227,7 @@
                                   :disp (frame-byte-offset (tn-offset pc-save))))
            (move eax function)
            (pseudo-atomic (:elide-if (not (call-out-pseudo-atomic-p vop)))
-             (inst call (make-fixup "call_into_c" :foreign)))
+             (inst call (make-fixup 'call-into-c :assembly-routine)))
            (when (and results
                       (location= (tn-ref-tn results) fr0-tn))
              (force-x87-to-mem (tn-ref-tn results) fp-temp)))

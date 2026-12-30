@@ -37,7 +37,7 @@
       (align-stack-pointer esp-tn)
       (storew object esp-tn))
     (inst mov eax (make-fixup "debug_print" :foreign))
-    (inst call (make-fixup "call_into_c" :foreign))
+    (inst call (make-fixup 'call-into-c :assembly-routine))
     #-darwin
     (inst add esp-tn n-word-bytes)
     #+darwin

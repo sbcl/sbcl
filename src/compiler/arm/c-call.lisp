@@ -234,7 +234,7 @@
           (cur-nfp (current-nfp-tn vop)))
       (assemble (:elsewhere)
         (emit-label call-into-c-fixup)
-        (inst word (make-fixup "call_into_c" :foreign)))
+        (inst word (make-fixup 'call-into-c :assembly-routine)))
       (when cur-nfp
         (store-stack-tn nfp-save cur-nfp))
       (inst load-from-label temp lip call-into-c-fixup)

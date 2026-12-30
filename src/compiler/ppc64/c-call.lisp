@@ -187,7 +187,7 @@
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
         (store-stack-tn nfp-save cur-nfp))
-      (inst lr temp (make-fixup "call_into_c" :foreign))
+      (inst addi temp null-tn (make-fixup 'call-into-c :assembly-routine))
       (move cfunc function)
       (emit-alignment 3 :long-nop)
       (inst mtctr temp)

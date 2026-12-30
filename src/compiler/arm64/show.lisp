@@ -27,7 +27,7 @@
         (store-stack-tn nfp-save cur-nfp))
       (move nl0 object)
       (load-foreign-symbol cfunc "debug_print")
-      (invoke-foreign-routine "call_into_c" lr)
+      (invoke-asm-routine 'call-into-c lr)
       (when cur-nfp
         (load-stack-tn cur-nfp nfp-save))
       (move result nl0))))

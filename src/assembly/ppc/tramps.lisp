@@ -63,3 +63,36 @@
                                 fun-pointer-lowtag))
   (inst mtctr lip-tn)
   (inst bctr))
+
+(define-assembly-routine (call-into-c (:return-style :none)) ()
+  (let ((flag (make-reg-tn nl3-offset))) ; what the runtime expects in a trap
+    (inst mtctr (make-reg-tn cfunc-offset))
+    (inst mflr lip-tn)
+    ;; Make a frame.
+    (move ocfp-tn cfp-tn)
+    (move cfp-tn csp-tn)
+    (inst addi csp-tn csp-tn 32)
+    (storew ocfp-tn cfp-tn ocfp-save-offset)
+    (storew lip-tn cfp-tn lra-save-offset)
+    (storew code-tn cfp-tn 2)
+    (move nargs-tn flag)                ; an argument
+    (pseudo-atomic (flag :sync nil)
+      (save-lisp-context))
+    (move flag nargs-tn)
+    (inst bctrl)
+    (load-null)
+    (inst li zero-tn 0)
+    ;; C has saved these where the GC doesn't see them. OCFP is no object.
+    (dolist (offset boxed-regs)
+      (unless (= offset ocfp-offset)
+        (inst li (make-reg-tn offset) 0)))
+    (pseudo-atomic (flag :sync nil)
+      (storew code-tn thread-base-tn thread-ffcall-active-p-slot) ; 0
+      (loadw bsp-tn thread-base-tn thread-binding-stack-pointer-slot)
+      (loadw lip-tn cfp-tn lra-save-offset)
+      (loadw code-tn cfp-tn 2)
+      ;; The debugger wants a valid LR after this.
+      (inst mtlr lip-tn))
+    (move csp-tn cfp-tn)
+    (move cfp-tn ocfp-tn)
+    (inst blr)))

@@ -56,7 +56,7 @@
   (inst bctr))
 
 ;;; This is the super-slow out-of-line allocator in which all allocations
-;;; go through C. It acts like call_into_c without affecting the pseudo-atomic
+;;; go through C. It acts like CALL-INTO-C without affecting the pseudo-atomic
 ;;; state or any CPU register except the one into which allocation occurs.
 ;;; We use a static area in which to perform the spill/restore just prior to
 ;;; this code, making it accessible relative to the instruction pointer on entry.
@@ -129,3 +129,47 @@
         (inst ld (reg i 'unsigned-reg) lip (decf disp 8))))
     ;; Return is automatic
     ))
+
+;;; Call the C function in CFUNC. The VOP has put the arguments where C expects
+;;; them.
+(define-assembly-routine (call-into-c (:return-style :none)) ()
+  (let ((cfunc (make-reg-tn cfunc-offset))
+        (rtoc (make-reg-tn rtoc-offset))
+        (flag (make-reg-tn nl3-offset))) ; what the runtime expects in a trap
+    #-ppc64-elfv1
+    (inst mtctr cfunc)
+    (inst mflr lip-tn)
+    ;; Make a frame.
+    (move ocfp-tn cfp-tn)
+    (move cfp-tn csp-tn)
+    (inst addi csp-tn csp-tn 32)
+    (storew ocfp-tn cfp-tn ocfp-save-offset)
+    (storew lip-tn cfp-tn lra-save-offset)
+    (storew code-tn cfp-tn 2)
+    (move nargs-tn flag)                ; an argument
+    (pseudo-atomic (flag :sync nil)
+      (save-lisp-context))
+    (move flag nargs-tn)
+    (storew rtoc nsp-tn 3)
+    #+ppc64-elfv1                       ; a function descriptor
+    (progn
+      (loadw rtoc cfunc 1)
+      (loadw cfunc cfunc)
+      (inst mtctr cfunc))
+    (inst bctrl)
+    (load-null)
+    (loadw rtoc nsp-tn 3)
+    ;; C has saved these where the GC doesn't see them. OCFP is no object.
+    (dolist (offset boxed-regs)
+      (unless (= offset ocfp-offset)
+        (inst li (make-reg-tn offset) 0)))
+    (pseudo-atomic (flag :sync nil)
+      (storew code-tn thread-base-tn thread-ffcall-active-p-slot) ; 0
+      (loadw bsp-tn thread-base-tn thread-binding-stack-pointer-slot)
+      (loadw lip-tn cfp-tn lra-save-offset)
+      (loadw code-tn cfp-tn 2)
+      ;; The debugger wants a valid LR after this.
+      (inst mtlr lip-tn))
+    (move csp-tn cfp-tn)
+    (move cfp-tn ocfp-tn)
+    (inst blr)))

@@ -172,9 +172,7 @@
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
         (store-stack-tn nfp-save cur-nfp))
-      ;; (alien-linkage-index-to-addr 0) is "call-into-c" in mips-assem.S
-      (inst lw tramp null-tn (- (alien-linkage-index-to-addr 0) nil-value))
-      (inst nop)
+      (inst li tramp (make-fixup 'call-into-c :assembly-routine))
       (inst jal tramp)
       (inst move cfunc function)
       (when cur-nfp

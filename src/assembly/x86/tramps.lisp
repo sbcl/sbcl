@@ -28,8 +28,6 @@
   (loadw eax-tn eax-tn funcallable-instance-function-slot fun-pointer-lowtag)
   (inst jmp (object-slot-ea eax-tn closure-fun-slot fun-pointer-lowtag)))
 
-;;;; Calls from C, see call-in.lisp
-
 (defun save-c-registers (&optional switch-stack)
   (inst push ebp-tn)
   (inst mov ebp-tn esp-tn)
@@ -83,21 +81,26 @@
     (inst test ecx-tn ecx-tn)
     (inst jmp :z label)))
 
+#+sb-safepoint
+(progn
+  (defun load-thread-base (reg)
+    (inst mov reg (make-ea :dword :disp #+win32 +win32-tib-arbitrary-field-offset+
+                                        #-win32 (ash thread-this-slot word-shift))
+          :fs))
+  ;; The page before the thread, where the stack pointer is while C runs
+  (defun saved-csp-ea (thread)
+    (make-ea :dword :base thread :disp (- n-word-bytes))))
+
 ;;; Call the function in EAX, or the callback at offset EAX.
 (defun call-lisp (&optional callback)
   (let ((state-size (if callback 4 108))
         (state (make-ea :dword :base esp-tn))
-        #+win32 (seh-chain (make-ea :dword :disp 0))
-        #+sb-safepoint
-        (thread (make-ea :dword :disp #+win32 +win32-tib-arbitrary-field-offset+
-                                      #-win32 (ash thread-this-slot word-shift)))
-        #+sb-safepoint
-        (saved-csp (make-ea :dword :base ebx-tn :disp (- n-word-bytes))))
+        #+win32 (seh-chain (make-ea :dword :disp 0)))
     #+sb-safepoint
     (progn
-      (inst mov ebx-tn thread :fs)
-      (inst push saved-csp)
-      (inst mov saved-csp 0))
+      (load-thread-base ebx-tn)
+      (inst push (saved-csp-ea ebx-tn))
+      (inst mov (saved-csp-ea ebx-tn) 0))
     ;; When C calls a callback, there is nothing on the x87 stack.
     (cond (callback
            (inst sub esp-tn state-size)
@@ -151,8 +154,8 @@
     (inst add esp-tn state-size)
     #+sb-safepoint
     (progn
-      (inst mov ebx-tn thread :fs)
-      (inst pop saved-csp))))
+      (load-thread-base ebx-tn)
+      (inst pop (saved-csp-ea ebx-tn)))))
 
 ;;; EDX = the address of the function, the address of a vector of up to 3
 ;;; arguments, and how many
@@ -197,6 +200,44 @@
   (loadw ecx-tn esp-tn 3)
   (inst fldl (make-ea :dword :base esp-tn :disp 16))
   (inst add esp-tn 28))
+
+;;; Call the C function in EAX with the arguments on the stack. CALL-OUT has the
+;;; same inline.
+;;;
+;;; The return address has to be off the stack for that, but with safepoints the
+;;; GC must see it, so the VOP passes the address of a stack slot in EDI.
+;;; While the thread has its stack pointer in the CSP page, the GC doesn't wait
+;;; for it. Access to that page traps if it returns to Lisp in the meantime.
+(define-assembly-routine (call-into-c (:return-style :none) (:align 4)) ()
+  (inst pop ebx-tn)                     ; C preserves this
+  (dotimes (i 8)                        ; C wants the x87 stack to be empty
+    (inst fstp fr0-tn))
+  (inst cld)
+  #+sb-safepoint
+  (progn
+    (storew ebx-tn edi-tn)
+    (load-thread-base edi-tn)
+    (inst mov (saved-csp-ea edi-tn) esp-tn))
+  (inst call eax-tn)
+  #+sb-safepoint
+  (progn
+    (inst xor ecx-tn ecx-tn)
+    (inst mov (saved-csp-ea edi-tn) ecx-tn))
+  (inst mov ecx-tn eax-tn)
+  (inst fxam)                           ; Is there a floating-point result?
+  (inst fnstsw)
+  (inst and eax-tn #x4500)
+  (inst cmp eax-tn #x4100)
+  (inst jmp :ne FLOAT)
+  (dotimes (i 8)                        ; Lisp code wants no empty registers
+    (inst fldz))
+  (inst mov eax-tn ecx-tn)
+  (inst jmp ebx-tn)
+  FLOAT
+  (dotimes (i 7)
+    (inst fldz))
+  (inst fxch fr7-tn)
+  (inst jmp ebx-tn))
 
 ;;; C calls this to run what a pseudo-atomic section has deferred.
 (define-assembly-routine do-pending-interrupt ()

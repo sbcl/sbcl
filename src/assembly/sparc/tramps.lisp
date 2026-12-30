@@ -62,8 +62,6 @@
                       fun-pointer-lowtag))
     (inst nop)))
 
-;;;; Calls from C, see call-in.lisp
-
 ;;; The frame has the register window and the return address.
 (let ((size (* 18 n-word-bytes)))
   (defun save-c-registers ()
@@ -81,6 +79,12 @@
 
 (defun load-current-thread (label)
   (declare (ignore label)))
+
+(defun save-lisp-context ()
+  (storew bsp-tn thread-tn thread-binding-stack-pointer-slot)
+  (storew csp-tn thread-tn thread-control-stack-pointer-slot)
+  (storew cfp-tn thread-tn thread-control-frame-pointer-slot)
+  (storew csp-tn thread-tn thread-ffcall-active-p-slot))
 
 ;;; Call the function in LEXENV with NARGS arguments at CFP, or the callback at
 ;;; offset CFP.
@@ -123,10 +127,7 @@
           (inst move csp-tn ocfp-tn)    ; multiple values
           (inst nop)))
       (pseudo-atomic (temp)
-        (storew bsp-tn thread-tn thread-binding-stack-pointer-slot)
-        (storew csp-tn thread-tn thread-control-stack-pointer-slot)
-        (storew cfp-tn thread-tn thread-control-frame-pointer-slot)
-        (storew csp-tn thread-tn thread-ffcall-active-p-slot))
+        (save-lisp-context))
       (cond (callback
              (move result (reg nl0-offset))
              (move (reg 25) (reg nl1-offset)))
@@ -139,6 +140,39 @@
     (move cfp-tn (arg 1))
     (move (make-random-tn (sc-or-lose 'any-reg) lexenv-offset) (arg 0))
     (inst sll nargs-tn (arg 2) n-fixnum-tag-bits)))
+
+;;; Call the C function in CFUNC. The VOP has put the arguments where C expects
+;;; them.
+(define-assembly-routine (call-into-c (:return-style :none))
+    ((:temp cfunc any-reg cfunc-offset)
+     (:temp nl2 any-reg nl2-offset)
+     (:temp l0 any-reg l0-offset))
+  ;; Make a frame.
+  (move ocfp-tn cfp-tn)
+  (move cfp-tn csp-tn)
+  (inst add csp-tn 32)
+  (storew ocfp-tn cfp-tn ocfp-save-offset)
+  (storew lip-tn cfp-tn lra-save-offset)
+  (storew code-tn cfp-tn 2)
+  (pseudo-atomic (l0)
+    (save-lisp-context))
+  ;; C doesn't preserve the global registers. The linkage table uses L0.
+  (without-scheduling ()
+    (inst jal lra-tn cfunc)
+    (inst move nargs-tn thread-tn))
+  (move thread-tn nargs-tn)
+  (inst li null-tn nil-value)
+  (pseudo-atomic (nl2)
+    (storew zero-tn thread-tn thread-ffcall-active-p-slot)
+    (loadw bsp-tn thread-tn thread-binding-stack-pointer-slot)
+    (loadw csp-tn thread-tn thread-control-stack-pointer-slot)
+    (loadw cfp-tn thread-tn thread-control-frame-pointer-slot)
+    (loadw lip-tn cfp-tn lra-save-offset)
+    (loadw code-tn cfp-tn 2))
+  (move csp-tn cfp-tn)
+  (without-scheduling ()
+    (inst j lip-tn 8)
+    (inst move cfp-tn ocfp-tn)))
 
 ;;; C calls this to run what a pseudo-atomic section has deferred.
 (define-assembly-routine (do-pending-interrupt (:return-style :none)) ()

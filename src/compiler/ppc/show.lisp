@@ -9,7 +9,6 @@
   (:save-p t)
   (:temporary (:sc any-reg :offset nl0-offset :from (:argument 0)) nl0)
   (:temporary (:sc any-reg :offset cfunc-offset) cfunc)
-  (:temporary (:sc any-reg :offset lip-offset) lip)
   (:temporary (:scs (non-descriptor-reg)) temp)
   (:temporary (:sc control-stack :offset nfp-save-offset) nfp-save)
   (:vop-var vop)
@@ -18,9 +17,8 @@
       (when cur-nfp
         (store-stack-tn nfp-save cur-nfp))
       (move nl0 object)
-      (inst lr temp  (make-fixup "call_into_c" :foreign))
-      (inst mr lip temp)
-      (inst mtctr lip)
+      (load-asm-rtn-addr temp 'call-into-c)
+      (inst mtctr temp)
       (inst lr cfunc (make-fixup "debug_print" :foreign))
       (inst bctrl)
       (when cur-nfp
