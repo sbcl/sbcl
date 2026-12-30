@@ -2780,6 +2780,48 @@
                                  (give-up-ir1-transform)))))))
   (def))
 
+(deftransform hairy-data-vector-ref/check-bounds ((array index)
+                                                  ((and array (not simple-array)) t)
+                                                  * :node node :important nil)
+  (delay-ir1-transform node :ir1-phases)
+  `(let ((data (%array-data array)))
+     (%funcall-no-nargs (truly-the function (aref %%data-vector-reffers%% (%other-pointer-widetag data)))
+                        data
+                        (+ (%array-displacement array)
+                           (check-bound array (array-total-size array) index)))))
+
+(deftransform hairy-data-vector-ref ((array index)
+                                     ((and array (not simple-array)) t)
+                                     * :node node :important nil)
+  (delay-ir1-transform node :ir1-phases)
+  `(let ((data (%array-data array)))
+     (%funcall-no-nargs (truly-the function (aref %%data-vector-reffers%% (%other-pointer-widetag data)))
+                        data
+                        (+ (%array-displacement array) index))))
+
+(deftransform hairy-data-vector-set/check-bounds ((array index value)
+                                                  ((and array (not simple-array)) t t)
+                                                  * :node node :important nil)
+  (delay-ir1-transform node :ir1-phases)
+  `(let ((data (%array-data array)))
+     (%funcall-no-nargs (truly-the function (aref %%data-vector-setters%% (%other-pointer-widetag data)))
+                        data
+                        (+ (%array-displacement array)
+                           (check-bound array (array-total-size array) index))
+                        value)))
+
+
+(deftransform hairy-data-vector-set ((array index value)
+                                     ((and array (not simple-array)) t t)
+                                     * :node node :important nil)
+  (delay-ir1-transform node :ir1-phases)
+  `(let ((data (%array-data array)))
+     (%funcall-no-nargs (truly-the function (aref %%data-vector-setters%% (%other-pointer-widetag data)))
+                        data
+                        (+ (%array-displacement array) index)
+                        value)))
+
+
 ;;; Just convert into a HAIRY-DATA-VECTOR-REF/SET
 (deftransform row-major-aref ((array index) * * :node node)
   (if (policy node (zerop insert-array-bounds-checks))

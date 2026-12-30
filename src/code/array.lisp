@@ -1455,7 +1455,7 @@ of specialized arrays is supported."
   (declare (type (or null (and index (integer 1))) min-extension))
   (declare (explicit-check))
   (let* ((fill-pointer (fill-pointer vector))
-         (new-fill-pointer (1+ fill-pointer)))
+         (new-fill-pointer (truly-the index (1+ fill-pointer))))
     (if (= fill-pointer (%array-available-elements vector))
         (extend-vector vector min-extension)
         (setf (%array-fill-pointer vector) new-fill-pointer))
@@ -1467,7 +1467,7 @@ of specialized arrays is supported."
 (defun prepare-vector-push-extend (vector)
   (declare (explicit-check))
   (let* ((fill-pointer (fill-pointer vector))
-         (new-fill-pointer (1+ fill-pointer)))
+         (new-fill-pointer (truly-the index (1+ fill-pointer))))
     (if (= fill-pointer (%array-available-elements vector))
         (extend-vector vector nil)
         (setf (%array-fill-pointer vector) new-fill-pointer))
@@ -1499,7 +1499,7 @@ of specialized arrays is supported."
           (t
            (locally (declare (optimize (safety 0)))
              (setf (aref array fill-pointer) new-element))
-           (setf (%array-fill-pointer array) (1+ fill-pointer))
+           (setf (%array-fill-pointer array) (truly-the index (1+ fill-pointer)))
            fill-pointer))))
 
 
