@@ -25,13 +25,10 @@
   (:results (res :scs (sb-vm::unsigned-reg)))
   (:result-types sb-vm::unsigned-byte-32)
   (:generator 5
-    (aver (not (= count 0)))
-    (cond
-      ((= count n-fixnum-tag-bits))
-      (t
-       (inst mov res (sb-vm::ror integer (if (> count 2)
-                                             (- (+ 32 n-fixnum-tag-bits) count)
-                                             (- 2 count))))))))
+    (let ((count (mod (- n-fixnum-tag-bits count) 32)))
+      (if (zerop count)
+          (move res integer)
+          (inst mov res (sb-vm::ror integer count))))))
 
 (macrolet ((def (name arg-type)
              `(define-vop (,name)
