@@ -7,8 +7,4 @@
 
 #define ARCH_HAS_STACK_POINTER
 
-/* When single stepping, single_stepping holds the original instruction
- * PC location. */
-extern unsigned int *single_stepping;
-
 #endif /* _X86_ARCH_H */

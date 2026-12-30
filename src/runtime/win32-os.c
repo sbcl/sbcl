@@ -771,23 +771,6 @@ extern void exception_handler_wrapper();
 #endif
 
 
-static int
-handle_single_step(os_context_t *ctx)
-{
-#if defined(LISP_FEATURE_X86) || defined(LISP_FEATURE_X86_64)
-    if (!single_stepping)
-        return -1;
-
-    /* We are doing a displaced instruction. At least function
-     * end breakpoints use this. */
-    restore_breakpoint_from_single_step(ctx);
-
-    return 0;
-#else
-    return -1;
-#endif
-}
-
 #if defined(LISP_FEATURE_X86) || defined(LISP_FEATURE_X86_64)
   #ifdef LISP_FEATURE_UD2_BREAKPOINTS
     #define SBCL_EXCEPTION_BREAKPOINT EXCEPTION_ILLEGAL_INSTRUCTION
@@ -1096,6 +1079,10 @@ handle_exception_ex(EXCEPTION_RECORD *exception_record,
 
     int rc;
     EXCEPTION_DISPOSITION disp = ExceptionContinueExecution;
+    bool maybe_barrier = code == (DWORD)EXCEPTION_ACCESS_VIOLATION
+        && find_page_index(fault_address) >= 0;
+    bool stepped = !maybe_barrier
+        && arch_finish_displaced_inst(ctx, code == (DWORD)EXCEPTION_SINGLE_STEP ? SIGTRAP : 0);
     switch (code) {
     case EXCEPTION_STACK_OVERFLOW:
     {
@@ -1121,16 +1108,22 @@ handle_exception_ex(EXCEPTION_RECORD *exception_record,
         break;
 
     case EXCEPTION_SINGLE_STEP:
-        rc = handle_single_step(ctx);
+        rc = stepped ? 0 : -1;
+        if (rc && continue_search_on_unhandled_access_violation) {
+            rc = 0;
+            disp = ExceptionContinueSearch;
+        }
         break;
 
     default:
         rc = -1;
     }
 
-    if (rc)
+    if (rc) {
         /* All else failed, drop through to the lisp-side exception handler. */
+        arch_finish_displaced_inst(ctx, 0);
         signal_internal_error_or_lose(ctx, exception_record, fault_address);
+    }
 
     if (self)
         thread_extra_data(self)->blocked_signal_set = context.sigmask;
@@ -1206,14 +1199,13 @@ veh(EXCEPTION_POINTERS *ep)
         (rip >= READ_ONLY_SPACE_START && rip < READ_ONLY_SPACE_END) ||
         immobile_space_p(rip) ||
         (rip >= STATIC_SPACE_START && rip < (uword_t)static_space_free_pointer);
-#ifdef LISP_FEATURE_ARM64
-    /* The instruction copied for a breakpoint and the trap after it. */
+    /* The page with the instruction copied for a breakpoint. */
     if (th->breakpoint_misc
-        && (rip == (DWORD64)th->breakpoint_misc
-            || rip == (DWORD64)th->breakpoint_misc + 4)) from_lisp = 1;
-#endif
+        && rip - (DWORD64)th->breakpoint_misc < (DWORD64)os_reported_page_size)
+        from_lisp = 1;
 
     if (code == EXCEPTION_ACCESS_VIOLATION ||
+        code == EXCEPTION_SINGLE_STEP ||
         code == STATUS_HEAP_CORRUPTION ||
         from_lisp)
         disp = handle_exception_ex(ep->ExceptionRecord, 0, ep->ContextRecord,

@@ -349,43 +349,6 @@ arch_remove_breakpoint(void *pc, unsigned int orig_inst)
     *((char *)pc + 1) = (orig_inst & 0xff00) >> 8;
 }
 
-/* When single stepping, single_stepping holds the original instruction
- * PC location. */
-unsigned int *single_stepping = NULL;
-#ifdef CANNOT_GET_TO_SINGLE_STEP_FLAG
-unsigned int  single_step_save1;
-unsigned int  single_step_save2;
-unsigned int  single_step_save3;
-#endif
-
-void
-arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
-{
-    unsigned int *pc = (unsigned int*)OS_CONTEXT_PC(context);
-
-    /* Put the original instruction back. */
-    arch_remove_breakpoint(pc, orig_inst);
-
-#ifdef CANNOT_GET_TO_SINGLE_STEP_FLAG
-    /* Install helper instructions for the single step:
-     * pushf; or [esp],0x100; popf. */
-    single_step_save1 = *(pc-3);
-    single_step_save2 = *(pc-2);
-    single_step_save3 = *(pc-1);
-    *(pc-3) = 0x9c909090;
-    *(pc-2) = 0x00240c81;
-    *(pc-1) = 0x9d000001;
-#else
-    CONTEXT_FLAGS(context) |= 0x100;
-#endif
-
-    single_stepping = pc;
-
-#ifdef CANNOT_GET_TO_SINGLE_STEP_FLAG
-    OS_CONTEXT_PC(context) = (os_context_register_t)((char *)pc - 9);
-#endif
-}
-
 void
 arch_handle_breakpoint(os_context_t *context)
 {
@@ -396,39 +359,11 @@ arch_handle_breakpoint(os_context_t *context)
 
 
 void
-restore_breakpoint_from_single_step(os_context_t * context)
-{
-#ifdef CANNOT_GET_TO_SINGLE_STEP_FLAG
-    /* Un-install single step helper instructions. */
-    *(single_stepping-3) = single_step_save1;
-    *(single_stepping-2) = single_step_save2;
-    *(single_stepping-1) = single_step_save3;
-#else
-    CONTEXT_FLAGS(context) &= ~0x100;
-#endif
-    /* Re-install the breakpoint if possible. */
-    if (((char *)OS_CONTEXT_PC(context) > (char *)single_stepping) &&
-        ((char *)OS_CONTEXT_PC(context) <= (char *)single_stepping + BREAKPOINT_WIDTH)) {
-        fprintf(stderr, "warning: couldn't reinstall breakpoint\n");
-    } else {
-        arch_install_breakpoint(single_stepping);
-    }
-
-    single_stepping = NULL;
-    return;
-}
-
-void
 sigtrap_handler(int __attribute__((unused)) signal,
                 siginfo_t __attribute__((unused)) *info,
                 os_context_t *context)
 {
     unsigned int trap;
-
-    if (single_stepping) {
-        restore_breakpoint_from_single_step(context);
-        return;
-    }
 
     /* This is just for info in case the monitor wants to print an
      * approximation. */

@@ -95,9 +95,6 @@ void handle_breakpoint(os_context_t *context)
 
     fake_foreign_function_call(context);
 
-#if HAVE_GC_STW_SIGNAL
-    unblock_gc_stop_signal();
-#endif
     code = find_code(context);
 
 #ifdef LISP_FEATURE_UNIX

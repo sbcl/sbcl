@@ -159,7 +159,8 @@
     (assert (search "returned 120" output))))
 
 (with-test (:name (trace :encapsulate nil :recursive :threads)
-            :broken-on (:not :arm64))
+            :skipped-on (not :sb-thread)
+            :broken-on (not (or :arm64 :x86 :x86-64)))
   (with-traced-function (trace-fact :encapsulate nil)
     (let ((threads '()))
       (dotimes (repeat 4)
@@ -236,6 +237,44 @@
    (lambda ()
      (assert (equal (set-car-if-true (list 1) 2) '(2)))
      (assert (equal (set-car-if-true (list 1) nil) '(1))))))
+
+(with-test (:name (:breakpoint :write-barrier))
+  (let ((cons (list 1))
+        (hits 0))
+    (gc :full t)
+    (call-with-breakpoints
+     'set-car-if-true
+     (lambda ()
+       (flet ((hits ()
+                (setf hits 0)
+                (set-car-if-true cons 2)
+                hits))
+         (let ((expected (progn (hits) (hits))))
+           (gc :gen 3)
+           (assert (= (hits) expected)))))
+     (lambda () (incf hits)))))
+
+(with-test (:name (:breakpoint :hit-again))
+  (let ((hits 0))
+    (call-with-breakpoints
+     'branches-on-type
+     (lambda ()
+       (flet ((hits ()
+                (setf hits 0)
+                (branches-on-type 1)
+                hits))
+         (assert (= (hits) (hits)))))
+     (lambda () (incf hits)))))
+
+(defun odd-integer-p (x)
+  (declare (integer x))
+  (oddp x))
+
+(with-test (:name (:breakpoint :error-trap))
+  (call-with-breakpoints
+   'odd-integer-p
+   (lambda ()
+     (assert-error (funcall 'odd-integer-p 1 2) program-error))))
 
 ;;; A breakpoint where a throw lands keeps the thrown value.
 (declaim (notinline breakpoint-at-catch-thrower))
@@ -755,9 +794,7 @@
     (g x)
     (g x)))
 
-(with-test (:name (trace :flet :known-values-return)
-            :fails-on :x86-64
-           )
+(with-test (:name (trace :flet :known-values-return))
   (assert (equal (collecting-traces ((flet g :in fn-known-values-return))
                    (fn-known-values-return 9))
                  '((0 (flet g :in fn-known-values-return) :enter 9)

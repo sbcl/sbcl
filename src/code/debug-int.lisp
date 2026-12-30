@@ -3877,8 +3877,9 @@
         ;; displaced instruction and leave the breakpoint instruction
         ;; behind. The best way to do this is different on each
         ;; machine, so we just leave it up to the C code.
-        (breakpoint-do-displaced-inst signal-context
-                                      (breakpoint-data-instruction data))
+        (with-pinned-objects (component)
+          (breakpoint-do-displaced-inst signal-context
+                                        (breakpoint-data-instruction data)))
         ;; Some platforms have no usable sigreturn() call.  If your
         ;; implementation of arch_do_displaced_inst() _does_
         ;; sigreturn(), it's polite to warn here

@@ -55,8 +55,14 @@ extern lispobj funcall3(lispobj function, lispobj arg0, lispobj arg1,
                         lispobj arg2);
 
 #if defined(LISP_FEATURE_X86)||defined(LISP_FEATURE_X86_64)
-extern unsigned int * single_stepping;
-extern void restore_breakpoint_from_single_step(os_context_t * context);
+extern bool arch_finish_displaced_inst(os_context_t *context, int signal);
+#else
+static inline bool
+arch_finish_displaced_inst(os_context_t __attribute__((unused)) *context,
+                           int __attribute__((unused)) signal)
+{
+    return 0;
+}
 #endif
 
 extern void arch_handle_breakpoint(os_context_t* context);

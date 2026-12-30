@@ -541,6 +541,10 @@ unregister_thread(struct thread *th,
     gc_assert(lock_ret);
 
     arch_os_thread_cleanup(th);
+    if (th->breakpoint_misc) {
+        os_deallocate(th->breakpoint_misc, os_reported_page_size);
+        th->breakpoint_misc = 0;
+    }
 
     __attribute__((unused)) struct extra_thread_data *extra_data = thread_extra_data(th);
 #ifdef LISP_FEATURE_UNIX

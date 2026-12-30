@@ -1320,6 +1320,7 @@ void
 interrupt_handle_now_handler(int signal, siginfo_t *info, void *void_context)
 {
     SAVE_ERRNO(signal,context,void_context);
+    arch_finish_displaced_inst(context, 0);
     if ((signal == SIGILL) || (signal == SIGBUS)
 #if !(defined LISP_FEATURE_LINUX || defined LISP_FEATURE_ANDROID || defined LISP_FEATURE_HAIKU)
         || (signal == SIGEMT)
@@ -1797,6 +1798,7 @@ bool handle_guard_page_triggered(os_context_t *context,os_vm_address_t addr)
 void handle_guard_or_memfault(int signal, siginfo_t *info,
                               os_context_t *context, os_vm_address_t addr)
 {
+    arch_finish_displaced_inst(context, 0);
     if (handle_guard_page_triggered(context, addr)) return;
     if (sbcl_fallback_sigsegv_handler)
         sbcl_fallback_sigsegv_handler(signal, info, context);
@@ -1869,7 +1871,10 @@ low_level_handle_now_handler(int signal, siginfo_t *info, void *void_context)
     RESTORE_FP_CONTROL_WORD(context,void_context);
     struct sigaction *old = &old_ll_sigactions[signal];
     int in_lisp_thread = lisp_thread_p(context);
-    if (in_lisp_thread && ll_signal_is_for_lisp(signal, context)) {
+    bool maybe_barrier = signal == SIG_MEMORY_FAULT
+        && find_page_index(arch_get_bad_addr(signal, info, context)) >= 0;
+    if (!maybe_barrier && arch_finish_displaced_inst(context, signal)) {
+    } else if (in_lisp_thread && ll_signal_is_for_lisp(signal, context)) {
         interrupt_low_level_handlers[signal](signal, info, context);
     }
 #if defined LISP_FEATURE_DARWIN && defined LISP_FEATURE_SB_THREAD

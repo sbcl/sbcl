@@ -37,9 +37,7 @@
 #include <errno.h>
 
 
-int arch_os_thread_cleanup(struct thread *thread) {
-    if (thread->breakpoint_misc)
-        os_deallocate((os_vm_address_t) thread->breakpoint_misc, getpagesize());
+int arch_os_thread_cleanup(struct thread __attribute__((unused)) *thread) {
     return 1;                   /* success */
 }
 

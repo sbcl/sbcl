@@ -33,6 +33,7 @@ typedef int sigset_t;
 #define SIG_BLOCK 1
 #define SIG_UNBLOCK 2
 #define SIG_SETMASK 3
+#define SIGTRAP 5 // for arch_finish_displaced_inst
 
 int sched_yield();
 
