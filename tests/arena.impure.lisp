@@ -768,3 +768,28 @@
     (gc :gen (1+ +pseudo-static-generation+))
     (assert (weak-pointer-value wp))
     (destroy-arena a)))
+
+(test-util:with-test (:name :rewind-arena-vs-gc :skipped-on (:not :sb-thread))
+  (let ((stop nil))
+    (flet ((worker ()
+             (let ((arena (new-arena 131072 131072 200)))
+               (unwind-protect
+                    (loop until stop do
+                      (with-arena (arena)
+                        ;; Allocate extension blocks (each object < 1 KiB huge threshold)
+                        (dotimes (i 300)
+                          (let ((v (make-array 512 :element-type '(unsigned-byte 8))))
+                            (setf (aref v 0) (logand i #xff))))
+                        ;; Allocate huge-object blocks (> 128 KiB so glibc free() munmaps)
+                        (dotimes (i 20)
+                          (let ((v (make-array 32768 :element-type '(unsigned-byte 64))))
+                            (setf (aref v 0) i))))
+                      (rewind-arena arena))
+                 (destroy-arena arena)))))
+      (let ((threads (loop repeat 4 collect (sb-thread:make-thread #'worker))))
+        (unwind-protect
+             (dotimes (i 100)
+               (gc)
+               (sleep 0.001))
+          (setf stop t)
+          (mapc #'sb-thread:join-thread threads))))))

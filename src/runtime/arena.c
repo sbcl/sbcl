@@ -127,49 +127,57 @@ lispobj sbcl_new_arena(size_t size, int hidable)
 
 #define ARENA(x) ((struct arena*)INSTANCE(x))
 
-/* Release successor blocks of this arena, keeping only the first */
+/* Detach all successor and huge-object blocks from this arena and reset it to
+ * empty, storing the detached lists in OUT[0] (extensions) and OUT[1] (huge
+ * objects). Must be called with GC inhibited (pseudo-atomic or without-gcing)
+ * so gc_scavenge_arenas() cannot observe partially freed chains or run
+ * concurrently under nonstop-foreign-call / sb-safepoint.
+ * Does not call free() or os_deallocate(), avoiding allocator lock inversion
+ * with threads stopped for GC inside malloc/free. */
 /* TODO: in debug mode, assert that no threads are using the arena */
-void arena_release_memblks(lispobj arena_taggedptr)
+void arena_detach_memblks(lispobj arena_taggedptr, uword_t out[2])
 {
     struct arena* arena = ARENA(arena_taggedptr);
-    // Avoid a race with GC in scavenge_arenas(). We're messing up the chain
-    // of blocks and can't have anything else looking at them.
-    bool hidable = arena->hidden != 0; // 0 = non-hidable, nonzero = hidable
-    if (hidable) {
-        __attribute__((unused)) lispobj old_hidden
-            = __sync_val_compare_and_swap(&arena->hidden, NIL, LISP_T);
-        gc_assert(old_hidden == NIL);
-    }
-    ARENA_MUTEX_ACQUIRE(arena);
+    gc_assert(arena->hidden != LISP_T);
+    ARENA_MUTEX_ACQUIRE_GC_MAYBE(arena);
     struct arena_memblk* first = (void*)arena->uw_first_block;
-    struct arena_memblk* block = first->next;
-    while (block) {
-        struct arena_memblk* next = block->next;
-        if (hidable) os_deallocate((os_vm_address_t)block, block->limit - (char*)block);
-        else ARENA_DISPOSE_MEMORY(block, arena->uw_growth_amount);
-        block = next;
-    }
+    out[0] = (uword_t)first->next;
+    out[1] = arena->uw_huge_objects;
     arena->uw_current_block = arena->uw_first_block;
     first->freeptr = first->allocator_base;
     first->next = NULL;
-    // Release huge-object blocks
-    block = (void*)arena->uw_huge_objects;
+    arena->uw_huge_objects = 0;
+    arena->uw_length = arena->uw_original_size;
+    ARENA_MUTEX_RELEASE(arena);
+}
+
+void arena_free_memblks(uword_t ext_addr, uword_t huge_addr,
+                        size_t growth_amount, int hidable)
+{
+    struct arena_memblk* block = (void*)ext_addr;
+    while (block) {
+        struct arena_memblk* next = block->next;
+        if (hidable) os_deallocate((os_vm_address_t)block, block->limit - (char*)block);
+        else ARENA_DISPOSE_MEMORY(block, growth_amount);
+        block = next;
+    }
+    block = (void*)huge_addr;
     while (block) {
         struct arena_memblk* next = block->next;
         if (hidable) os_deallocate((os_vm_address_t)block, block->limit - (char*)block);
         else free(block);
         block = next;
     }
-    arena->uw_huge_objects = 0;
-    arena->uw_length = arena->uw_original_size;
-    if (arena->hidden == LISP_T) arena->hidden = NIL;
-    ARENA_MUTEX_RELEASE(arena);
 }
 
 void sbcl_delete_arena(lispobj arena_taggedptr)
 {
-    arena_release_memblks(arena_taggedptr);
     struct arena* arena = ARENA(arena_taggedptr);
+    int hidable = arena->hidden != 0;
+    size_t growth_amount = arena->uw_growth_amount;
+    uword_t detached[2];
+    arena_detach_memblks(arena_taggedptr, detached);
+    arena_free_memblks(detached[0], detached[1], growth_amount, hidable);
 #ifdef LISP_FEATURE_WIN32
     DeleteCriticalSection(arena_mutex(arena));
 #elif defined LISP_FEATURE_SB_THREAD && !defined ARENA_USER_EXTENSION_PREDICATE
@@ -292,7 +300,7 @@ void* extend_lisp_arena(struct arena* a, long request, int oversized)
     } else if (oversized) {
         // Use malloc() for oversized objects instead of the macro because we
         // don't actually remember the originally requested size to pass to
-        // ARENA_DISPOSE_MEMORY in arena_release_memblks.
+        // ARENA_DISPOSE_MEMORY in arena_free_memblks.
         alloc_size = (long)(request + sizeof (struct arena_memblk) + 2*N_WORD_BYTES);
         new_mem = malloc(alloc_size);
     } else {
