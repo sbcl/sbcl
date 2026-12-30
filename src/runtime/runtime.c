@@ -1081,7 +1081,6 @@ initialize_lisp(int argc, char *argv[], char *envp[])
         fflush(stdout);
     }
 
-    globals_init();
 
     /* Doing this immediately after the core has been located
      * and before any random malloc() calls occur improves the chance

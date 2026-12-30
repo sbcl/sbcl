@@ -573,20 +573,16 @@ during backtrace.
   #+sb-thread (tls-size)
   ;; For various reasons related to pseudo-atomic and interrupt
   ;; handling, we need to know if the machine context is in Lisp code
-  ;; or not.  On non-threaded targets, this is a global variable in
-  ;; the runtime, but it's clearly a per-thread value.
+  ;; or not.
   ;; This is a true/false flag. Since there are about 47 different competing
   ;; definitions of the C type "boolean", just use "lispobj" for its known size.
-  ;; The name is visually distinct from the global flag of similar purpose
-  ;; so that 'grep' can find the one you want more easily.
-  #+(and sb-thread (not arm64)) (ffcall-active-p)
-  ;; Same as above for the location of the current control stack frame.
-  #+(and sb-thread (not (or x86 x86-64)))
+  #-arm64 (ffcall-active-p)
+  ;; The location of the current control stack frame, outside of Lisp code.
+  #-(or x86 x86-64)
   (control-frame-pointer :c-type "lispobj *")
   ;; Same as above for the location of the current control stack
-  ;; pointer.  This is also used on threaded x86oids to allow LDB to
+  ;; pointer.  This is also used on x86oids to allow LDB to
   ;; print an approximation of the CSP as needed.
-  #+(or sb-thread x86-64)
   (control-stack-pointer :c-type "lispobj *")
 
   ;; A few extra thread-local allocation buffers for special purposes

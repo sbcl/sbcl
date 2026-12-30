@@ -34,18 +34,10 @@ extern int gencgc_verbose;
 extern int next_free_page;
 #define dynamic_space_highwatermark() (next_free_page*GENCGC_PAGE_BYTES+DYNAMIC_SPACE_START)
 
-#ifdef LISP_FEATURE_SB_THREAD
-
 #ifdef LISP_FEATURE_ARM64
-#define foreign_function_call_active_p(thread) (thread->control_stack_pointer)
+#define foreign_function_call_active_p(thread) ((thread)->control_stack_pointer)
 #else
-#define foreign_function_call_active_p(thread) (thread->ffcall_active_p)
-#endif
-
-#else
-extern int foreign_function_call_active;
-#define foreign_function_call_active_p(thread) \
-    foreign_function_call_active
+#define foreign_function_call_active_p(thread) ((thread)->ffcall_active_p)
 #endif
 
 extern size_t dynamic_space_size;
@@ -98,16 +90,6 @@ extern lispobj alloc_profile_data; // Lisp SIMPLE-VECTOR
 
 extern lispobj arena_chain;
 extern lispobj* tlsindex_to_symbol_map;
-
-#if !defined(LISP_FEATURE_SB_THREAD)
-extern lispobj *current_control_stack_pointer;
-#endif
-#if defined(LISP_FEATURE_X86) || defined(LISP_FEATURE_X86_64) || !defined(LISP_FEATURE_SB_THREAD)
-extern lispobj *current_control_frame_pointer;
-#endif
-#if !defined(LISP_FEATURE_X86) && !defined(LISP_FEATURE_X86_64) && !defined(LISP_FEATURE_SB_THREAD)
-extern lispobj *current_binding_stack_pointer;
-#endif
 
 extern lispobj *read_only_space_free_pointer;
 extern lispobj *static_space_free_pointer;
@@ -165,60 +147,7 @@ extern lispobj* tlsf_mem_start; // meaningful only if immobile space
 
 extern lispobj lisp_package_vector;
 
-extern void globals_init(void);
 extern bool allocate_hardwired_spaces(bool);
-
-#else /* __ASSEMBLER__ */
-
-# ifdef LISP_FEATURE_MIPS
-#   define EXTERN(name) .globl name
-# endif
-/**/
-# ifdef LISP_FEATURE_SPARC
-#  ifdef SVR4
-#   define EXTERN(name) .global name
-#  else
-#   define EXTERN(name) .global _ ## name
-#  endif
-# endif
-/**/
-# if defined(LISP_FEATURE_PPC) || defined(LISP_FEATURE_PPC64)
-#  ifdef LISP_FEATURE_DARWIN
-#   define EXTERN(name) .globl _ ## name
-#  else
-#   define EXTERN(name) .globl name
-#  endif
-# endif
-/**/
-# if defined(LISP_FEATURE_X86) || defined(LISP_FEATURE_X86_64)
-#  define EXTERN(name) .global name
-# endif
-/**/
-# if defined(LISP_FEATURE_ARM) || defined(LISP_FEATURE_ARM64)
-#   define EXTERN(name) .global name
-# endif
-
-# if defined(LISP_FEATURE_RISCV)
-#   define EXTERN(name) .globl name
-# endif
-
-# if defined(LISP_FEATURE_LOONGARCH64)
-#   define EXTERN(name) .globl name
-# endif
-
-#ifndef LISP_FEATURE_SB_THREAD
-EXTERN(foreign_function_call_active)
-#endif
-
-#if !defined(LISP_FEATURE_SB_THREAD) && !defined(LISP_FEATURE_C_STACK_IS_CONTROL_STACK)
-EXTERN(current_control_stack_pointer)
-#endif
-#if defined(LISP_FEATURE_X86) || defined(LISP_FEATURE_X86_64) || !defined(LISP_FEATURE_SB_THREAD)
-EXTERN(current_control_frame_pointer)
-#endif
-# if !defined(LISP_FEATURE_X86) && !defined(LISP_FEATURE_X86_64) && !defined(LISP_FEATURE_SB_THREAD)
-EXTERN(current_binding_stack_pointer)
-# endif
 
 #endif /* __ASSEMBLER__ */
 

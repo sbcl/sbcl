@@ -132,78 +132,52 @@
 (defun call-lisp (&optional callback)
   (let ((temp (make-reg-tn nl3-offset)) ; what the runtime expects in a trap
         (arg3 (make-reg-tn cfunc-offset)))
-    (flet ((state (op tn #+sb-thread slot #-sb-thread variable)
-             #-sb-thread
-             (progn
-               (inst lr temp (make-fixup variable :foreign-dataref))
-               (loadw temp temp))
-             (let ((base #+sb-thread thread-base-tn #-sb-thread temp)
-                   (slot #+sb-thread slot #-sb-thread 0))
-               (ecase op
-                 (:load (loadw tn base slot))
-                 (:store (storew tn base slot))))))
-      ;; The GC would take an argument in FDEFN for an object.
-      (when callback
-        (move arg3 temp)
-        (move nargs-tn (make-reg-tn fdefn-offset)))
-      (dolist (offset boxed-regs)
-        (unless (member offset (list lexenv-offset l0-offset))
-          (inst li (make-reg-tn offset) 0)))
-      #-64-bit (inst li zero-tn 0)
-      (pseudo-atomic (temp :sync nil)
-        (state :store code-tn           ; 0
-               #+sb-thread thread-ffcall-active-p-slot
-               #-sb-thread "foreign_function_call_active")
-        (state :load bsp-tn
-               #+sb-thread thread-binding-stack-pointer-slot
-               #-sb-thread "current_binding_stack_pointer")
-        (state :load csp-tn
-               #+sb-thread thread-control-stack-pointer-slot
-               #-sb-thread "current_control_stack_pointer")
-        (state :load ocfp-tn
-               #+sb-thread thread-control-frame-pointer-slot
-               #-sb-thread "current_control_frame_pointer"))
-      #+64-bit
-      (inst ld card-table-base-tn null-tn (- (+ list-pointer-lowtag 16)))
-      (cond (callback
-             (move temp arg3)
-             (move cfp-tn csp-tn)
-             (load-symbol-value code-tn sb-alien::*alien-callback-functions*)
-             (inst #+64-bit ldx #-64-bit lwzx lexenv-tn code-tn lexenv-tn))
-            (t
-             (loop for tn in *register-arg-tns*
-                   for index from 0
-                   do (loadw tn cfp-tn index))))
-      #+64-bit
-      (progn
-        (loadw lip-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
-        (emit-alignment 3 :long-nop))   ; for the return address
-      #-64-bit
-      (progn
-        (loadw code-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
-        (inst addi lip-tn code-tn
-              (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag)))
-      (inst mtctr lip-tn)
-      (inst bctrl)
-      (unless callback                  ; drop multiple values
-        #+64-bit (inst isel csp-tn csp-tn ocfp-tn :eq)
-        #-64-bit (without-scheduling ()
-                   (inst mr csp-tn ocfp-tn)
-                   (inst nop))
-        (move (make-reg-tn nl0-offset) (first *register-arg-tns*)))
-      (pseudo-atomic (temp :sync nil)
-        (state :store bsp-tn
-               #+sb-thread thread-binding-stack-pointer-slot
-               #-sb-thread "current_binding_stack_pointer")
-        (state :store csp-tn
-               #+sb-thread thread-control-stack-pointer-slot
-               #-sb-thread "current_control_stack_pointer")
-        (state :store cfp-tn
-               #+sb-thread thread-control-frame-pointer-slot
-               #-sb-thread "current_control_frame_pointer")
-        (state :store csp-tn
-               #+sb-thread thread-ffcall-active-p-slot
-               #-sb-thread "foreign_function_call_active")))))
+    ;; The GC would take an argument in FDEFN for an object.
+    (when callback
+      (move arg3 temp)
+      (move nargs-tn (make-reg-tn fdefn-offset)))
+    (dolist (offset boxed-regs)
+      (unless (member offset (list lexenv-offset l0-offset))
+        (inst li (make-reg-tn offset) 0)))
+    #-64-bit (inst li zero-tn 0)
+    (pseudo-atomic (temp :sync nil)
+      (storew code-tn thread-base-tn thread-ffcall-active-p-slot) ; 0
+      (loadw bsp-tn thread-base-tn thread-binding-stack-pointer-slot)
+      (loadw csp-tn thread-base-tn thread-control-stack-pointer-slot)
+      (loadw ocfp-tn thread-base-tn thread-control-frame-pointer-slot))
+    #+64-bit
+    (inst ld card-table-base-tn null-tn (- (+ list-pointer-lowtag 16)))
+    (cond (callback
+           (move temp arg3)
+           (move cfp-tn csp-tn)
+           (load-symbol-value code-tn sb-alien::*alien-callback-functions*)
+           (inst #+64-bit ldx #-64-bit lwzx lexenv-tn code-tn lexenv-tn))
+          (t
+           (loop for tn in *register-arg-tns*
+                 for index from 0
+                 do (loadw tn cfp-tn index))))
+    #+64-bit
+    (progn
+      (loadw lip-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
+      (emit-alignment 3 :long-nop))     ; for the return address
+    #-64-bit
+    (progn
+      (loadw code-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
+      (inst addi lip-tn code-tn
+            (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag)))
+    (inst mtctr lip-tn)
+    (inst bctrl)
+    (unless callback                    ; drop multiple values
+      #+64-bit (inst isel csp-tn csp-tn ocfp-tn :eq)
+      #-64-bit (without-scheduling ()
+                 (inst mr csp-tn ocfp-tn)
+                 (inst nop))
+      (move (make-reg-tn nl0-offset) (first *register-arg-tns*)))
+    (pseudo-atomic (temp :sync nil)
+      (storew bsp-tn thread-base-tn thread-binding-stack-pointer-slot)
+      (storew csp-tn thread-base-tn thread-control-stack-pointer-slot)
+      (storew cfp-tn thread-base-tn thread-control-frame-pointer-slot)
+      (storew csp-tn thread-base-tn thread-ffcall-active-p-slot))))
 
 (defun load-function-arguments ()
   (destructuring-bind (function args count thread)

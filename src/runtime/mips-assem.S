@@ -22,6 +22,7 @@
 #include "lispregs.h"
 #include "genesis/static-symbols.h"
 #include "genesis/symbol.h"
+#include "genesis/thread.h"
 
 #define zero $0
 #define AT $1
@@ -122,8 +123,11 @@ symbol:
 	move	reg_CFP, reg_CSP
 	addu	reg_CSP, reg_CFP, 32
 
+	/* C preserves this register. */
+	lw	reg_L0, all_threads
+
 	/* Mark us as in C land. */
-	sw	reg_CSP, foreign_function_call_active
+	sw	reg_CSP, THREAD_FFCALL_ACTIVE_P_OFFSET(reg_L0)
 
 	BEGIN_PSEUDO_ATOMIC
 
@@ -133,9 +137,9 @@ symbol:
 	sw	$gp, 12(reg_CFP) // should this be saved? on the control stack?
 
 	/* Save LISP state. */
-	sw	reg_BSP, current_binding_stack_pointer
-	sw	reg_CSP, current_control_stack_pointer
-	sw	reg_CFP, current_control_frame_pointer
+	sw	reg_BSP, THREAD_BINDING_STACK_POINTER_OFFSET(reg_L0)
+	sw	reg_CSP, THREAD_CONTROL_STACK_POINTER_OFFSET(reg_L0)
+	sw	reg_CFP, THREAD_CONTROL_FRAME_POINTER_OFFSET(reg_L0)
 
 	/* from the ABI: "When calling position independent functions
 	   $25 must cotain the address of the called function." */
@@ -170,14 +174,13 @@ symbol:
 	 * preserved by C.
 	 */
 	li	reg_LRA, 0		# s2
-	li	reg_L0, 0		# s3
 	li	reg_L1, 0		# t8
 	li	reg_CODE, 0		# s8
 	li	reg_LIP, 0		# ra
 
 	BEGIN_PSEUDO_ATOMIC
 
-	lw	reg_BSP, current_binding_stack_pointer
+	lw	reg_BSP, THREAD_BINDING_STACK_POINTER_OFFSET(reg_L0)
 
 	lw	reg_LIP, 4(reg_CFP)
 	lw	reg_CODE, 8(reg_CFP)
@@ -191,7 +194,7 @@ symbol:
 	move	reg_CFP, reg_OCFP
 
 	/* Mark us as in Lisp land. */
-	sw	zero, foreign_function_call_active
+	sw	zero, THREAD_FFCALL_ACTIVE_P_OFFSET(reg_L0)
 	lw	reg_CARDBASE, gc_card_mark
 
 

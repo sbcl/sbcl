@@ -93,10 +93,7 @@
        (inst add.d ca0 ca0 temp)
        (storew ca0 csp-tn -1)
        (pop-from-stack lisp-registers csp-tn)
-       #-sb-thread
-       (store-foreign-symbol-value zero-tn "foreign_function_call_active" temp)
-       #+sb-thread
-       (storew zero-tn thread-base-tn thread-ffcall-active-p-slot)
+       (storew zero-tn (load-current-thread-base temp) thread-ffcall-active-p-slot)
        (pop-from-stack nl-registers nsp-tn nl-start)
        (inst addi.d nsp-tn nsp-tn number-framesize)
        (inst jirl zero-tn lip-tn 0))))

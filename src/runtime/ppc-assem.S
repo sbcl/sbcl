@@ -9,12 +9,6 @@
 #include "genesis/static-symbols.h"
 #include "genesis/thread.h"
 
-#ifdef LISP_FEATURE_DARWIN
-#define CSYMBOL(x) _ ## x
-#else
-#define CSYMBOL(x) x
-#endif
-
 #if defined LISP_FEATURE_DARWIN
 #define FUNCDEF(x)	.text @ \
 			.align 3 @ \
@@ -36,23 +30,6 @@ x:
 #define SET_SIZE(x)
 #else
 #define SET_SIZE(x) .size x,.-x
-#endif
-
-/* Load a register from a global, using the register as an intermediary */
-/* The register will be a fixnum for one instruction, so this is gc-safe */
-
-#if defined LISP_FEATURE_DARWIN
-#define load(reg,global) \
-	lis reg,ha16(global) @ \
-	lwz reg,lo16(global)(reg) ; Comment
-#define store(reg,temp,global) \
-	lis temp,ha16(global) @\
-	stw reg,lo16(global)(temp) ; Comment
-#else
-#define load(reg,global) \
-	lis reg,global@ha; lwz reg,global@l(reg)
-#define store(reg,temp,global) \
-	lis temp,global@ha; stw reg,global@l(temp)
 #endif
 
 #define BEGIN_PSEUDO_ATOMIC stb reg_NULL,THREAD_PSEUDO_ATOMIC_BITS_OFFSET(reg_THREAD)
@@ -124,7 +101,6 @@ x:
 	/* Turn on pseudo-atomic */
 	BEGIN_PSEUDO_ATOMIC
 
-#ifdef LISP_FEATURE_SB_THREAD
 	/* Store Lisp state */
 	stw reg_BSP,THREAD_BINDING_STACK_POINTER_OFFSET(reg_THREAD)
 	stw reg_CSP,THREAD_CONTROL_STACK_POINTER_OFFSET(reg_THREAD)
@@ -132,17 +108,6 @@ x:
 
 	/* No longer in Lisp. */
 	stw reg_CSP,THREAD_FFCALL_ACTIVE_P_OFFSET(reg_THREAD)
-#else
-	/* Store Lisp state */
-	/* load(reg_CFUNC,current_thread) */
-
-	store(reg_BSP,reg_CFUNC,CSYMBOL(current_binding_stack_pointer))
-	store(reg_CSP,reg_CFUNC,CSYMBOL(current_control_stack_pointer))
-	store(reg_CFP,reg_CFUNC,CSYMBOL(current_control_frame_pointer))
-
-	/* No longer in Lisp */
-	store(reg_CSP,reg_CFUNC,CSYMBOL(foreign_function_call_active))
-#endif
 	/* Disable pseudo-atomic; check pending interrupt */
 	END_PSEUDO_ATOMIC
 
@@ -189,22 +154,11 @@ x:
 	/* Atomic ... */
 	BEGIN_PSEUDO_ATOMIC
 
-#if defined(LISP_FEATURE_SB_THREAD)
 	/* No longer in foreign function call. */
 	stw reg_ZERO,THREAD_FFCALL_ACTIVE_P_OFFSET(reg_THREAD)
 
 	/* The binding stack pointer isn't preserved by C. */
 	lwz reg_BSP,THREAD_BINDING_STACK_POINTER_OFFSET(reg_THREAD)
-#else
-	/* No long in foreign function call. */
-	store(reg_ZERO,reg_NL2,CSYMBOL(foreign_function_call_active))
-
-	/* The free pointer may have moved */
-	/* (moved below) */
-
-	/* The BSP wasn't preserved by C, so load it */
-	load(reg_BSP,CSYMBOL(current_binding_stack_pointer))
-#endif
 
 	/* Other lisp stack/frame pointers were preserved by C.
 	I can't imagine why they'd have moved */

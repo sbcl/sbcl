@@ -315,7 +315,7 @@ arch_handle_after_breakpoint(os_context_t *context)
 static void
 handle_allocation_trap(os_context_t * context, unsigned int insn)
 {
-    if (foreign_function_call_active)
+    if (foreign_function_call_active_p(get_sb_vm_thread()))
       lose("Allocation trap inside foreign code.");
 
     mcontext_t *mctx = &context->uc_mcontext;

@@ -12,8 +12,6 @@
 
 #define load(sym, reg) \
         sethi %hi(sym), reg; ld [reg+%lo(sym)], reg
-#define store(reg, sym) \
-        sethi %hi(sym), reg_L0; st reg, [reg_L0+%lo(sym)]
 
 #define BEGIN_PSEUDO_ATOMIC stb reg_NULL, [reg_THREAD+THREAD_PSEUDO_ATOMIC_BITS_OFFSET]
 #define END_PSEUDO_ATOMIC(temp) \
@@ -37,12 +35,12 @@ call_into_c:
 	BEGIN_PSEUDO_ATOMIC
 
         /* Store LISP state */
-        store(reg_BSP,current_binding_stack_pointer)
-        store(reg_CSP,current_control_stack_pointer)
-        store(reg_CFP,current_control_frame_pointer)
+        st      reg_BSP, [reg_THREAD+THREAD_BINDING_STACK_POINTER_OFFSET]
+        st      reg_CSP, [reg_THREAD+THREAD_CONTROL_STACK_POINTER_OFFSET]
+        st      reg_CFP, [reg_THREAD+THREAD_CONTROL_FRAME_POINTER_OFFSET]
 
         /* No longer in Lisp. */
-        store(reg_CSP,foreign_function_call_active)
+        st      reg_CSP, [reg_THREAD+THREAD_FFCALL_ACTIVE_P_OFFSET]
 
         /* Were we interrupted? */
 	END_PSEUDO_ATOMIC(reg_L0)
@@ -65,13 +63,12 @@ call_into_c:
 	BEGIN_PSEUDO_ATOMIC
 
         /* No longer in foreign function call. */
-        sethi   %hi(foreign_function_call_active), reg_NL2
-        st      reg_ZERO, [reg_NL2+%lo(foreign_function_call_active)]
+        st      reg_ZERO, [reg_THREAD+THREAD_FFCALL_ACTIVE_P_OFFSET]
 
         /* Load the rest of lisp state. */
-        load(current_binding_stack_pointer, reg_BSP)
-        load(current_control_stack_pointer, reg_CSP)
-        load(current_control_frame_pointer, reg_CFP)
+        ld      [reg_THREAD+THREAD_BINDING_STACK_POINTER_OFFSET], reg_BSP
+        ld      [reg_THREAD+THREAD_CONTROL_STACK_POINTER_OFFSET], reg_CSP
+        ld      [reg_THREAD+THREAD_CONTROL_FRAME_POINTER_OFFSET], reg_CFP
 
 	/* Get the return address back. */
 	ld	[reg_CFP+4], reg_LIP

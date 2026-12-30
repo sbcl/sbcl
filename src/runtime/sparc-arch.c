@@ -160,7 +160,7 @@ static void handle_allocation_trap(os_context_t *context, unsigned int *pc)
     int immed;
     extern void mixed_region_rollback(sword_t);
 
-    if (foreign_function_call_active)
+    if (foreign_function_call_active_p(get_sb_vm_thread()))
       lose("Allocation trap inside foreign code.");
 
     struct thread* thread = get_sb_vm_thread();

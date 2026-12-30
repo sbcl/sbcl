@@ -150,35 +150,23 @@ extern pthread_key_t current_thread_key;
 
 /* These are for use during GC, on the current thread, or on prenatal
  * threads only. */
-#if defined LISP_FEATURE_SB_THREAD || defined LISP_FEATURE_X86_64
+#if defined LISP_FEATURE_SB_THREAD || defined LISP_FEATURE_X86_64 \
+    || !defined BINDING_STACK_POINTER
 #define get_binding_stack_pointer(thread)       \
     ((thread)->binding_stack_pointer)
 #define set_binding_stack_pointer(thread,value) \
     ((thread)->binding_stack_pointer = (lispobj *)(value))
-#define access_control_stack_pointer(thread) \
-    ((thread)->control_stack_pointer)
-#  if !defined(LISP_FEATURE_X86) && !defined(LISP_FEATURE_X86_64)
-#define access_control_frame_pointer(thread) \
-    ((thread)->control_frame_pointer)
-#  endif
 #else
-#  if defined(BINDING_STACK_POINTER)
 #define get_binding_stack_pointer(thread)       \
     ((lispobj*)SYMBOL(BINDING_STACK_POINTER)->value)
 #define set_binding_stack_pointer(thread,newval) \
     SYMBOL(BINDING_STACK_POINTER)->value = (lispobj)(newval)
-#  else
-#define get_binding_stack_pointer(thread)       \
-    (current_binding_stack_pointer)
-#define set_binding_stack_pointer(thread,value) \
-    (current_binding_stack_pointer = (lispobj *)(value))
-#  endif
-#define access_control_stack_pointer(thread)    \
-    (current_control_stack_pointer)
-#  if !defined(LISP_FEATURE_X86) && !defined(LISP_FEATURE_X86_64)
+#endif
+#define access_control_stack_pointer(thread) \
+    ((thread)->control_stack_pointer)
+#if !defined(LISP_FEATURE_X86) && !defined(LISP_FEATURE_X86_64)
 #define access_control_frame_pointer(thread) \
-    (current_control_frame_pointer)
-#  endif
+    ((thread)->control_frame_pointer)
 #endif
 
 #ifdef LISP_FEATURE_SB_THREAD

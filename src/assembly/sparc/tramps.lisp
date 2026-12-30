@@ -90,50 +90,48 @@
     (let ((temp (reg cfunc-offset))
           (lexenv (reg lexenv-offset))
           (result (reg 24)))            ; %i0
-      (flet ((c-variable (name)
-               (inst li temp (make-fixup name :foreign-dataref))
-               (loadw temp temp)
-               temp))
-        (when callback
-          (dotimes (i 6)
-            (move (reg (+ nl0-offset i)) (reg (+ 24 i))))
-          (move nargs-tn (reg 30))      ; the stack arguments
-          (move lexenv cfp-tn))
-        (dolist (offset boxed-regs)
-          (unless (= offset lexenv-offset)
-            (move (reg offset) zero-tn)))
-        (loadw thread-tn (c-variable "all_threads"))
-        (pseudo-atomic (temp)
-          (storew zero-tn (c-variable "foreign_function_call_active"))
-          (loadw bsp-tn (c-variable "current_binding_stack_pointer"))
-          (loadw csp-tn (c-variable "current_control_stack_pointer"))
-          (loadw ocfp-tn (c-variable "current_control_frame_pointer")))
-        (cond (callback
-               (move cfp-tn csp-tn)
-               (load-symbol-value code-tn sb-alien::*alien-callback-functions*)
-               (inst ld lexenv code-tn lexenv))
-              (t
-               (loop for tn in *register-arg-tns*
-                     for index from 0
-                     do (loadw tn cfp-tn index))))
-        (loadw lip-tn lexenv closure-fun-slot fun-pointer-lowtag)
-        (without-scheduling ()
-          (inst jal lra-tn lip-tn
-                (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag))
-          (inst nop)
-          (unless callback
-            (inst move csp-tn ocfp-tn)  ; multiple values
-            (inst nop)))
-        (pseudo-atomic (temp)
-          (storew bsp-tn (c-variable "current_binding_stack_pointer"))
-          (storew csp-tn (c-variable "current_control_stack_pointer"))
-          (storew cfp-tn (c-variable "current_control_frame_pointer"))
-          (storew csp-tn (c-variable "foreign_function_call_active")))
-        (cond (callback
-               (move result (reg nl0-offset))
-               (move (reg 25) (reg nl1-offset)))
-              (t
-               (move result (first *register-arg-tns*))))))))
+      (when callback
+        (dotimes (i 6)
+          (move (reg (+ nl0-offset i)) (reg (+ 24 i))))
+        (move nargs-tn (reg 30))        ; the stack arguments
+        (move lexenv cfp-tn))
+      (dolist (offset boxed-regs)
+        (unless (= offset lexenv-offset)
+          (move (reg offset) zero-tn)))
+      (inst li thread-tn (make-fixup "all_threads" :foreign-dataref))
+      (loadw thread-tn thread-tn)
+      (loadw thread-tn thread-tn)
+      (pseudo-atomic (temp)
+        (storew zero-tn thread-tn thread-ffcall-active-p-slot)
+        (loadw bsp-tn thread-tn thread-binding-stack-pointer-slot)
+        (loadw csp-tn thread-tn thread-control-stack-pointer-slot)
+        (loadw ocfp-tn thread-tn thread-control-frame-pointer-slot))
+      (cond (callback
+             (move cfp-tn csp-tn)
+             (load-symbol-value code-tn sb-alien::*alien-callback-functions*)
+             (inst ld lexenv code-tn lexenv))
+            (t
+             (loop for tn in *register-arg-tns*
+                   for index from 0
+                   do (loadw tn cfp-tn index))))
+      (loadw lip-tn lexenv closure-fun-slot fun-pointer-lowtag)
+      (without-scheduling ()
+        (inst jal lra-tn lip-tn
+              (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag))
+        (inst nop)
+        (unless callback
+          (inst move csp-tn ocfp-tn)    ; multiple values
+          (inst nop)))
+      (pseudo-atomic (temp)
+        (storew bsp-tn thread-tn thread-binding-stack-pointer-slot)
+        (storew csp-tn thread-tn thread-control-stack-pointer-slot)
+        (storew cfp-tn thread-tn thread-control-frame-pointer-slot)
+        (storew csp-tn thread-tn thread-ffcall-active-p-slot))
+      (cond (callback
+             (move result (reg nl0-offset))
+             (move (reg 25) (reg nl1-offset)))
+            (t
+             (move result (first *register-arg-tns*)))))))
 
 (defun load-function-arguments ()
   (flet ((arg (n)

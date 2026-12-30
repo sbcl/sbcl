@@ -433,7 +433,7 @@ gc_trigger_hit(void *addr)
 boolean
 cheneygc_handle_wp_violation(os_context_t *context, void *addr)
 {
-    if(!foreign_function_call_active && gc_trigger_hit(addr)){
+    if(!foreign_function_call_active_p(get_sb_vm_thread()) && gc_trigger_hit(addr)){
         struct thread *thread=get_sb_vm_thread();
         clear_auto_gc_trigger();
         /* Don't flood the system with interrupts if the need to gc is

@@ -246,35 +246,22 @@
       (inst li (make-reg-tn boxed-reg-offset) 0)))
   (inst li null-tn nil-value))
 
+;;; The base of the slots where C finds Lisp's state
+(defun load-current-thread-base (temp)
+  #+sb-thread (progn temp thread-base-tn)
+  #-sb-thread (progn (load-foreign-symbol-value temp "all_threads" temp) temp))
+
 (defun set-up-lisp-context (stack-pointer frame-pointer temp)
-  #+sb-thread
-  (declare (ignore temp))
-  ;; Initializing the allocation pointer is done already in
-  ;; coreparse.
-  #+sb-thread
-  (progn
-    (loadw stack-pointer thread-base-tn thread-control-stack-pointer-slot)
-    (loadw frame-pointer thread-base-tn thread-control-frame-pointer-slot)
-    (storew zero-tn thread-base-tn thread-ffcall-active-p-slot))
-  #-sb-thread
-  (progn
-    (load-foreign-symbol-value stack-pointer "current_control_stack_pointer" temp)
-    (load-foreign-symbol-value frame-pointer "current_control_frame_pointer" temp)
-    (store-foreign-symbol-value zero-tn "foreign_function_call_active" temp)))
+  (let ((thread (load-current-thread-base temp)))
+    (loadw stack-pointer thread thread-control-stack-pointer-slot)
+    (loadw frame-pointer thread thread-control-frame-pointer-slot)
+    (storew zero-tn thread thread-ffcall-active-p-slot)))
 
 (defun save-lisp-context (stack-pointer frame-pointer temp)
-  #+sb-thread
-  (declare (ignore temp))
-  #+sb-thread
-  (progn
-    (storew stack-pointer thread-base-tn thread-control-stack-pointer-slot)
-    (storew frame-pointer thread-base-tn thread-control-frame-pointer-slot)
-    (storew null-tn thread-base-tn thread-ffcall-active-p-slot))
-  #-sb-thread
-  (progn
-    (store-foreign-symbol-value stack-pointer "current_control_stack_pointer" temp)
-    (store-foreign-symbol-value frame-pointer "current_control_frame_pointer" temp)
-    (store-foreign-symbol-value null-tn "foreign_function_call_active" temp)))
+  (let ((thread (load-current-thread-base temp)))
+    (storew stack-pointer thread thread-control-stack-pointer-slot)
+    (storew frame-pointer thread thread-control-frame-pointer-slot)
+    (storew null-tn thread thread-ffcall-active-p-slot)))
 
 (define-assembly-routine (call-into-c (:return-style :none))
     ((:arg cfunc (any-reg) cfunc-offset)

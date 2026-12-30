@@ -848,15 +848,14 @@ alloc_thread_struct(void* spaces, unsigned int control_stack_size) {
 #endif
 
     INIT_THREAD_REGIONS(th);
-#ifdef LISP_FEATURE_SB_THREAD
-    /* This parallels the same logic in globals.c for the
-     * single-threaded foreign_function_call_active, KLUDGE and
-     * all. */
+    /* KLUDGE: x86oids always think they're in lisp code.  See the
+     * comment at the bottom of
+     * interrupt.c/fake_foreign_function_call() and the lack of any
+     * access to this slot in x86{,-64}-assem.S. */
 #if defined(LISP_FEATURE_X86) || defined(LISP_FEATURE_X86_64)
     th->ffcall_active_p = 0;
-#elif !defined(LISP_FEATURE_ARM64) // uses control_stack_start
+#elif !defined(LISP_FEATURE_ARM64) // uses control_stack_pointer
     th->ffcall_active_p = 1;
-#endif
 #endif
 
 #ifndef LISP_FEATURE_SB_THREAD

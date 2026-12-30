@@ -148,20 +148,10 @@
   )
 
 (defun load-foreign-symbol-value (dest symbol temp)
-  (aver (string/= symbol "foreign_function_call_active"))
   (let ((fixup (make-fixup symbol :foreign-dataref)))
     (inst lu12i.w temp fixup)
     (inst ld.d temp temp fixup)
     (inst ld.d dest temp 0)))
-
-(defun store-foreign-symbol-value (src symbol temp)
-  (let ((fixup (make-fixup symbol :foreign-dataref))
-        ;; see comment in globals.c
-        (op (cond ((string/= symbol "foreign_function_call_active") 'st.d)
-                  (t 'st.w))))
-    (inst lu12i.w temp fixup)
-    (inst ld.d temp temp fixup)
-    (inst* op src temp 0)))
 
 (defmacro load-type (target source &optional (offset 0))
   ;; Load the type bits of a pointer into target independent of

@@ -4,6 +4,7 @@
 
 #include "genesis/static-symbols.h"
 #include "genesis/symbol.h"
+#include "genesis/thread.h"
 
 #define STATIC_SYMBOL_VALUE(sym) [reg_NULL, #(((sym)-NIL)+SYMBOL_VALUE_OFFSET)]
 
@@ -38,15 +39,14 @@ call_into_c:
 	str     pc, STATIC_SYMBOL_VALUE(PSEUDO_ATOMIC_ATOMIC)
 
         @@ Save the lisp stack and frame pointers.
-	ldr	reg_NFP, .stack_pointer_address
-	str	reg_CSP, [reg_NFP]
+	ldr	reg_NFP, =all_threads
+	ldr	reg_NFP, [reg_NFP]
+	str	reg_CSP, [reg_NFP, #THREAD_CONTROL_STACK_POINTER_OFFSET]
         sub     reg_R0, reg_CSP, #8
-	ldr	reg_NFP, .frame_pointer_address
-	str	reg_R0, [reg_NFP]
+	str	reg_R0, [reg_NFP, #THREAD_CONTROL_FRAME_POINTER_OFFSET]
 
 	@@ Set FFCA, so the runtime knows that we're not "in lisp".
-	ldr     reg_NFP, =foreign_function_call_active
-	str     pc, [reg_NFP]
+	str     pc, [reg_NFP, #THREAD_FFCALL_ACTIVE_P_OFFSET]
 
         @@ We're done with R0, and we need to use OCFP when leaving
         @@ pseudo-atomic, so move the first of the C register
@@ -64,6 +64,9 @@ call_into_c:
         mov     r1, reg_NARGS
         mov     r2, reg_NL2
         mov     r3, reg_NL3
+
+        @@ C preserves this register, but the linkage table uses reg_NFP.
+        mov     reg_NL2, reg_NFP
 
         @@ And call the C function.  We don't support interworking
 	@@ here because we have to be able to pass the function
@@ -96,17 +99,14 @@ call_into_c:
 	str     pc, STATIC_SYMBOL_VALUE(PSEUDO_ATOMIC_ATOMIC)
 
 	@@ Clear FFCA, so the runtime knows that we're "in lisp".
-	ldr     reg_OCFP, =foreign_function_call_active
-	str     reg_R2, [reg_OCFP]
+	str     reg_R2, [reg_NL2, #THREAD_FFCALL_ACTIVE_P_OFFSET]
 
         @@ Restore the Lisp stack and frame pointers, but store the
         @@ control frame pointer in reg_NFP (saving a register move
         @@ later).
-	ldr	reg_NFP, .stack_pointer_address
-	ldr	reg_CFP, [reg_NFP]
+	ldr	reg_CFP, [reg_NL2, #THREAD_CONTROL_STACK_POINTER_OFFSET]
         mov     reg_CSP, reg_CFP
-	ldr	reg_NFP, .frame_pointer_address
-	ldr	reg_NFP, [reg_NFP]
+	ldr	reg_NFP, [reg_NL2, #THREAD_CONTROL_FRAME_POINTER_OFFSET]
 
 	@@ Leave PSEUDO-ATOMIC and check for interrupts.
 	str     reg_NULL, STATIC_SYMBOL_VALUE(PSEUDO_ATOMIC_ATOMIC)
@@ -123,8 +123,6 @@ call_into_c:
 
 	.size	call_into_c, .-call_into_c
 .known_nil: .word	NIL
-.frame_pointer_address:	.word	current_control_frame_pointer
-.stack_pointer_address: .word	current_control_stack_pointer
 
 @@ FIXME: writing this as a lisp assembly routine would eliminate all the
 @@ preprocessor noise. There's no reason it can't be done, but we lack
@@ -137,8 +135,9 @@ call_into_c:
 name: \
         stmfd	sp!, {r4, r6, r12, lr} ;\
 \
-        ldr     r4, =foreign_function_call_active ;\
-        str     pc, [r4] ;\
+        ldr     r6, =all_threads ;\
+        ldr     r6, [r6] ;\
+        str     pc, [r6, #THREAD_FFCALL_ACTIVE_P_OFFSET] ;\
 \
         mov     r4, reg_CSP ;\
         add     reg_CSP, reg_CSP, #8*4 ;\
@@ -163,9 +162,8 @@ name: \
         ldmea   reg_CSP, {r0-reg_LEXENV, r8} ;\
         sub     reg_CSP, reg_CSP, #8*4 ;\
 \
-        ldr     r4, =foreign_function_call_active ;\
-        mov     r6, #0 ;\
-	str     r6, [r4] ;\
+        mov     r4, #0 ;\
+	str     r4, [r6, #THREAD_FFCALL_ACTIVE_P_OFFSET] ;\
 \
 	ldmfd	sp!, {r4, r6, r12, lr} ;\
 	bx	lr
