@@ -351,7 +351,3 @@ possible.")
          ;; Bit 1 tells whether any warning was emitted yet.
          (= (logand status 3) #b01)
          (ash status -2)))) ; the call count as tracked by IR2
-
-(declaim (type (simple-array (unsigned-byte 16) 1) *asm-routine-offsets*))
-(define-load-time-global *asm-routine-offsets*
-  (make-array 0 :element-type '(unsigned-byte 16)))

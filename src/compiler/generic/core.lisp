@@ -73,13 +73,8 @@
                  code-obj offset
                  (fixup-flavor-case flavor-id
                    (:assembly-routine
-                    (let* ((asm-code *assembler-routines*)
-                           (index (if (fixnump name)
-                                      name
-                                      (or (cddr (gethash name (sb-fasl::%asm-routine-table asm-code)))
-                                          (error "Unknown asm routine ~S" name)))))
-                      (sap-int (sap+ (code-instructions asm-code)
-                                     (aref *asm-routine-offsets* index)))))
+                    (or (sb-fasl:get-asm-routine name)
+                        (error "Unknown asm routine ~S" name)))
                    ((:foreign :foreign-dataref)
                     (let* ((datap (eq flavor-id #.(encoded-fixup-flavor :foreign-dataref)))
                            (index (sb-impl::ensure-alien-linkage-index name datap)))
@@ -133,9 +128,11 @@
         (setf (gethash code-obj *allocation-patch-points*) it))
       (loop
         (when (>= index end) (return))
-        (binding* (((offset kind flavor-id data)
+        (binding* (((offset kind flavor-id)
                     (sb-fasl::!unpack-fixup-info (svref fixups (incf index))))
-                   (name (if (eql 0 data) (svref fixups (incf index)) data)))
+                   (name (unless (fixup-flavor-case flavor-id
+                                   ((:code-object :card-table-index-mask) t))
+                           (svref fixups (incf index)))))
           (setq callees (fixup code-obj offset name kind flavor-id real-code-obj callees))))
       (finish-fixups code-obj callees retained-fixups)))
 

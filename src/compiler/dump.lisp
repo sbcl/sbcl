@@ -1110,19 +1110,15 @@
       (error "Bad fixup flavor ~s" flavor))))
 
 ;;; Pack the aspects of a fixup into an integer.
-;;; DATA is for asm routine fixups. The routine can be represented in 8 bits,
-;;; so the fixup can be reduced to one word instead of an integer and a symbol.
 (declaim (inline !pack-fixup-info))
-(defun !pack-fixup-info (offset kind flavor data)
+(defun !pack-fixup-info (offset kind flavor)
   (logior ;; 4 bits
           (the (mod 16) (or (position kind +fixup-kinds+)
                             (error "Bad fixup kind ~s" kind)))
           ;; 4 bits
           (ash (the (mod 16) (encoded-fixup-flavor flavor)) 4)
-          ;; 8 bits
-          (ash (the (mod 256) data) 8)
           ;; whatever it needs
-          (ash offset 16)))
+          (ash offset 8)))
 
 #-(or x86 x86-64) ; these two architectures provide an overriding definition
 (defun pack-fixups-for-reapplication (fixup-notes)
@@ -1159,20 +1155,13 @@
            (name (fixup-name fixup))
            (flavor (fixup-flavor fixup))
            (flavor-id (encoded-fixup-flavor flavor))
-           (numeric-operand
-            (fixup-flavor-case flavor-id
-              ((:code-object :card-table-index-mask)
-               (the null name)
-               1) ; avoid dumping a general operand
-              #-sb-xc-host ; ASM routine indices aren't known to the cross-compiler
-              (:assembly-routine
-               (the (integer 1 *) ; must not be nonzero. 0 decodes as no numeric operand
-                    (cddr (gethash name (%asm-routine-table *assembler-routines*)))))))
-           (info
-            (!pack-fixup-info (fixup-note-position note) (fixup-note-kind note)
-                              flavor (or numeric-operand 0))))
+           (info (!pack-fixup-info (fixup-note-position note) (fixup-note-kind note)
+                                   flavor)))
       (dump-object info fasl-output)
-      (if numeric-operand
+      (if (fixup-flavor-case flavor-id
+            ((:code-object :card-table-index-mask)
+             (the null name)
+             t))
           (incf nelements) ; used 1 element of the fasl stack
           (let ((operand
                  (fixup-flavor-case flavor-id
