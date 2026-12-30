@@ -198,20 +198,27 @@
                           (logand most-positive-fixnum
                                   (ash 1 (aref %%simple-array-n-bits-shifts%% widetag)))))
 
-;;; I don't understand why we didn't use this more often, instead of
-;;; having introduced special cases. Oh well, what's done is done.
-;;; At least you can grep for SAETP-N-PAD-ELEMENTS in the comments
-;;; as a signal that the padding is calculated in yet another place.
-(defun vector-n-data-octets (vector saetp)
-  (declare (type (simple-array * (*)) vector))
-  (let* ((length (+ (length vector) (saetp-n-pad-elements saetp)))
-         (n-bits (saetp-n-bits saetp))
-         (alignment-pad (floor 7 n-bits)))
-    ;; This math confuses me. So there's a self-test
-    ;; against the C code which is known good.
-    (if (>= n-bits 8)
-        (* length (ash n-bits -3))
-        (ash (* (+ length alignment-pad) n-bits) -3))))
+(declaim (inline vector-length-in-words))
+(defun vector-length-in-words (widetag length n-bits-shift)
+  (declare (type fixnum length)
+           (type (unsigned-byte 8) widetag)
+           (type (integer 0 (#.n-word-bits)) n-bits-shift))
+  (let ((length
+          ;; KLUDGE: add SAETP-N-PAD-ELEMENTS "by hand" since there is
+          ;; but a single case involving it now.
+          (if (= widetag simple-base-string-widetag)
+              (1+ length)
+              length)))
+    #.(if (fixnump (ash array-dimension-limit 7))
+          `(values
+            ;; Shifting by n-word-bits-1 will overflow and produce 0 for a nil-vector
+            (ceiling (logand (ash length n-bits-shift) most-positive-fixnum) n-word-bits))
+          `(if (= n-bits-shift ,(1- n-word-bits)) ;; nil-vector
+               0
+               (let ((mask (ash (1- n-word-bits) (- n-bits-shift)))
+                     (shift (- n-bits-shift
+                               (1- (integer-length n-word-bits)))))
+                 (ash (+ length mask) shift))))))
 
 ;;; Access the shadow bits for a simple rank-1 array
 ;;; It is important that the pointer to these bits be a normal full-lispword

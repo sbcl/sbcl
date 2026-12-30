@@ -181,10 +181,12 @@
       ((unboxed-array (*))
        (let* ((simple-array (coerce x '(simple-array * (*))))
               (widetag (%other-pointer-widetag simple-array))
-              (saetp (find widetag sb-vm:*specialized-array-element-type-properties*
-                           :key #'sb-vm:saetp-typecode))
-              (n-data-words (ceiling (sb-vm::vector-n-data-octets simple-array saetp)
-                                     sb-vm:n-word-bytes))
+              (bits-shift #-sb-xc-host
+                          (aref sb-vm::%%simple-array-n-bits-shifts%% widetag)
+                          #+sb-xc-host
+                          (sb-vm:saetp-n-bits-shift (find widetag sb-vm:*specialized-array-element-type-properties*
+                                                          :key #'sb-vm:saetp-typecode)))
+              (n-data-words (sb-vm::vector-length-in-words widetag (length x) bits-shift))
               (hash (word-mix (length x) widetag)))
          (declare (word hash))
          (dotimes (i n-data-words (logand hash most-positive-fixnum))

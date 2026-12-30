@@ -374,29 +374,6 @@
                    #.complex-vector-widetag))))
     (make-case)))
 
-(declaim (inline vector-length-in-words))
-(defun vector-length-in-words (widetag length n-bits-shift)
-  (declare (type fixnum length)
-           (type (unsigned-byte 8) widetag)
-           (type (integer 0 (#.n-word-bits)) n-bits-shift))
-  (let ((length
-          ;; KLUDGE: add SAETP-N-PAD-ELEMENTS "by hand" since there is
-          ;; but a single case involving it now.
-          (if (= widetag simple-base-string-widetag)
-              (1+ length)
-              length)))
-    #.(if (fixnump (ash array-dimension-limit 7))
-          `(values
-            ;; Shifting by n-word-bits-1 will overflow and produce 0 for a nil-vector
-           (ceiling (logand (ash length n-bits-shift) most-positive-fixnum) n-word-bits))
-          `(if (= n-bits-shift ,(1- n-word-bits)) ;; nil-vector
-               0
-               (let ((mask (ash (1- n-word-bits) (- n-bits-shift)))
-                     (shift (- n-bits-shift
-                               (1- (integer-length n-word-bits)))))
-                 (ash (+ length mask) shift))))))
-
-
 ;;; N-BITS-SHIFT is the shift amount needed to turn LENGTH into array-size-in-bits,
 ;;; i.e. log(2,bits-per-elt)
 (declaim (inline allocate-vector-with-widetag))

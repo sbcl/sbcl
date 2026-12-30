@@ -37,10 +37,9 @@
 
 (defun make-protected-array (length type align-to-start)
   (multiple-value-bind (widetag shift) (sb-vm::%vector-widetag-and-n-bits-shift type)
-    (let* ((full-length (+ length (if (= widetag sb-vm::simple-base-string-widetag) 1 0)))
-           (bytes (sb-vm:pad-data-block
+    (let* ((bytes (sb-vm:pad-data-block
                    (+ sb-vm:vector-data-offset
-                      (sb-vm::vector-length-in-words full-length shift))))
+                      (sb-vm::vector-length-in-words widetag length shift))))
            (whole (sb-posix:mmap nil (* +page-size+ 3)
                                  (logior sb-posix:prot-read
                                          sb-posix:prot-write)
