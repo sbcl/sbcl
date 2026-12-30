@@ -178,26 +178,6 @@
   LOW-FITS-IN-FIXNUM
   (move res lo))
 
-(macrolet
-    ((frob (name note cost type sc)
-       `(define-assembly-routine (,name
-                                  (:note ,note)
-                                  (:cost ,cost)
-                                  (:translate *)
-                                  (:arg-types ,type ,type)
-                                  (:result-types ,type))
-                                 ((:arg x ,sc nl0-offset)
-                                  (:arg y ,sc nl1-offset)
-                                  (:res res ,sc nl0-offset))
-          ,@(when (eq type 'tagged-num)
-              `((inst srawi x x 2)))
-          (inst mullw res x y))))
-  (frob unsigned-* "unsigned *" 40 unsigned-num unsigned-reg)
-  (frob signed-* "signed *" 41 signed-num signed-reg)
-  (frob fixnum-* "fixnum *" 30 tagged-num any-reg))
-
-
-
 ;;;; Division.
 
 
