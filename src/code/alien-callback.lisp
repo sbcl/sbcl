@@ -28,13 +28,13 @@
 ;;;;
 ;;;; See "Foreign Linkage / Callbacks" in the SBCL Internals manual.
 
-(define-load-time-global *alien-callbacks*
-  (make-array 32 :fill-pointer 0 :adjustable t
-                 :initial-element nil)
-  "An array of all callback aliens indexed by their order of creation.")
+(declaim (type simple-vector *alien-callbacks* *alien-callback-functions*))
+
+(define-load-time-global *alien-callbacks* (make-array 32 :initial-element nil)
+  "The callback aliens, or NIL for an entry that was never used.")
 
 (defun alien-callback-index (alien)
-  (position alien *alien-callbacks* :test #'eq))
+  (and alien (position alien *alien-callbacks* :test #'eq)))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
 (defun parse-alien-fun-type (result-type typed-lambda-list env)
@@ -65,13 +65,22 @@
 
 (define-load-time-global *alien-callback-functions*
     (make-array 32 :initial-element *invalid-alien-callback*)
-  "A vector of Lisp callback functions associated to aliens of the same index.")
+  "The Lisp functions of the aliens with the same index. The entries with
+*INVALID-ALIEN-CALLBACK* are free.")
+
+;;; Protects changes to both vectors.
+(define-load-time-global *alien-callback-lock*
+    (sb-thread:make-mutex :name "alien callbacks"))
 
 (defun alien-callback-function (alien)
   (let ((index (alien-callback-index alien)))
     (and index (aref *alien-callback-functions* index))))
 
-(define-load-time-global *free-alien-callback-indices* nil)
+(defun (setf alien-callback-function) (function alien)
+  (with-system-mutex (*alien-callback-lock*)
+    (let ((index (alien-callback-index alien)))
+      (aver index)
+      (setf (aref *alien-callback-functions* index) function))))
 
 (defun adjustable-sap (sap)
   #+x86-64
@@ -105,22 +114,24 @@
       ;; Skip 8 bytes for KCFI type ID on 2 supported architectures.
       (adjustable-sap (sap+ (vector-sap vector) (or #+(or arm64 x86-64) 8 0))))))
 
+(defun grow-alien-callbacks ()
+  (let ((size (length *alien-callbacks*)))
+    (flet ((grow (vector initial-element)
+             (adjust-array vector (* size 2) :initial-element initial-element)))
+      (setf *alien-callbacks* (grow *alien-callbacks* nil)
+            *alien-callback-functions* (grow *alien-callback-functions*
+                                             *invalid-alien-callback*)))
+    size))
+
 (defun %alien-callback-alien (type function)
-  (let ((index (pop *free-alien-callback-indices*)))
-    (cond (index
-           (setf (aref *alien-callback-functions* index) function
-                 (aref *alien-callbacks* index)
-                 (%sap-alien (alien-sap (aref *alien-callbacks* index)) type)))
-          (t
-           (let* ((index (fill-pointer *alien-callbacks*))
-                  (alien (%sap-alien (make-callback-stub index) type)))
-             (when (= index (length *alien-callback-functions*))
-               (setf *alien-callback-functions*
-                     (adjust-array *alien-callback-functions* (* index 2)
-                                   :initial-element *invalid-alien-callback*)))
-             (setf (aref *alien-callback-functions* index) function)
-             (vector-push-extend alien *alien-callbacks*)
-             alien)))))
+  (with-system-mutex (*alien-callback-lock*)
+    (let* ((index (or (position *invalid-alien-callback* *alien-callback-functions*
+                                :test #'eq)
+                      (grow-alien-callbacks)))
+           (old (aref *alien-callbacks* index))
+           (sap (if old (alien-sap old) (make-callback-stub index))))
+      (setf (aref *alien-callback-functions* index) function
+            (aref *alien-callbacks* index) (%sap-alien sap type)))))
 
 (defun alien-callback-p (alien)
   "Return true if the alien is associated with a Lisp-side callback."
@@ -129,13 +140,15 @@
 ;;; Invalidate the alien function ALIEN allocated by Lisp and allow
 ;;; its entry point to be reused.
 (defun free-alien-callable (alien)
-  (let ((index (alien-callback-index alien)))
-    (unless index
-      (error "Trying to free a callable alien ~A not allocated by Lisp." alien))
-    (when (member index *free-alien-callback-indices*)
-      (error "Double free of callable alien ~A." alien))
-    (setf (aref *alien-callback-functions* index) *invalid-alien-callback*)
-    (push index *free-alien-callback-indices*)))
+  (let ((function (with-system-mutex (*alien-callback-lock*)
+                    (let ((index (alien-callback-index alien)))
+                      (and index
+                           (shiftf (aref *alien-callback-functions* index)
+                                   *invalid-alien-callback*))))))
+    (cond ((not function)
+           (error "Trying to free a callable alien ~A not allocated by Lisp." alien))
+          ((eq function *invalid-alien-callback*)
+           (error "Double free of callable alien ~A." alien)))))
 
 ;;; Needed for old versions of CFFI.
 (defmacro alien-lambda (result-type typed-lambda-list &body body
@@ -179,10 +192,7 @@
             ;; TODO: Use a weaker predicate like the CMUCL
             ;; COMPATIBLE-FUNCTION-TYPES-P.
             (cond ((alien-type-= old-type alien-fun-type)
-                   (let ((index (alien-callback-index existing)))
-                     (aver index)
-                     (setf (aref *alien-callback-functions* index)
-                           function)))
+                   (setf (alien-callback-function existing) function))
                   (t
                    (let ((e (format nil "~
 Attempt to redefine alien callable with incompatible return type.

@@ -129,6 +129,17 @@
                               callback)
                0))))
 
+;;; Each thread has to get an entry point of its own.
+(with-test (:name (with-alien-callable :threads)
+            :skipped-on (not :sb-thread))
+  (flet ((test (n)
+           (loop for i below 2000
+                 always (with-alien-callable ((add int ((x int)) (+ x n)))
+                          (= (alien-funcall add i) (+ i n))))))
+    (assert (every #'sb-thread:join-thread
+                   (loop for n below 8
+                         collect (sb-thread:make-thread #'test :arguments n))))))
+
 (define-alien-callable max-unsigned-int unsigned-int ()
   #xffffffff)
 (sb-alien-internals:ensure-kcfi-callable 'max-unsigned-int "return_uint")
