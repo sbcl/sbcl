@@ -75,10 +75,44 @@
                   (:results (y :scs (descriptor-reg)))
                   (:variant ,@args))
                 (define-move-vop ,name :move (,sc) (descriptor-reg)))))
+  #-64-bit
   (frob move-from-single single-reg
     nil single-float-size single-float-widetag single-float-value-slot)
   (frob move-from-double double-reg
     t double-float-size double-float-widetag double-float-value-slot))
+
+#+64-bit
+(define-vop (move-from-single)
+  (:args (x :scs (single-reg) :to :save))
+  (:results (y :scs (descriptor-reg)))
+  (:vop-var vop)
+  (:note "float to pointer coercion")
+  (:generator 4
+    ;; There are no moves between float regs and gprs, so use the stack
+    (inst addi nsp-tn nsp-tn -8)
+    (inst stfs x nsp-tn 0)
+    (inst lwz temp-reg-tn nsp-tn 0)
+    (inst addi nsp-tn nsp-tn 8)
+    (inst sldi temp-reg-tn temp-reg-tn 32)
+    (inst ori y temp-reg-tn single-float-widetag)))
+
+#+64-bit
+(define-move-vop move-from-single :move
+  (single-reg) (descriptor-reg))
+
+#+64-bit
+(define-vop (move-to-single)
+  (:args (x :scs (descriptor-reg)))
+  (:results (y :scs (single-reg)))
+  (:generator 2
+    ;; There are no moves between float regs and gprs, so use the stack
+    (inst stdu x nsp-tn -8)
+    (inst lfs y nsp-tn #+little-endian 4 #-little-endian 0)
+    (inst addi nsp-tn nsp-tn 8)))
+
+#+64-bit
+(define-move-vop move-to-single :move
+  (descriptor-reg) (single-reg))
 
 (macrolet ((frob (name sc double-p value)
              `(progn
@@ -90,6 +124,7 @@
                     (inst ,(if double-p 'lfd 'lfs) y x
                           (- (* ,value n-word-bytes) other-pointer-lowtag))))
                 (define-move-vop ,name :move (descriptor-reg) (,sc)))))
+  #-64-bit
   (frob move-to-single single-reg nil single-float-value-slot)
   (frob move-to-double double-reg t double-float-value-slot))
 
@@ -156,7 +191,7 @@
     (let ((real-tn (complex-double-reg-real-tn y)))
       (inst lfd real-tn nfp offset))
     (let ((imag-tn (complex-double-reg-imag-tn y)))
-      (inst lfd imag-tn nfp (+ offset (* 2 n-word-bytes))))))
+      (inst lfd imag-tn nfp (+ offset 8)))))
 
 (define-move-fun (store-complex-double 4) (vop x y)
   ((complex-double-reg) (complex-double-stack))
@@ -165,7 +200,7 @@
     (let ((real-tn (complex-double-reg-real-tn x)))
       (inst stfd real-tn nfp offset))
     (let ((imag-tn (complex-double-reg-imag-tn x)))
-      (inst stfd imag-tn nfp (+ offset (* 2 n-word-bytes))))))
+      (inst stfd imag-tn nfp (+ offset 8)))))
 
 
 ;;;
@@ -221,16 +256,18 @@
   (:temporary (:sc non-descriptor-reg :offset nl3-offset) pa-flag)
   (:note "complex single float to pointer coercion")
   (:generator 13
-     (with-fixed-allocation (y pa-flag ndescr complex-single-float-widetag
-                               complex-single-float-size)
-       (let ((real-tn (complex-single-reg-real-tn x)))
-         (inst stfs real-tn y (- (* complex-single-float-real-slot
-                                    n-word-bytes)
-                                 other-pointer-lowtag)))
-       (let ((imag-tn (complex-single-reg-imag-tn x)))
-         (inst stfs imag-tn y (- (* complex-single-float-imag-slot
-                                    n-word-bytes)
-                                 other-pointer-lowtag))))))
+    (with-fixed-allocation (y pa-flag ndescr complex-single-float-widetag
+                              complex-single-float-size)
+      (let ((real-tn (complex-single-reg-real-tn x)))
+        (inst stfs real-tn y (- (* #-64-bit complex-single-float-real-slot
+                                   #+64-bit complex-single-float-data-slot
+                                   n-word-bytes)
+                                other-pointer-lowtag)))
+      (let ((imag-tn (complex-single-reg-imag-tn x)))
+        (inst stfs imag-tn y (- (+ 4 (* #-64-bit complex-single-float-real-slot
+                                        #+64-bit complex-single-float-data-slot
+                                        n-word-bytes))
+                                other-pointer-lowtag))))))
 ;;;
 (define-move-vop move-from-complex-single :move
   (complex-single-reg) (descriptor-reg))
@@ -265,12 +302,13 @@
   (:results (y :scs (complex-single-reg)))
   (:note "pointer to complex float coercion")
   (:generator 2
-    (let ((real-tn (complex-single-reg-real-tn y)))
-      (inst lfs real-tn x (- (* complex-single-float-real-slot n-word-bytes)
-                             other-pointer-lowtag)))
-    (let ((imag-tn (complex-single-reg-imag-tn y)))
-      (inst lfs imag-tn x (- (* complex-single-float-imag-slot n-word-bytes)
-                             other-pointer-lowtag)))))
+    (let ((offset (- (* #-64-bit complex-single-float-real-slot
+                        #+64-bit complex-single-float-data-slot
+                        n-word-bytes)
+                     other-pointer-lowtag)))
+      (inst lfs (complex-single-reg-real-tn y) x offset)
+      (inst lfs (complex-single-reg-imag-tn y) x (+ offset 4)))))
+
 (define-move-vop move-to-complex-single :move
   (descriptor-reg) (complex-single-reg))
 
@@ -336,7 +374,7 @@
          (let ((real-tn (complex-double-reg-real-tn x)))
            (inst stfd real-tn nfp offset))
          (let ((imag-tn (complex-double-reg-imag-tn x)))
-           (inst stfd imag-tn nfp (+ offset (* 2 n-word-bytes)))))))))
+           (inst stfd imag-tn nfp (+ offset 8))))))))
 (define-move-vop move-complex-double-float-arg :move-arg
   (complex-double-reg descriptor-reg) (complex-double-reg))
 
@@ -396,8 +434,16 @@
   (frob abs/single-float fabs abs single-reg single-float)
   (frob abs/double-float fabs abs double-reg double-float)
   (frob %negate/single-float fneg %negate single-reg single-float)
-  (frob %negate/double-float fneg %negate double-reg double-float))
+  (frob %negate/double-float fneg %negate double-reg double-float)
+  #+64-bit (frob sqrt/single-float fsqrts %sqrtf single-reg single-float)
+  #+64-bit (frob sqrt/double-float fsqrt %sqrt double-reg double-float))
 
+#+64-bit
+(deftransform %sqrt ((x) * * :vop t)
+  (memq :fsqrt *backend-subfeatures*))
+#+64-bit
+(deftransform %sqrtf ((x) * * :vop t)
+  (memq :fsqrt *backend-subfeatures*))
 
 ;;;; Comparison:
 
@@ -443,6 +489,7 @@
 
 ;;;; Conversion:
 
+#-64-bit
 (macrolet ((frob (name translate inst to-sc to-type)
              `(define-vop (,name)
                 (:args (x :scs (signed-reg)))
@@ -473,6 +520,31 @@
   (frob %single-float/signed %single-float fsubs single-reg single-float)
   (frob %double-float/signed %double-float fsub double-reg double-float))
 
+#+64-bit
+(macrolet ((frob (name translate to-sc to-type)
+             `(define-vop (,name)
+                (:args (x :scs (signed-reg)))
+                (:temporary (:scs (double-stack)) temp)
+                (:results (y :scs (,to-sc)))
+                (:arg-types signed-num)
+                (:result-types ,to-type)
+                (:note "inline float coercion")
+                (:translate ,translate)
+                (:vop-var vop)
+                (:save-p :compute-only)
+                (:generator 5
+                  (let ((disp (tn-byte-offset temp)))
+                    (inst std x (current-nfp-tn vop) disp)
+                    (inst lfd y (current-nfp-tn vop) disp)
+                    (note-this-location vop :internal-error)
+                    (inst fcfid y y)
+                    ,@(and (eq to-type 'single-float)
+                           `((inst frsp y y))))))))
+  (frob %single-float/signed %single-float single-reg single-float)
+  (frob %double-float/signed %double-float double-reg double-float))
+
+;;; 64-bit has no FCFIDU instructions
+#-64-bit
 (macrolet ((frob (name translate inst to-sc to-type)
             `(define-vop (,name)
                (:args (x :scs (unsigned-reg)))
@@ -534,14 +606,16 @@
                 (:generator 5
                   (note-this-location vop :internal-error)
                   (inst ,inst temp x)
-                  (inst stfd temp (current-nfp-tn vop)
-                        (tn-byte-offset stack-temp))
-                  (inst lwz y (current-nfp-tn vop)
-                        (+ 4 (tn-byte-offset stack-temp)))))))
-  (frob %unary-truncate/single-float single-reg single-float fctiwz)
-  (frob %unary-truncate/double-float double-reg double-float fctiwz)
-  (frob %unary-round single-reg single-float fctiw)
-  (frob %unary-round double-reg double-float fctiw))
+                  (let ((disp (tn-byte-offset stack-temp)))
+                    (inst stfd temp (current-nfp-tn vop) disp)
+                    #-64-bit (inst lwz y (current-nfp-tn vop) (+ disp 4))
+                    #+64-bit (inst ld y (current-nfp-tn vop) disp))))))
+  (frob %unary-truncate/single-float single-reg single-float
+        #-64-bit fctiwz #+64-bit fctidz)
+  (frob %unary-truncate/double-float double-reg double-float
+        #-64-bit fctiwz #+64-bit fctidz)
+  (frob %unary-round single-reg single-float #-64-bit fctiw #+64-bit fctid)
+  (frob %unary-round double-reg double-float #-64-bit fctiw #+64-bit fctid))
 
 (define-vop (make-single-float)
   (:args (bits :scs (signed-reg) :target res
@@ -559,25 +633,20 @@
       (signed-reg
        (sc-case res
          (single-reg
-          (inst stw bits (current-nfp-tn vop)
-                (tn-byte-offset stack-temp))
-          (inst lfs res (current-nfp-tn vop)
-                (tn-byte-offset stack-temp)))
+          (inst stw bits (current-nfp-tn vop) (tn-byte-offset stack-temp))
+          (inst lfs res (current-nfp-tn vop) (tn-byte-offset stack-temp)))
          (single-stack
-          (inst stw bits (current-nfp-tn vop)
-                (tn-byte-offset res)))))
+          (inst stw bits (current-nfp-tn vop) (tn-byte-offset res)))))
       (signed-stack
        (sc-case res
          (single-reg
-          (inst lfs res (current-nfp-tn vop)
-                (tn-byte-offset bits)))
+          (inst lfs res (current-nfp-tn vop) (tn-byte-offset bits)))
          (single-stack
           (unless (location= bits res)
-            (inst lwz temp (current-nfp-tn vop)
-                  (tn-byte-offset bits))
-            (inst stw temp (current-nfp-tn vop)
-                  (tn-byte-offset res)))))))))
+            (inst lwz temp (current-nfp-tn vop) (tn-byte-offset bits))
+            (inst stw temp (current-nfp-tn vop) (tn-byte-offset res)))))))))
 
+#-64-bit
 (define-vop (make-double-float)
   (:args (hi-bits :scs (signed-reg))
          (lo-bits :scs (unsigned-reg)))
@@ -600,6 +669,36 @@
       (inst lfd res (current-nfp-tn vop)
             (tn-byte-offset temp)))))
 
+#+64-bit
+(define-vop (make-double-float)
+  (:args (bits :scs (signed-reg) :target res
+               :load-if (not (sc-is bits signed-stack))))
+  (:results (res :scs (double-reg)
+                 :load-if (not (sc-is res double-stack))))
+  (:temporary (:scs (signed-reg) :from (:argument 0) :to (:result 0)) temp)
+  (:temporary (:scs (signed-stack)) stack-temp)
+  (:arg-types signed-num)
+  (:result-types double-float)
+  (:translate %make-double-float)
+  (:vop-var vop)
+  (:generator 4
+    (sc-case bits
+      (signed-reg
+       (sc-case res
+         (double-reg
+          (inst std bits (current-nfp-tn vop) (tn-byte-offset stack-temp))
+          (inst lfd res (current-nfp-tn vop) (tn-byte-offset stack-temp)))
+         (double-stack
+          (inst std bits (current-nfp-tn vop) (tn-byte-offset res)))))
+      (signed-stack
+       (sc-case res
+         (double-reg
+          (inst lfd res (current-nfp-tn vop) (tn-byte-offset bits)))
+         (double-stack
+          (unless (location= bits res)
+            (inst ld temp (current-nfp-tn vop) (tn-byte-offset bits))
+            (inst std temp (current-nfp-tn vop) (tn-byte-offset res)))))))))
+
 (define-vop (single-float-bits)
   (:args (float :scs (single-reg)
                 :load-if (not (and (sc-is bits signed-reg)
@@ -617,19 +716,17 @@
       (signed-reg
        (sc-case float
          (single-reg
-          (inst stfs float (current-nfp-tn vop)
-                (tn-byte-offset stack-temp))
-          (inst lwz bits (current-nfp-tn vop)
-                (tn-byte-offset stack-temp)))
+          (inst stfs float (current-nfp-tn vop) (tn-byte-offset stack-temp))
+          (inst #-64-bit lwz #+64-bit lwa bits (current-nfp-tn vop) (tn-byte-offset stack-temp)))
          (single-stack
-          (inst lwz bits (current-nfp-tn vop)
-                (tn-byte-offset float)))
+          (inst #-64-bit lwz #+64-bit lwa bits (current-nfp-tn vop) (tn-byte-offset float)))
+         #-64-bit
          (descriptor-reg
           (loadw bits float single-float-value-slot other-pointer-lowtag))))
       (signed-stack
-       (inst stfs float (current-nfp-tn vop)
-                (tn-byte-offset bits))))))
+       (inst stfs float (current-nfp-tn vop) (tn-byte-offset bits))))))
 
+#-64-bit
 (define-vop (double-float-high-bits)
   (:args (float :scs (double-reg descriptor-reg)
                 :load-if (not (sc-is float double-stack))))
@@ -640,19 +737,41 @@
   (:translate double-float-high-bits)
   (:vop-var vop)
   (:generator 5
-    (sc-case float
-      (double-reg
+      (sc-case float
+       (double-reg
         (inst stfd float (current-nfp-tn vop)
               (tn-byte-offset stack-temp))
         (inst lwz hi-bits (current-nfp-tn vop)
               (tn-byte-offset stack-temp)))
-      (double-stack
+       (double-stack
         (inst lwz hi-bits (current-nfp-tn vop)
               (tn-byte-offset float)))
-      (descriptor-reg
+       (descriptor-reg
         (loadw hi-bits float double-float-value-slot
                other-pointer-lowtag)))))
 
+#+64-bit
+(define-vop (double-float-bits)
+  (:args (float :scs (double-reg descriptor-reg double-stack)))
+  (:results (bits :scs (signed-reg)))
+  (:temporary (:scs (double-stack)) stack-temp)
+  (:arg-types double-float)
+  (:result-types signed-num)
+  (:translate double-float-bits)
+  (:vop-var vop)
+  (:generator 5
+    (let ((base (current-nfp-tn vop))
+          (disp (tn-byte-offset stack-temp)))
+      (sc-case float
+       (double-reg
+        (inst stfd float base disp)
+        (inst ld bits base disp))
+       (double-stack
+        (inst ld bits (current-nfp-tn vop) (tn-byte-offset float)))
+       (descriptor-reg
+        (loadw bits float double-float-value-slot other-pointer-lowtag))))))
+
+#-64-bit
 (define-vop (double-float-low-bits)
   (:args (float :scs (double-reg descriptor-reg)
                 :load-if (not (sc-is float double-stack))))
@@ -675,6 +794,17 @@
       (descriptor-reg
         (loadw lo-bits float (1+ double-float-value-slot)
                other-pointer-lowtag)))))
+
+;;; Keep endianess issues out of the picture by manipulating bits in lisp.
+#+64-bit
+(define-source-transform make-double-float (hi lo)
+  `(%make-double-float (logior (ash ,hi 32) ,lo)))
+#+64-bit
+(define-source-transform double-float-high-bits (x)
+  `(ash (double-float-bits ,x) -32))
+#+64-bit
+(define-source-transform double-float-low-bits (x)
+  `(ldb (byte 32 0) (double-float-bits ,x)))
 
 ;;;; Float mode hackery:
 
@@ -694,7 +824,8 @@
     (let ((nfp (current-nfp-tn vop)))
       (inst mffs fp-temp)
       (inst stfd fp-temp nfp (* n-word-bytes (tn-offset temp)))
-      (loadw res nfp (1+ (tn-offset temp))))))
+      ;; the low word
+      (loadw res nfp (+ (tn-offset temp) #-64-bit 1)))))
 
 (define-vop (set-floating-point-modes)
   (:args (new :scs (unsigned-reg) :target res))
@@ -707,7 +838,7 @@
   (:vop-var vop)
   (:generator 3
     (let ((nfp (current-nfp-tn vop)))
-      (storew new nfp (1+ (tn-offset temp)))
+      (storew new nfp (+ (tn-offset temp) #-64-bit 1)) ; the low word
       (inst lfd fp-temp nfp (* n-word-bytes (tn-offset temp)))
       (inst mtfsf 255 fp-temp)
       (move res new))))
@@ -767,70 +898,34 @@
              (offset (tn-byte-offset r)))
          (unless (location= real r)
            (inst stfd real nfp offset))
-         (inst stfd imag nfp (+ offset (* 2 n-word-bytes))))))))
+         (inst stfd imag nfp (+ offset 8)))))))
 
-
-(define-vop (complex-single-float-value)
-  (:args (x :scs (complex-single-reg) :target r
-            :load-if (not (sc-is x complex-single-stack))))
-  (:arg-types complex-single-float)
-  (:results (r :scs (single-reg)))
-  (:result-types single-float)
-  (:variant-vars slot)
-  (:vop-var vop)
-  (:generator 3
-    (sc-case x
-      (complex-single-reg
-       (let ((value-tn (ecase slot
-                         (:real (complex-single-reg-real-tn x))
-                         (:imag (complex-single-reg-imag-tn x)))))
-         (unless (location= value-tn r)
-           (inst fmr r value-tn))))
-      (complex-single-stack
-       (inst lfs r (current-nfp-tn vop) (* (+ (ecase slot (:real 0) (:imag 1))
-                                              (tn-offset x))
-                                           n-word-bytes))))))
-
-(define-vop (realpart/complex-single-float complex-single-float-value)
-  (:translate realpart)
-  (:note "complex single float realpart")
-  (:variant :real))
-
-(define-vop (imagpart/complex-single-float complex-single-float-value)
-  (:translate imagpart)
-  (:note "complex single float imagpart")
-  (:variant :imag))
-
-(define-vop (complex-double-float-value)
-  (:args (x :scs (complex-double-reg) :target r
-            :load-if (not (sc-is x complex-double-stack))))
-  (:arg-types complex-double-float)
-  (:results (r :scs (double-reg)))
-  (:result-types double-float)
-  (:variant-vars slot)
-  (:vop-var vop)
-  (:generator 3
-    (sc-case x
-      (complex-double-reg
-       (let ((value-tn (ecase slot
-                         (:real (complex-double-reg-real-tn x))
-                         (:imag (complex-double-reg-imag-tn x)))))
-         (unless (location= value-tn r)
-           (inst fmr r value-tn))))
-      (complex-double-stack
-       (inst lfd r (current-nfp-tn vop) (* (+ (ecase slot (:real 0) (:imag 2))
-                                              (tn-offset x))
-                                           n-word-bytes))))))
-
-(define-vop (realpart/complex-double-float complex-double-float-value)
-  (:translate realpart)
-  (:note "complex double float realpart")
-  (:variant :real))
-
-(define-vop (imagpart/complex-double-float complex-double-float-value)
-  (:translate imagpart)
-  (:note "complex double float imagpart")
-  (:variant :imag))
+(macrolet ((def (part fmt byte-offset inst
+                      &aux (name (symbolicate part "PART"))
+                           (arg-reg-sc (symbolicate "COMPLEX-" fmt "-REG"))
+                           (arg-stack-sc (symbolicate "COMPLEX-" fmt "-STACK")))
+             `(define-vop (,(symbolicate name "/COMPLEX-" fmt "-FLOAT"))
+                (:args (x :scs (,arg-reg-sc) :target r
+                          :load-if (not (sc-is x ,arg-stack-sc))))
+                (:arg-types ,(symbolicate "COMPLEX-" fmt "-FLOAT"))
+                (:results (r :scs (,(symbolicate fmt "-REG"))))
+                (:result-types ,(symbolicate fmt "-FLOAT"))
+                (:vop-var vop)
+                (:translate ,name)
+                (:note ,(format nil "complex ~(~a~) float ~(~a~)" fmt name))
+                (:generator 3
+                  (sc-case x
+                    (,arg-reg-sc
+                     (let ((value-tn (,(symbolicate "COMPLEX-" fmt "-REG-" part "-TN") x)))
+                       (unless (location= value-tn r)
+                         (inst fmr r value-tn))))
+                    (,arg-stack-sc
+                     (inst ,inst r (current-nfp-tn vop)
+                           (+ (tn-byte-offset x) ,byte-offset))))))))
+  (def real single 0 lfs)
+  (def imag single n-word-bytes lfs)
+  (def real double 0 lfd)
+  (def imag double 8 lfd))
 
 ;; This vop and the next are intended to be used only for moving a
 ;; float to an integer arg location (register or stack) for C callout.
@@ -893,4 +988,3 @@
                 (tn-byte-offset stack-temp))
           (inst stw temp nsp-tn
                 (tn-byte-offset bits))))))))
-

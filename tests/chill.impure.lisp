@@ -28,21 +28,17 @@
            (return)))))))
 
 (with-test (:name (:chill :read-xc-files))
-  (flet ((try-replacing (stem this that)
-           (let ((position (search this stem)))
-             (when position
-               (concatenate 'string
-                            (subseq stem 0 (1+ position))
-                            (string-downcase that)
-                            (subseq stem (+ position (length this) -1)))))))
-    (let ((xc-stems-and-flags (car *build-order-data*)))
-      (dolist (stem-and-flags xc-stems-and-flags)
-        (unless (member :not-target (cdr stem-and-flags))
-          (let* ((stem (car stem-and-flags))
-                 (name (or (try-replacing stem "/{arch}/" (sb-cold::target-platform-keyword))
-                           (try-replacing stem "/asm-target/" (sb-cold::backend-assembler-target-name))
-                           stem)))
-            (read-file name)))))))
+  (let ((xc-stems-and-flags (car *build-order-data*)))
+    (dolist (stem-and-flags xc-stems-and-flags)
+      (unless (member :not-target (cdr stem-and-flags))
+        (let* ((stem (car stem-and-flags))
+               (position (search "/{arch}/" stem)))
+          (read-file (if position
+                         (concatenate 'string
+                                      (subseq stem 0 (1+ position))
+                                      (string-downcase (sb-cold::target-backend-name))
+                                      (subseq stem (+ position (length "/{arch}"))))
+                         stem)))))))
 
 (with-test (:name (:chill :read-target-2-files))
   (let ((target-2-stems-lists (cdr *build-order-data*)))

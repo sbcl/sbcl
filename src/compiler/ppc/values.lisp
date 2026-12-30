@@ -24,14 +24,14 @@
   (:generator 1
     (inst mr dest last-nipped-ptr)
     (inst mr src last-preserved-ptr)
-    (inst cmplw csp-tn src)
+    (inst cmpln csp-tn src)
     (inst ble DONE)
     LOOP
     (loadw temp src)
     (inst addi dest dest n-word-bytes)
     (inst addi src src n-word-bytes)
     (storew temp dest -1)
-    (inst cmplw csp-tn src)
+    (inst cmpln csp-tn src)
     (inst bgt LOOP)
     DONE
     (inst mr csp-tn dest)
@@ -94,25 +94,22 @@
   (:vop-var vop)
   (:save-p :compute-only)
   (:generator 0
-    (let ((loop (gen-label))
-          (done (gen-label)))
+    (move list arg)
+    (move start csp-tn)
 
-      (move list arg)
-      (move start csp-tn)
+    LOOP
+    (inst cmpn list null-tn)
+    (loadw temp list cons-car-slot list-pointer-lowtag)
+    (inst beq done)
+    (loadw list list cons-cdr-slot list-pointer-lowtag)
+    (inst addi csp-tn csp-tn n-word-bytes)
+    (storew temp csp-tn -1)
+    (test-type list ndescr loop nil (list-pointer-lowtag))
+    (cerror-call vop 'bogus-arg-to-values-list-error list)
 
-      (emit-label loop)
-      (inst cmpw list null-tn)
-      (loadw temp list cons-car-slot list-pointer-lowtag)
-      (inst beq done)
-      (loadw list list cons-cdr-slot list-pointer-lowtag)
-      (inst addi csp-tn csp-tn n-word-bytes)
-      (storew temp csp-tn -1)
-      (test-type list ndescr loop nil (list-pointer-lowtag))
-      (cerror-call vop 'bogus-arg-to-values-list-error list)
-
-      (emit-label done)
-      (inst sub count csp-tn start))))
-
+    DONE
+    (inst sub count csp-tn start)
+    (word-offset-to-fixnum count)))
 
 ;;; Copy the more arg block to the top of the stack so we can use them
 ;;; as function arguments.
@@ -133,12 +130,13 @@
     (inst mr start csp-tn)
     (inst beq done)
     (inst mr dst csp-tn)
-    (inst add csp-tn csp-tn count)
-    (inst mr i count)
+    (let ((delta (word-offset count)))
+      (inst add csp-tn csp-tn delta)
+      (inst mr i delta))
     LOOP
-    (inst cmpwi i 4)
-    (inst subi i i 4)
-    (inst lwzx temp src i)
-    (inst stwx temp dst i)
+    (inst cmpni i n-word-bytes)
+    (inst subi i i n-word-bytes)
+    (inst lnx temp src i)
+    (inst stnx temp dst i)
     (inst bne loop)
     DONE))

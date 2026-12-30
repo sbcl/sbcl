@@ -24,17 +24,20 @@
 #+nil (defconstant sb-assem:+assem-max-locations+ 70)
 
 (defconstant sb-fasl:+backend-fasl-file-implementation+ :ppc)
-  ;; On Linux, the ABI specifies the page size to be 4k-64k, use the
-  ;; maximum of that range. FIXME: it'd be great if somebody would
-  ;; find out whether using exact multiples of the page size actually
-  ;; matters in the few places where that's done, or whether we could
-  ;; just use 4k everywhere.
-(defconstant +backend-page-bytes+ #+linux 65536 #-linux 4096)
+;; On Linux, the ABI specifies the page size to be 4k-64k, use the
+;; maximum of that range. FIXME: it'd be great if somebody would
+;; find out whether using exact multiples of the page size actually
+;; matters in the few places where that's done, or whether we could
+;; just use 4k everywhere.
+(defconstant +backend-page-bytes+
+  #+(or 64-bit linux) 65536
+  #-(or 64-bit linux) 4096)
 
-;;; The size in bytes of GENCGC cards, i.e. the granularity at which
-;;; writes to old generations are logged.  With mprotect-based write
-;;; barriers, this must be a multiple of the OS page size.
+;;; The size in bytes of GENCGC pages, i.e. the granularity at which
+;;; threads claim memory from the global heap.
 (defconstant gencgc-page-bytes +backend-page-bytes+)
+;;; Granularity at which writes to old generations are logged.
+#+64-bit (defconstant cards-per-page 32)
 ;;; The minimum size of new allocation regions.  While it doesn't
 ;;; currently make a lot of sense to have a card size lower than
 ;;; the alloc granularity, it will, once we are smarter about finding
@@ -42,11 +45,13 @@
 (defconstant gencgc-alloc-granularity 0)
 
 ;;; number of bits per word where a word holds one lisp descriptor
-(defconstant n-word-bits 32)
+;;; number of bits per word where a word holds one lisp descriptor
+(defconstant n-word-bits #-64-bit 32 #+64-bit 64)
 
 ;;; the natural width of a machine word (as seen in e.g. register width,
 ;;; address space)
-(defconstant n-machine-word-bits 32)
+;;; address space)
+(defconstant n-machine-word-bits #-64-bit 32 #+64-bit 64)
 
 (defconstant float-inexact-trap-bit (ash 1 0))
 (defconstant float-divide-by-zero-trap-bit (ash 1 1))
@@ -76,6 +81,7 @@
 (defconstant-eqx float-sticky-bits (byte 5 25) #'equalp)
 (defconstant-eqx float-traps-byte (byte 5 3) #'equalp)
 (defconstant-eqx float-exceptions-byte (byte 5 25) #'equalp)      ; cexc
+#+64-bit (defconstant-eqx float-invalid-byte (byte 6 19) #'equalp)
 
 (defconstant float-fast-bit 2)         ; Non-IEEE mode
 
@@ -83,15 +89,20 @@
 ;;;; Where to put the different spaces.
 
 (gc-space-setup #x04000000
-                     :read-only-space-size 0
-                     :dynamic-space-start
-                     #+linux   #x4f000000
-                     #+netbsd  #x4f000000
-                     #+openbsd #x4f000000
-                     #+darwin  #x10000000)
+                              :read-only-space-size 0
+                              :dynamic-space-start
+                              #+64-bit #x1000000000
+                              #+(and (not 64-bit) darwin) #x10000000
+                              #-(or 64-bit darwin) #x4f000000)
 
 (defconstant alien-linkage-table-growth-direction :up)
-(defconstant alien-linkage-table-entry-size 16)
+(defconstant alien-linkage-table-growth-direction :up)
+;; ELFv2 uses a 7-instruction inline jump (28 bytes); the ELFv1 ABI uses
+;; a 3-word function descriptor (24 bytes).
+(defconstant alien-linkage-table-entry-size
+  #-64-bit 16
+  #+(and 64-bit (not ppc64-elfv1)) 28
+  #+ppc64-elfv1 24)
 
 
 (defenum (:start 8)
@@ -118,5 +129,12 @@
   #'equalp)
 
 (defconstant-eqx +static-fdefns+
-    `#(two-arg-<= two-arg->= ,@common-static-fdefns)
+  ;; I really don't understand the need for static-fdefns, since it has only to do
+  ;; with a slightly differenet way of looking up the fdefn; however ltn decides
+  ;; whether to warn or not about "recursion in known fun" based on whether the
+  ;; fdefn is static, which isn't expressing exactly the right notion.
+    `#(two-arg-<= two-arg->= #+64-bit %negate ,@common-static-fdefns)
   #'equalp)
+
+#+(and 64-bit sb-xc-host)
+(defparameter lisp-linkage-space-addr #x1500000000) ; arbitrary

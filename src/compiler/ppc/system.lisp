@@ -19,7 +19,10 @@
   (:results (res :scs (any-reg)))
   (:result-types positive-fixnum)
   (:generator 1
-    (inst rlwinm res arg 0 1 29)))
+    #-64-bit (inst rlwinm res arg 0 1 29)
+    #+64-bit
+    (progn (inst clrrdi res arg n-fixnum-tag-bits) ; clear rightmost 3 bits
+           (inst rldicl res res 0 29)))) ; clear left 29 = (- 64 32 n-fixnum-tag-bits)
 
 (define-vop (widetag-of)
   (:translate widetag-of)
@@ -55,6 +58,21 @@
 
     DONE))
 
+#+64-bit
+(define-vop (layout-depthoid)
+  (:translate layout-depthoid)
+  (:args (object :scs (descriptor-reg)))
+  (:results (res :scs (any-reg)))
+  (:result-types fixnum)
+  (:temporary (:scs (non-descriptor-reg)) temp)
+  (:generator 1
+    (inst lr temp (- (+ #+little-endian 4
+                        (ash (+ instance-slots-offset
+                                (get-dsd-index layout sb-kernel::flags))
+                             word-shift))
+                     instance-pointer-lowtag))
+    (inst lwax res object temp)))
+
 (define-vop ()
   (:translate sb-c::%structure-is-a)
   (:args (x :scs (descriptor-reg)))
@@ -62,15 +80,16 @@
   (:conditional)
   ;; "extra" info in conditional vops follows the 2 super-magical info args
   (:info target not-p test-layout)
-  (:temporary (:scs (non-descriptor-reg)) this-id that-id)
+  (:temporary (:scs (non-descriptor-reg)) this-id #-64-bit that-id)
   (:generator 4
-    (inst lwz this-id x (layout-id-offset test-layout))
-    (let ((test-id (ensure-layout-id-fixup-or-imm test-layout)))
+    (inst #-64-bit lwz #+64-bit lwa this-id x (layout-id-offset test-layout))
+    (let ((test-id (ensure-layout-id-fixup-or-imm test-layout))
+          #+64-bit (that-id temp-reg-tn))
       ;; When compiling to memory prefer to use the 'cmpwi' instruction if TEST-ID is encodable
       (cond ((typep test-id '(signed-byte 16))
              (inst cmpwi this-id test-id))
             (t
-             (inst lwz that-id code-tn
+             (inst #-64-bit lwz #+64-bit lwa that-id code-tn
                    (register-inline-constant `(:layout-id . ,test-layout) :word))
              (inst cmpw this-id that-id))))
     (inst b? (if not-p :ne :eq) target)))
@@ -98,21 +117,23 @@
   (:result-types positive-fixnum)
   (:generator 6
     (loadw res x 0 other-pointer-lowtag)
-    (inst srwi res res n-widetag-bits)))
+    (inst srni res res n-widetag-bits)))
 
 (define-vop (set-header-data)
   (:translate set-header-data)
   (:args (x :scs (descriptor-reg))
-         (data :scs (any-reg immediate zero)))
+         (data :scs (any-reg #-64-bit immediate #-64-bit zero)))
   (:arg-types * positive-fixnum)
   (:temporary (:scs (non-descriptor-reg)) t1 t2)
   (:generator 6
-    (loadw t1 x 0 other-pointer-lowtag)
-    (inst andi. t1 t1 widetag-mask)
+    #-64-bit (loadw t1 x 0 other-pointer-lowtag)
+    #-64-bit (inst andi. t1 t1 widetag-mask)
+    #+64-bit (load-type t1 x (- other-pointer-lowtag))
     (sc-case data
       (any-reg
-       (inst slwi t2 data (- n-widetag-bits n-fixnum-tag-bits))
+    (inst slni t2 data (- n-widetag-bits n-fixnum-tag-bits))
        (inst or t1 t1 t2))
+      #-64-bit
       (immediate
        (let ((val (ash (tn-value data) n-widetag-bits)))
          (cond ((typep val '(unsigned-byte 16))
@@ -120,9 +141,19 @@
                (t
                 (inst lr t2 val)
                 (inst or t1 t1 t2)))))
+      #-64-bit
       (zero))
     (storew t1 x 0 other-pointer-lowtag)))
 
+#+64-bit
+(define-vop (%closure-fun)
+  (:translate %closure-fun)
+  (:args (function :scs (descriptor-reg)))
+  (:results (result :scs (descriptor-reg)))
+  (:generator 3
+    ;; Compute tagged pointer to simple-fun underlying this closure
+    (loadw result function closure-fun-slot fun-pointer-lowtag)
+    (inst subi result result (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag))))
 
 ;;;; Allocation
 
@@ -150,10 +181,13 @@
   (:results (sap :scs (sap-reg)))
   (:result-types system-area-pointer)
   (:generator 10
-    (loadw ndescr code code-boxed-size-slot other-pointer-lowtag)
+    (inst lwz ndescr code
+          (- (+ (ash code-boxed-size-slot word-shift) #+(and 64-bit big-endian) 4)
+             other-pointer-lowtag))
     (inst subi ndescr ndescr other-pointer-lowtag)
     (inst add sap code ndescr)))
 
+#-64-bit
 (define-vop (code-trailer-ref)
   (:translate code-trailer-ref)
   (:args (code :scs (descriptor-reg) :to (:result 0))
@@ -177,7 +211,9 @@
   (:results (func :scs (descriptor-reg)))
   (:temporary (:scs (non-descriptor-reg)) ndescr)
   (:generator 10
-    (loadw ndescr code code-boxed-size-slot other-pointer-lowtag)
+    (inst lwz ndescr code
+          (- (+ (ash code-boxed-size-slot word-shift) #+(and 64-bit big-endian) 4)
+             other-pointer-lowtag))
     (inst add ndescr ndescr offset)
     (inst addi ndescr ndescr (- fun-pointer-lowtag other-pointer-lowtag))
     (inst add func code ndescr)))
@@ -201,8 +237,8 @@
   (:args (n :scs (signed-reg) :target sap))
   (:arg-types signed-num)
   (:generator 2
-    (inst slwi n n word-shift)
-    (inst lwzx sap thread-base-tn n)))
+    (inst slni n n word-shift)
+    (inst lnx sap thread-base-tn n)))
 
 (define-vop (halt)
   (:generator 1
@@ -260,6 +296,7 @@
    ;; has been determined.
    (inst store-coverage-mark index tmp)))
 
+#-64-bit
 (define-vop ()
   (:translate sb-lockless:get-next)
   (:args (node :scs (descriptor-reg)))

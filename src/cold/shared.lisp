@@ -550,18 +550,14 @@
              (,flags (rest ,stem-and-flags)))
          ,@body))))
 
-;;; Given a STEM, remap the path components "/{arch}/" and "/asm-target/"
-;;; to suitable directories.
+;;; Given a STEM, remap the path component "/{arch}/" to the backend's directory.
 (defun stem-remap-target (stem)
-  (flet ((try-replacing (this that)
-           (let ((position (search this stem)))
-             (when position
-               (concatenate 'string
-                            (subseq stem 0 (1+ position))
-                            (string-downcase that)
-                            (subseq stem (+ position (length this) -1)))))))
-    (or (try-replacing "/{arch}/" (target-platform-keyword))
-        (try-replacing "/asm-target/" (backend-assembler-target-name))
+  (let ((position (search "/{arch}/" stem)))
+    (if position
+        (concatenate 'string
+                     (subseq stem 0 (1+ position))
+                     (string-downcase (target-backend-name))
+                     (subseq stem (+ position (length "/{arch}"))))
         stem)))
 (compile 'stem-remap-target)
 

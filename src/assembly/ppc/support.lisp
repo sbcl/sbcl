@@ -31,17 +31,21 @@
                 (cur-nfp (current-nfp-tn ,vop)))
             (when cur-nfp
               (store-stack-tn ,nfp-save cur-nfp))
+            #-64-bit
             (inst compute-lra-from-code ,lra code-tn lra-label ,temp)
             (note-next-instruction ,vop :assembly-call-site)
             (load-asm-rtn-addr ,jump ',name)
+            #+64-bit (emit-alignment 3 :long-nop)
             (inst mtlr ,jump)
             (inst blrl)
             (emit-label lra-label)
             (note-this-location ,vop :assembly-return)
+            #-64-bit
             (without-scheduling ()
               (move csp-tn ocfp-tn)
               (inst nop))
-            (inst compute-code-from-lip code-tn lra-tn lra-label ,temp)
+            (inst compute-code-from-lip code-tn ,lra lra-label ,temp)
+            #+64-bit (inst isel csp-tn csp-tn ocfp-tn :eq)
             (when cur-nfp
               (load-stack-tn cur-nfp ,nfp-save))))
         `((:temporary (:scs (non-descriptor-reg) :from (:eval 0) :to (:eval 1))
@@ -59,8 +63,5 @@
     (:raw
      `((inst blr)))
     (:full-call
-     `((inst mflr (make-random-tn (sc-or-lose 'descriptor-reg) lra-offset))
-       (lisp-return (make-random-tn (sc-or-lose 'descriptor-reg) lra-offset)
-                    (make-random-tn (sc-or-lose 'any-reg) lip-offset)
-                    :offset 2)))
+     `((lisp-return lra-tn :mtlr nil)))
     (:none)))

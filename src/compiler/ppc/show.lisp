@@ -2,7 +2,6 @@
 
 (in-package "SB-VM")
 
-
 (define-vop (print)
   (:args (object :scs (descriptor-reg any-reg) :target nl0))
   (:results (result :scs (descriptor-reg)))
@@ -18,8 +17,9 @@
         (store-stack-tn nfp-save cur-nfp))
       (move nl0 object)
       (load-asm-rtn-addr temp 'call-into-c)
-      (inst mtctr temp)
       (inst lr cfunc (make-fixup "debug_print" :foreign))
+      #+64-bit (emit-alignment 3 :long-nop)
+      (inst mtctr temp)
       (inst bctrl)
       (when cur-nfp
         (load-stack-tn cur-nfp nfp-save))

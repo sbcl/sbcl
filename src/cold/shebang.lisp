@@ -43,15 +43,16 @@
     (and (eq (endianness sb-xc:*features*) (endianness cl:*features*))
          (= (wordsize sb-xc:*features*) (wordsize cl:*features*)))))
 
-;;; Not necessarily the logical place to define BACKEND-ASM-PACKAGE-NAME,
-;;; but a convenient one.
-(defun backend-assembler-target-name ()
+;;; What the backend's directories are named after
+(defun target-backend-name ()
   (let ((keyword (target-platform-keyword)))
     (case keyword
-      (:ppc :ppc64)
+      (:ppc64 :ppc)
       (t keyword))))
+;;; Not necessarily the logical place to define BACKEND-ASM-PACKAGE-NAME,
+;;; but a convenient one.
 (defun backend-asm-package-name ()
-  (concatenate 'string "SB-" (string (backend-assembler-target-name)) "-ASM"))
+  (concatenate 'string "SB-" (string (target-backend-name)) "-ASM"))
 
 ;;; Like the real FEATUREP but using SB-XC:*FEATURES* instead of CL:*FEATURES*
 (defun target-featurep (feature)

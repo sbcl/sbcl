@@ -31,11 +31,12 @@
   (:args (index :scs (signed-reg unsigned-reg any-reg)
                 :target offset))
   (:info targets otherwise min max)
-  (:temporary (:sc unsigned-reg) temp)
+  #-64-bit (:temporary (:sc unsigned-reg) temp)
   (:temporary (:sc any-reg :from (:argument 0)) offset)
   (:temporary (:sc any-reg :offset lip-offset) lip)
   (:generator 0
-    (let ((fixnump (sc-is index any-reg)))
+    (let (#+64-bit (temp temp-reg-tn)
+          (fixnump (sc-is index any-reg)))
       (flet ((fix (x)
                (if fixnump
                    (fixnumize x)
@@ -51,23 +52,23 @@
         (when otherwise
           (let ((diff (fix (- max min))))
             (cond ((typep diff '(signed-byte 16))
-                   (inst cmplwi index diff))
+                   (inst cmplni index diff))
                   (t
                    (inst lr temp diff)
-                   (inst cmplw index temp))))
+                   (inst cmpln index temp))))
           (inst b? :gt otherwise))
         (cond (fixnump
                (let ((s (- word-shift n-fixnum-tag-bits)))
                  (unless (zerop s)
-                   (inst slwi offset index s)
+                   (inst slni offset index s)
                    (setf index offset))))
               (t
-               (inst slwi offset index word-shift)
+               (inst slni offset index word-shift)
                (setf index offset)))
 
         (let ((table-label (register-inline-constant targets :jump-table)))
           (inst addi offset index (make-fixup nil :code-object table-label))
-          (inst lwzx lip code-tn offset)
+          (inst lnx lip code-tn offset)
           (inst mtctr lip)
           (inst bctr))))))
 
@@ -79,13 +80,13 @@
 ;;;; Conditional VOPs:
 
 (define-vop (if-eq)
-  (:args (x :scs (any-reg descriptor-reg zero null))
-         (y :scs (any-reg descriptor-reg zero null)))
+  (:args (x :scs (any-reg descriptor-reg #-64-bit zero null))
+         (y :scs (any-reg descriptor-reg #-64-bit zero null)))
   (:conditional)
   (:info target not-p)
   (:translate eq)
   (:generator 6
-    (inst cmpw x y)
+    (inst cmpn x y)
     (inst b? (if not-p :ne :eq) target)))
 
 ;;; Compare words without making bignums of them.

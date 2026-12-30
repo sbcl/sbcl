@@ -17,12 +17,43 @@
 ;;; restrictive).  On linux, two words are reserved for the stack
 ;;; backlink and saved LR (see SB-VM::NUMBER-STACK-DISPLACEMENT).
 
-(defconstant +stack-alignment-bytes+
+;;; ELFv2 (2.2.2.1): "The stack pointer (stored in r1) shall maintain
+;;; quadword alignment."
+(defconstant +stack-alignment-mask+
   ;; Duh.  PPC Linux (and VxWorks) adhere to the EABI.
-  #-darwin 7
+  #-(or 64-bit darwin) 7
   ;; But Darwin doesn't
-  #+darwin 15)
+  #+(or 64-bit darwin) 15)
 
+#+64-bit
+(progn
+(defconstant +parameter-save-area-offset+ #-ppc64-elfv1 4 #+ppc64-elfv1 6)
+(defconstant +stack-frame-size+ (+ +parameter-save-area-offset+ 8))
+
+;;; Every argument has a doubleword in the parameter save area, even if
+;;; it's passed in a register.
+(defstruct arg-state
+  (doublewords 0)
+  (fpr-args 0))
+
+(defun next-doubleword (state)
+  (prog1 (arg-state-doublewords state)
+    (incf (arg-state-doublewords state))))
+
+(defun int-arg (state prim-type reg-sc stack-sc)
+  (let ((index (next-doubleword state)))
+    (if (< index 8)
+        (make-wired-tn* prim-type reg-sc (+ index nl0-offset))
+        (make-wired-tn* prim-type stack-sc (+ index +parameter-save-area-offset+)))))
+
+(defun float-arg (state prim-type reg-sc stack-sc)
+  (let ((index (next-doubleword state)))
+    (if (< (arg-state-fpr-args state) 13)
+        (make-wired-tn* prim-type reg-sc (incf (arg-state-fpr-args state)))
+        (make-wired-tn* prim-type stack-sc (+ index +parameter-save-area-offset+))))))
+
+#-64-bit
+(progn
 (defstruct arg-state
   (gpr-args 0)
   (fpr-args 0)
@@ -41,22 +72,48 @@
           (t
            (let ((frame-size (arg-state-stack-frame-size state)))
              (setf (arg-state-stack-frame-size state) (1+ frame-size))
-             (make-wired-tn* prim-type stack-sc frame-size))))))
+             (make-wired-tn* prim-type stack-sc frame-size)))))))
 
 (define-alien-type-method (integer :arg-tn) (type state)
   ;; A 64-bit integer goes in an aligned pair of registers or stack slots.
+  #-64-bit
   (when (= (alien-type-alignment type) 64)
     (setf (arg-state-gpr-args state) (align-up (arg-state-gpr-args state) 2))
     (when (= (arg-state-gpr-args state) 8)
       (setf (arg-state-stack-frame-size state)
             (align-up (arg-state-stack-frame-size state) 2))))
   (if (alien-integer-type-signed type)
-      (int-arg state 'signed-byte-32 signed-reg-sc-number signed-stack-sc-number)
-      (int-arg state 'unsigned-byte-32 unsigned-reg-sc-number unsigned-stack-sc-number)))
+      (int-arg state #-64-bit 'signed-byte-32 #+64-bit 'signed-byte-64
+               signed-reg-sc-number signed-stack-sc-number)
+      (int-arg state #-64-bit 'unsigned-byte-32 #+64-bit 'unsigned-byte-64
+               unsigned-reg-sc-number unsigned-stack-sc-number)))
 
 (define-alien-type-method (system-area-pointer :arg-tn) (type state)
   (declare (ignore type))
   (int-arg state 'system-area-pointer sap-reg-sc-number sap-stack-sc-number))
+
+;;; A single float on the stack is in the low half of its doubleword.
+#+(and 64-bit big-endian)
+(define-vop (store-single-float-arg)
+  (:args (x :scs (single-reg))
+         (nsp :scs (any-reg)))
+  (:info offset)
+  (:generator 1
+    (inst stfs x nsp offset)))
+#+64-bit
+(define-alien-type-method (single-float :arg-tn) (type state)
+  (declare (ignore type))
+  (let ((tn (float-arg state 'single-float single-reg-sc-number single-stack-sc-number)))
+    #+big-endian
+    (when (sc-is tn single-stack)
+      (let ((offset (+ (tn-byte-offset tn) 4)))
+        (setf tn (make-arg-tn-loader
+                  (list tn)
+                  (lambda (arg call block nsp)
+                    (sb-c::vop store-single-float-arg call block
+                               (sb-c::lvar-tn call block arg) nsp offset))
+                  offset))))
+    tn))
 
 ;;; The Linux/PPC 32bit ABI says:
 ;;;
@@ -68,7 +125,7 @@
 ;;;   Excess floats stored on the stack are stored as floats.
 ;;;
 ;;; We follow gcc.
-#-darwin
+#-(or 64-bit darwin)
 (define-alien-type-method (single-float :arg-tn) (type state)
   (declare (ignore type))
   (let* ((fprs (arg-state-fpr-args state)))
@@ -80,6 +137,11 @@
            (let* ((stack-offset (arg-state-stack-frame-size state)))
              (setf (arg-state-stack-frame-size state) (+ stack-offset 1))
              (make-wired-tn* 'single-float single-stack-sc-number stack-offset))))))
+
+#+64-bit
+(define-alien-type-method (double-float :arg-tn) (type state)
+  (declare (ignore type))
+  (float-arg state 'double-float double-reg-sc-number double-stack-sc-number))
 
 ;;; If a single-float arg has to go on the stack, it's promoted to
 ;;; double.  That way, C programs can get subtle rounding errors when
@@ -105,7 +167,7 @@
              (incf (arg-state-stack-frame-size state))
              (make-wired-tn* 'single-float single-stack-sc-number stack-offset))))))
 
-#-darwin
+#-(or 64-bit darwin)
 (define-alien-type-method (double-float :arg-tn) (type state)
   (declare (ignore type))
   (let* ((fprs (arg-state-fpr-args state)))
@@ -192,8 +254,10 @@
     (setf (result-state-num-results state) (1+ num-results))
     (multiple-value-bind (ptype reg-sc)
         (if (alien-integer-type-signed type)
-            (values 'signed-byte-32 signed-reg-sc-number)
-            (values 'unsigned-byte-32 unsigned-reg-sc-number))
+            (values #-64-bit 'signed-byte-32 #+64-bit 'signed-byte-64
+                    signed-reg-sc-number)
+            (values #-64-bit 'unsigned-byte-32 #+64-bit 'unsigned-byte-64
+                    unsigned-reg-sc-number))
       (make-wired-tn* ptype reg-sc (result-reg-offset num-results)))))
 
 (defun make-call-out-tns (type)
@@ -203,7 +267,18 @@
       (dolist (arg-type (alien-fun-type-arg-types type))
         (arg-tns (invoke-alien-type-method :arg-tn arg-type arg-state)))
       (values (make-wired-tn* 'positive-fixnum any-reg-sc-number nsp-offset)
+              #-64-bit
               (* (arg-state-stack-frame-size arg-state) n-word-bytes)
+              #+64-bit
+              (let ((size (+ +parameter-save-area-offset+
+                             (max 8 (arg-state-doublewords arg-state)))))
+                (cond #-ppc64-elfv1
+                      ((= size +stack-frame-size+)
+                       ;; no stack args
+                       0)
+                      (t
+                       ;; it's later added by alloc-number-stack-space
+                       (- (* size n-word-bytes) number-stack-displacement))))
               (arg-tns)
               (invoke-alien-type-method
                :result-tn
@@ -249,6 +324,7 @@
         (store-stack-tn nfp-save cur-nfp))
       (load-asm-rtn-addr temp 'call-into-c)
       (move cfunc function)
+      #+64-bit (emit-alignment 3 :long-nop)
       (inst mtctr temp)
       (inst bctrl)
       (when cur-nfp
@@ -261,18 +337,14 @@
   (:result-types system-area-pointer)
   (:temporary (:scs (unsigned-reg) :to (:result 0)) temp)
   (:generator 0
-    (unless (zerop amount)
-      ;; FIXME: I don't understand why we seem to be adding
-      ;; NUMBER-STACK-DISPLACEMENT twice here.  Weird.  -- CSR,
-      ;; 2003-08-20
-      (let ((delta (- (logandc2 (+ amount number-stack-displacement
-                                   +stack-alignment-bytes+)
-                                +stack-alignment-bytes+))))
-        (cond ((>= delta (ash -1 16))
-               (inst stwu nsp-tn nsp-tn delta))
-              (t
-               (inst lr temp delta)
-               (inst stwux  nsp-tn nsp-tn temp)))))
+    (let ((delta (- (logandc2 (+ amount number-stack-displacement
+                                 +stack-alignment-mask+)
+                              +stack-alignment-mask+))))
+      (cond ((typep delta '(signed-byte 16))
+             (inst stnu nsp-tn nsp-tn delta))
+            (t
+             (inst lr temp delta)
+             (inst stnux nsp-tn nsp-tn temp))))
     (unless (location= result nsp-tn)
       ;; They are only location= when the result tn was allocated by
       ;; make-call-out-tns above, which takes the number-stack-displacement
@@ -282,14 +354,13 @@
 (define-vop (dealloc-number-stack-space)
   (:info amount)
   (:generator 0
-    (unless (zerop amount)
-      (let ((delta (logandc2 (+ amount number-stack-displacement
-                                +stack-alignment-bytes+)
-                             +stack-alignment-bytes+)))
-        (cond ((< delta (ash 1 16))
-               (inst addi nsp-tn nsp-tn delta))
-              (t
-               (inst lwz nsp-tn nsp-tn 0)))))))
+    (let ((delta (logandc2 (+ amount number-stack-displacement
+                              +stack-alignment-mask+)
+                           +stack-alignment-mask+)))
+      (cond ((typep delta '(signed-byte 16))
+             (inst addi nsp-tn nsp-tn delta))
+            (t
+             (inst ln nsp-tn nsp-tn 0))))))
 
 ;;; Callbacks
 
@@ -310,12 +381,45 @@
 (defun assemble-callback-stub (segment index)
   (let ((fun (make-random-tn (sc-or-lose 'any-reg) 12)))
     (flet ((load-word (reg value)
+             ;; The LR macro would put a big constant in the code header.
              (inst lis reg (ldb (byte 16 16) value))
              (inst ori reg reg (ldb (byte 16 0) value))))
       (assemble (segment 'nil)
+        ;; The function descriptor, which FIXUP-CALLBACK-STUB fills in.
+        #+ppc64-elfv1 (dotimes (i 6) (inst nop))
         (load-word nargs-tn index)
         (load-word fun (+ (get-lisp-obj-address 'alien-callback-entry)
                           (- (ash symbol-value-slot word-shift) other-pointer-lowtag)))
         (loadw fun fun)
         (inst mtctr fun)
         (inst bctr)))))
+
+;;; The stub doesn't use the TOC or environment pointers of the descriptor.
+#+(and ppc64-elfv1 (not sb-xc-host))
+(defun fixup-callback-stub (vector)
+  (let ((sap (vector-sap vector)))
+    (setf (sap-ref-64 sap 0) (+ (sap-int sap) 24))))
+
+;;; For (CAS SAP-REF-{8,16,32})
+#+64-bit
+(defknown sign-extend ((signed-byte 64) t) fixnum
+    (foldable flushable movable))
+
+#+64-bit
+(define-vop (sign-extend)
+  (:translate sign-extend)
+  (:args (val :scs (signed-reg)))
+  (:arg-types signed-num (:constant fixnum))
+  (:info size)
+  (:results (res :scs (signed-reg)))
+  (:result-types fixnum)
+  (:generator 1
+    (inst* (ecase size (8 'extsb) (16 'extsh) (32 'extsw)) res val)))
+
+#+(and 64-bit (not sb-xc-host))
+(defun sign-extend (x size)
+  (declare (type (signed-byte 64) x))
+  (ecase size
+    (8 (sign-extend x size))
+    (16 (sign-extend x size))
+    (32 (sign-extend x size))))

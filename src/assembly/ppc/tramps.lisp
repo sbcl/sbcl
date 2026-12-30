@@ -9,22 +9,27 @@
     (xundefined-tramp (:return-style :none)
                       (:align n-lowtag-bits)
                       (:export undefined-tramp
-                               (undefined-tramp-tagged
+                               (undefined-tramp-tagged ; can this junk go away?
                                 (+ xundefined-tramp
                                    fun-pointer-lowtag))))
+    ;; I very much suspect this doesn't have to be wired to fdefn-tn any more.
+    ;; (Same goes for funcallable-instance-tramp)
     ((:temp fdefn-tn descriptor-reg fdefn-offset))
-  (inst word simple-fun-widetag) ;; header
-  (inst word (make-fixup 'undefined-tramp-tagged :assembly-routine)) ;; self
+  (inst nword simple-fun-widetag) ;; header
+  (inst nword (make-fixup 'undefined-tramp-tagged :assembly-routine)) ;; self
   (dotimes (i (- simple-fun-insts-offset 2))
-    (inst word nil-value))
+    (inst nword nil-value))
 
   UNDEFINED-TRAMP
-  (inst addi code-tn lip-tn (- other-pointer-lowtag
-                               (ash simple-fun-insts-offset word-shift)))
+  ;; I see no purpose to computing CODE-TN here. Normally we need it in order
+  ;; to load header constants since there is no PC-relative load form,
+  ;; but there are no constants, and this routine can't be GC'ed so it's
+  ;; not for that either.
+  (inst addi code-tn lip-tn (- code-tn-lowtag (ash simple-fun-insts-offset word-shift)))
 
-  (inst cmpwi nargs-tn 16)
+  (inst cmpwi nargs-tn (fixnumize register-arg-count))
   (inst bgt NO-STACK-ARGS)
-  (inst addi csp-tn cfp-tn 16)
+  (inst addi csp-tn cfp-tn (* register-arg-count n-word-bytes))
   (inst b FINISH-FRAME-SETUP)
   NO-STACK-ARGS
   (inst add csp-tn cfp-tn nargs-tn)
@@ -34,6 +39,7 @@
   (storew lra-tn cfp-tn 1)
   (error-call nil 'undefined-fun-error fdefn-tn))
 
+#-64-bit
 (define-assembly-routine
     (closure-tramp (:return-style :none)
                    (:align n-lowtag-bits))
@@ -48,25 +54,33 @@
 (define-assembly-routine
     (xfuncallable-instance-tramp (:return-style :none)
                       (:align n-lowtag-bits)
-                      (:export (funcallable-instance-tramp
-                                (+ xfuncallable-instance-tramp
-                                   fun-pointer-lowtag))))
-    ((:temp fdefn-tn descriptor-reg fdefn-offset))
-  (inst word simple-fun-widetag)
-  (inst word (make-fixup 'funcallable-instance-tramp :assembly-routine))
+                      (:export #-64-bit (funcallable-instance-tramp
+                                         (+ xfuncallable-instance-tramp
+                                            fun-pointer-lowtag))
+                               #+64-bit funcallable-instance-tramp))
+    (#-64-bit (:temp fdefn-tn descriptor-reg fdefn-offset))
+  (inst nword simple-fun-widetag)
+  (inst nword (make-fixup 'funcallable-instance-tramp :assembly-routine))
   (dotimes (i (- simple-fun-insts-offset 2))
-    (inst word nil-value))
+    (inst nword nil-value))
 
+  #+64-bit FUNCALLABLE-INSTANCE-TRAMP
   (loadw lexenv-tn lexenv-tn funcallable-instance-function-slot fun-pointer-lowtag)
-  (loadw fdefn-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
-  (inst addi lip-tn fdefn-tn (- (ash simple-fun-insts-offset word-shift)
-                                fun-pointer-lowtag))
+  #-64-bit
+  (progn
+    (loadw fdefn-tn lexenv-tn closure-fun-slot fun-pointer-lowtag)
+    (inst addi lip-tn fdefn-tn (- (ash simple-fun-insts-offset word-shift)
+                                  fun-pointer-lowtag)))
+  #+64-bit (loadw lip-tn lexenv-tn closure-fun-slot fun-pointer-lowtag) ; RAW ADDR
   (inst mtctr lip-tn)
   (inst bctr))
 
 (define-assembly-routine (call-into-c (:return-style :none)) ()
-  (let ((flag (make-reg-tn nl3-offset))) ; what the runtime expects in a trap
-    (inst mtctr (make-reg-tn cfunc-offset))
+  (let ((cfunc (make-reg-tn cfunc-offset))
+        #+64-bit (rtoc (make-reg-tn rtoc-offset))
+        (flag (make-reg-tn nl3-offset))) ; what the runtime expects in a trap
+    #-ppc64-elfv1
+    (inst mtctr cfunc)
     (inst mflr lip-tn)
     ;; Make a frame.
     (move ocfp-tn cfp-tn)
@@ -79,9 +93,16 @@
     (pseudo-atomic (flag :sync nil)
       (save-lisp-context))
     (move flag nargs-tn)
+    #+64-bit (storew rtoc nsp-tn 3)
+    #+ppc64-elfv1                       ; a function descriptor
+    (progn
+      (loadw rtoc cfunc 1)
+      (loadw cfunc cfunc)
+      (inst mtctr cfunc))
     (inst bctrl)
     (load-null)
-    (inst li zero-tn 0)
+    #-64-bit (inst li zero-tn 0)
+    #+64-bit (loadw rtoc nsp-tn 3)
     ;; C has saved these where the GC doesn't see them. OCFP is no object.
     (dolist (offset boxed-regs)
       (unless (= offset ocfp-offset)

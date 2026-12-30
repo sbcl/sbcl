@@ -9,7 +9,7 @@
 ;;;; provided with absolutely no warranty. See the COPYING and CREDITS
 ;;;; files for more information.
 
-(in-package "SB-PPC64-ASM")
+(in-package "SB-PPC-ASM")
 
 (defun current-instruction (dstate &optional (offset 0))
   (sap-ref-int (dstate-segment-sap dstate)

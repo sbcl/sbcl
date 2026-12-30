@@ -17,7 +17,6 @@
 (defun make-nlx-entry-arg-start-location ()
   (make-wired-tn *fixnum-primitive-type* any-reg-sc-number ocfp-offset))
 
-
 (define-vop (current-stack-pointer)
   (:results (res :scs (any-reg descriptor-reg)))
   (:generator 1
@@ -67,7 +66,6 @@
         (storew nfp block unwind-block-nfp-slot))
       (storew nsp-tn block unwind-block-nsp-slot))))
 
-
 ;;; Like Make-Unwind-Block, except that we also store in the specified tag, and
 ;;; link the block into the Current-Catch list.
 ;;;
@@ -97,6 +95,7 @@
         (storew nfp block catch-block-nfp-slot))
       (storew nsp-tn block catch-block-nsp-slot))
     (store-tl-symbol-value block *current-catch-block* temp)))
+
 
 ;;; Just set the current unwind-protect to UWP.  This instantiates an
 ;;; unwind block as an unwind-protect.
@@ -131,7 +130,6 @@
 
 ;;;; NLX entry VOPs:
 
-
 (define-vop (nlx-entry)
   (:args (sp) ; Note: we can't list an sc-restriction, 'cause any load vops
               ; would be inserted before the LRA.
@@ -143,6 +141,7 @@
   (:save-p :force-to-stack)
   (:vop-var vop)
   (:generator 30
+    #+64-bit (emit-alignment 3 :long-nop)
     (emit-label label)
     (note-this-location vop :non-local-entry)
     (cond ((zerop nvals))
@@ -197,6 +196,7 @@
   (:save-p :force-to-stack)
   (:vop-var vop)
   (:generator 30
+    #+64-bit (emit-alignment 3 :long-nop)
     (emit-label label)
     (note-this-location vop :non-local-entry)
     (move res value)
@@ -214,32 +214,32 @@
   (:save-p :force-to-stack)
   (:vop-var vop)
   (:generator 30
+    #+64-bit (emit-alignment 3 :long-nop)
     (emit-label label)
     (note-this-location vop :non-local-entry)
-    (let ((loop (gen-label))
-          (done (gen-label)))
 
-      ;; Setup results, and test for the zero value case.
-      (load-stack-tn result top)
-      (inst cmpwi count 0)
-      (inst li num 0)
-      (inst beq done)
+    ;; Setup results, and test for the zero value case.
+    (load-stack-tn result top)
+    (inst cmpwi count 0)
+    (inst li num 0)
+    (inst beq done)
 
-      ;; Compute dst as one slot down from result, because we inc the index
-      ;; before we use it.
-      (inst subi dst result 4)
+    ;; Compute dst as one slot down from result, because we inc the index
+    ;; before we use it.
+    (inst subi dst result n-word-bytes)
 
-      ;; Copy stuff down the stack.
-      (emit-label loop)
-      (inst lwzx temp src num)
-      (inst addi num num (fixnumize 1))
-      (inst cmpw num count)
-      (inst stwx temp dst num)
-      (inst bne loop)
+    ;; Copy stuff down the stack.
+    LOOP
+    (inst lnx temp src num)
+    (inst addi num num n-word-bytes)
+    (inst cmpn num (word-offset count))
+    (inst stnx temp dst num)
+    (inst bne loop)
 
-      ;; Reset the CSP.
-      (emit-label done)
-      (inst add csp-tn result num))))
+    ;; Reset the CSP.
+    DONE
+    (inst add csp-tn result num)
+    (word-offset-to-fixnum num)))
 
 
 ;;; This VOP is just to force the TNs used in the cleanup onto the stack.
@@ -249,6 +249,7 @@
   (:save-p :force-to-stack)
   (:vop-var vop)
   (:generator 0
+    #+64-bit (emit-alignment 3 :long-nop)
     (emit-label label)
     (note-this-location vop :non-local-entry)))
 
@@ -258,8 +259,8 @@
   (:results (block))
   (:vop-var vop)
   (:generator 0
+    #+64-bit (emit-alignment 3 :long-nop)
     (emit-label label)
     (note-this-location vop :non-local-entry)
     ;; Get the block saved in UNWIND
     (loadw block csp-tn -4)))
-

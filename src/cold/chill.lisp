@@ -34,10 +34,10 @@
     (assert (= (length arch) 1))
     (car arch)))
 
-(defun backend-assembler-target-name ()
+(defun target-backend-name ()
   (let ((keyword (target-platform-keyword)))
     (case keyword
-      (:ppc :ppc64)
+      (:ppc64 :ppc)
       (t keyword))))
 
 (sb-ext:unlock-package "CL")

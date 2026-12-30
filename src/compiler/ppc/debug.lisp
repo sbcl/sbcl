@@ -33,7 +33,7 @@
   (:results (result :scs (descriptor-reg)))
   (:result-types *)
   (:generator 5
-    (inst lwzx result sap offset)))
+    (inst lnx result sap (word-offset offset))))
 
 (define-vop ()
   (:translate %set-stack-ref)
@@ -42,7 +42,7 @@
          (value :scs (descriptor-reg)))
   (:arg-types system-area-pointer positive-fixnum *)
   (:generator 5
-    (inst stwx value sap offset)))
+    (inst stnx value sap (word-offset offset))))
 
 (define-vop (code-from-mumble)
   (:args (thing :scs (descriptor-reg)))
@@ -53,7 +53,7 @@
     (let ((bogus (gen-label))
           (done (gen-label)))
       (loadw temp thing 0 lowtag)
-      (inst srwi temp temp n-widetag-bits)
+      (inst srni temp temp n-widetag-bits)
       (inst cmpwi temp 0)
       (inst slwi temp temp word-shift)
       (inst beq bogus)

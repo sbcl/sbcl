@@ -9,7 +9,7 @@
 ;;;; provided with absolutely no warranty. See the COPYING and CREDITS
 ;;;; files for more information.
 
-(in-package "SB-PPC64-ASM")
+(in-package "SB-PPC-ASM")
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   ;; Imports from this package into SB-VM
@@ -29,8 +29,6 @@
 
 ;;;; Constants, types, conversion functions, some disassembler stuff.
 
-;;; This constant is referenced only in files in the ppc64 subdirectory,
-;;; but ppc32 uses this file as well.
 (defconstant code-tn-lowtag #+ppc64 0 #-ppc64 other-pointer-lowtag)
 
 (defun reg-tn-encoding (tn)
@@ -2245,6 +2243,40 @@
 
 (define-instruction-macro lr (reg value)
   `(%lr ,reg ,value))
+
+;;; Mnemonics with N in place of W or D operate on words of N-WORD-BITS.
+(macrolet ((def (name inst32 inst64)
+             (declare (ignorable inst32 inst64))
+             `(define-instruction-macro ,name (&rest args)
+                `(inst ,',#-64-bit inst32 #+64-bit inst64 ,@args))))
+  (def ln lwz ld)
+  (def lnx lwzx ldx)
+  (def lnarx lwarx ldarx)
+  (def stn stw std)
+  (def stnu stwu stdu)
+  (def stnux stwux stdux)
+  (def stnx stwx stdx)
+  (def stncx. stwcx. stdcx.)
+  (def cmpn cmpw cmpd)
+  (def cmpni cmpwi cmpdi)
+  (def cmpln cmplw cmpld)
+  (def cmplni cmplwi cmpldi)
+  (def mulln mullw mulld)
+  (def mulhnu mulhwu mulhdu)
+  (def divn divw divd)
+  (def divnu divwu divdu)
+  (def cntlzn cntlzw cntlzd)
+  (def cntlzn. cntlzw. cntlzd.)
+  (def sln slw sld)
+  (def slni slwi sldi)
+  (def srn srw srd)
+  (def srni srwi srdi)
+  (def sran sraw srad)
+  (def srani srawi sradi)
+  (def clrrni clrrwi clrrdi)
+  (def clrrni. clrrwi. clrrdi.)
+  (def rotlni rotlwi rotldi)
+  (def nword word dword))
 
 
 

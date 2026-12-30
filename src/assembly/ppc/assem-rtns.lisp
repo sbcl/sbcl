@@ -15,7 +15,6 @@
      (:temp lra descriptor-reg lra-offset)
 
      ;; These are just needed to facilitate the transfer
-     (:temp lip any-reg lip-offset)
      (:temp count any-reg nl2-offset)
      (:temp src any-reg nl3-offset)
      (:temp dst any-reg cfunc-offset)
@@ -34,13 +33,13 @@
   (inst cmpwi nvals 0)
   (inst ble default-a0-and-on)
   (inst cmpwi nvals (fixnumize 2))
-  (inst lwz a1 vals (* 1 n-word-bytes))
+  (inst ln a1 vals (* 1 n-word-bytes))
   (inst ble default-a2-and-on)
   (inst cmpwi nvals (fixnumize 3))
-  (inst lwz a2 vals (* 2 n-word-bytes))
+  (inst ln a2 vals (* 2 n-word-bytes))
   (inst ble default-a3-and-on)
   (inst cmpwi nvals (fixnumize 4))
-  (inst lwz a3 vals (* 3 n-word-bytes))
+  (inst ln a3 vals (* 3 n-word-bytes))
   (inst ble done)
 
   ;; Copy the remaining args to the top of the stack.
@@ -50,9 +49,9 @@
 
   LOOP
   (inst subic. count count (fixnumize 1))
-  (inst lwz temp src 0)
+  (inst ln temp src 0)
   (inst addi src src n-word-bytes)
-  (inst stw temp dst 0)
+  (inst stn temp dst 0)
   (inst addi dst dst n-word-bytes)
   (inst bge loop)
 
@@ -70,10 +69,10 @@
   ;; Clear the stack.
   (move ocfp-tn cfp-tn)
   (move cfp-tn ocfp)
-  (inst add csp-tn ocfp-tn nvals)
+  (inst add csp-tn ocfp-tn (word-offset nvals temp))
 
   ;; Return.
-  (lisp-return lra lip))
+  (lisp-return lra :multiple t :mflr nil :mtlr nil))
 
 
 
@@ -108,13 +107,14 @@
 
   ;; Calculate NARGS (as a fixnum)
   (inst sub nargs csp-tn args)
+  (word-offset-to-fixnum nargs)
 
   ;; Load the argument regs (must do this now, 'cause the blt might
   ;; trash these locations)
-  (inst lwz a0 args (* 0 n-word-bytes))
-  (inst lwz a1 args (* 1 n-word-bytes))
-  (inst lwz a2 args (* 2 n-word-bytes))
-  (inst lwz a3 args (* 3 n-word-bytes))
+  (inst ln a0 args (* 0 n-word-bytes))
+  (inst ln a1 args (* 1 n-word-bytes))
+  (inst ln a2 args (* 2 n-word-bytes))
+  (inst ln a3 args (* 3 n-word-bytes))
 
   ;; Calc SRC, DST, and COUNT
   (inst addic. count nargs (fixnumize (- register-arg-count)))
@@ -124,9 +124,9 @@
 
   LOOP
   ;; Copy one arg.
-  (inst lwz temp src 0)
+  (inst ln temp src 0)
   (inst addi src src n-word-bytes)
-  (inst stw temp dst 0)
+  (inst stn temp dst 0)
   (inst addic. count count (fixnumize -1))
   (inst addi dst dst n-word-bytes)
   (inst bgt loop)
@@ -135,8 +135,9 @@
   ;; We are done.  Do the jump.
   (inst mtlr lra)
   (loadw lip lexenv closure-fun-slot fun-pointer-lowtag)
-  (lisp-jump lip lip))
-
+  #-64-bit (lisp-jump lip lip)
+  #+64-bit (inst mtctr lip) ; RAW ADDR
+  #+64-bit (inst bctr))
 
 
 ;;;; Non-local exit noise.
@@ -155,16 +156,17 @@
                           (:temp where any-reg nl3-offset)
                           (:temp symbol descriptor-reg a1-offset)
                           (:temp value descriptor-reg a2-offset)
+                          #+64-bit (:temp zero any-reg nl4-offset)
                           #+sb-assembling
                           (:temp nfp any-reg nfp-offset))
   AGAIN
   (let ((error (generate-error-code nil 'invalid-unwind-error)))
-    (inst cmpwi block 0)
+    (inst cmpni block 0)
     (inst beq error))
 
   (load-tl-symbol-value cur-uwp *current-unwind-protect-block*)
   (loadw target-uwp block unwind-block-uwp-slot)
-  (inst cmpw cur-uwp target-uwp)
+  (inst cmpn cur-uwp target-uwp)
   (inst beq DO-EXIT)
 
   (inst addi csp-tn csp-tn (* 4 n-word-bytes))
@@ -186,7 +188,7 @@
   (storew next-uwp csp-tn -1)
 
   (loadw where cur-uwp unwind-block-bsp-slot)
-  (unbind-to-here where symbol value)
+  (unbind-to-here where symbol value #+64-bit zero)
 
   ;; Set next unwind protect context.
   (loadw next-uwp cur-uwp unwind-block-uwp-slot)
@@ -205,7 +207,7 @@
 
   DO-EXIT
   (loadw where block unwind-block-bsp-slot)
-  (unbind-to-here where symbol value)
+  (unbind-to-here where symbol value #+64-bit zero)
   (loadw cfp-tn block unwind-block-cfp-slot)
   (loadw code-tn block unwind-block-code-slot)
   (loadw lra block unwind-block-entry-pc-slot)
@@ -241,11 +243,11 @@
   loop
 
   (let ((error (generate-error-code nil 'unseen-throw-tag-error target)))
-    (inst cmpwi catch 0)
+    (inst cmpni catch 0)
     (inst beq error))
 
   (loadw tag catch catch-block-tag-slot)
-  (inst cmpw tag target)
+  (inst cmpn tag target)
   (inst beq exit)
   (loadw catch catch catch-block-previous-catch-slot)
   (inst b loop)

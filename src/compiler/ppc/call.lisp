@@ -56,9 +56,9 @@
 ;;; this is the first function in this file that differs materially from
 ;;; ../alpha/call.lisp
 (defun bytes-needed-for-non-descriptor-stack-frame ()
-  (logandc2 (+ +stack-alignment-bytes+ number-stack-displacement
+  (logandc2 (+ +stack-alignment-mask+ number-stack-displacement
                (* (sb-allocated-size 'non-descriptor-stack) n-word-bytes))
-            +stack-alignment-bytes+))
+            +stack-alignment-mask+))
 
 
 ;;; Used for setting up the Old-FP in local call.
@@ -113,7 +113,7 @@
       (when nfp-tn
         (let ((nbytes (bytes-needed-for-non-descriptor-stack-frame)))
           (when (> nbytes number-stack-displacement)
-            (inst stwu nsp-tn nsp-tn (- nbytes))
+            (inst stnu nsp-tn nsp-tn (- nbytes))
             (inst addi nfp-tn nsp-tn number-stack-displacement)))))))
 
 (define-vop (allocate-frame)
@@ -127,7 +127,7 @@
     (when (ir2-environment-number-stack-p callee)
       (let* ((nbytes (bytes-needed-for-non-descriptor-stack-frame)))
         (when (> nbytes number-stack-displacement)
-          (inst stwu nsp-tn nsp-tn (- (bytes-needed-for-non-descriptor-stack-frame)))
+          (inst stnu nsp-tn nsp-tn (- (bytes-needed-for-non-descriptor-stack-frame)))
           (inst addi nfp nsp-tn number-stack-displacement))))))
 
 ;;; Allocate a partial frame for passing stack arguments in a full call.  Nargs
@@ -150,8 +150,9 @@
 ;;; MOVE-TEMP is a DESCRIPTOR-REG TN used as a temporary.
 ;;;
 ;;; This code exploits the fact that in the unknown-values convention,
-;;; a single value return returns at the return PC + 8, whereas a
+;;; a single value return on 32-bit returns at the return PC + 8, whereas a
 ;;; return of other than one value returns directly at the return PC.
+;;; On 64-bit, the EQ flag is set for a single value.
 ;;;
 ;;; If 0 or 1 values are expected, then we just emit an instruction to
 ;;; reset the SP (which will only be executed when other than 1 value
@@ -211,34 +212,40 @@ default-value-8
 (defun default-unknown-values (vop values nvals move-temp temp lra-label)
   (declare (type (or tn-ref null) values)
            (type unsigned-byte nvals) (type tn move-temp temp))
+  (note-this-location vop (if (<= nvals 1)
+                              :single-value-return
+                              :unknown-return))
+  #+64-bit (inst compute-code-from-lip code-tn lra-tn lra-label temp)
   (if (<= nvals 1)
-      (progn
-        (sb-assem:without-scheduling ()
-          (note-this-location vop :single-value-return)
-          (move csp-tn ocfp-tn)
-          (inst nop))
-        (inst compute-code-from-lip code-tn lra-tn lra-label temp))
+      #-64-bit (progn (move csp-tn ocfp-tn)
+                      (inst nop))
+      #+64-bit (inst isel csp-tn csp-tn ocfp-tn :eq)
       (let ((regs-defaulted (gen-label))
             (defaulting-done (gen-label))
             (default-stack-vals (gen-label)))
         ;; Branch off to the MV case.
-        (sb-assem:without-scheduling ()
-          (note-this-location vop :unknown-return)
-          (if (> nvals register-arg-count)
-              (inst addic. temp nargs-tn (- (fixnumize register-arg-count)))
-              (move csp-tn ocfp-tn))
-          (inst b regs-defaulted))
+        #-64-bit
+        (progn (if (> nvals register-arg-count)
+                   (inst addic. temp nargs-tn (- (fixnumize register-arg-count)))
+                   (move csp-tn ocfp-tn))
+               (inst b regs-defaulted))
+        #+64-bit (inst b? :ne regs-defaulted)
 
         ;; Do the single value case.
         (do ((i 1 (1+ i))
              (val (tn-ref-across values) (tn-ref-across val)))
             ((= i (min nvals register-arg-count)))
           (move (tn-ref-tn val) null-tn))
+        #+64-bit (move ocfp-tn csp-tn)
         (when (> nvals register-arg-count)
-          (move ocfp-tn csp-tn)
+          #-64-bit (move ocfp-tn csp-tn)
           (inst b default-stack-vals))
 
         (emit-label regs-defaulted)
+        #+64-bit
+        (if (<= nvals register-arg-count)
+            (move csp-tn ocfp-tn)
+            (inst addic. temp nargs-tn (- (fixnumize register-arg-count))))
         (when (> nvals register-arg-count)
           (collect ((defaults))
             (do ((i register-arg-count (1+ i))
@@ -252,7 +259,7 @@ default-value-8
                     (tn (tn-ref-tn val)))
                 (defaults (cons default-lab tn))
 
-                (inst lwz move-temp ocfp-tn (* i n-word-bytes))
+                (inst ln move-temp ocfp-tn (* i n-word-bytes))
                 (inst ble default-lab)
                 (inst addic. temp temp (- (fixnumize 1)))
                 (store-stack-tn tn move-temp)))
@@ -269,9 +276,8 @@ default-value-8
                     (let ((def (car remaining)))
                       (emit-label (car def))
                       (store-stack-tn (cdr def) null-tn)))
-                  (inst b defaulting-done))))))
-
-        (inst compute-code-from-lip code-tn lra-tn lra-label temp)))
+                  (inst b defaulting-done))))))))
+  #-64-bit (inst compute-code-from-lip code-tn lra-tn lra-label temp)
   (values))
 
 
@@ -297,21 +303,20 @@ default-value-8
   (declare (type tn args nargs start count temp))
   (let ((variable-values (gen-label))
         (done (gen-label)))
-    (sb-assem:without-scheduling ()
-      (inst b variable-values)
-      (inst nop))
-
+    #-64-bit (progn (inst b variable-values)
+                    (inst nop))
     (inst compute-code-from-lip code-tn lra-tn lra-label temp)
-    (inst addi csp-tn csp-tn 4)
+    #+64-bit (inst b? :ne variable-values)
+    (inst addi csp-tn csp-tn n-word-bytes)
     (storew (first *register-arg-tns*) csp-tn -1)
-    (inst subi start csp-tn 4)
+    (inst subi start csp-tn n-word-bytes)
     (inst li count (fixnumize 1))
 
     (emit-label done)
 
     (assemble (:elsewhere)
       (emit-label variable-values)
-      (inst compute-code-from-lip code-tn lra-tn lra-label temp)
+      #-64-bit (inst compute-code-from-lip code-tn lra-tn lra-label temp)
       (do ((arg *register-arg-tns* (rest arg))
            (i 0 (1+ i)))
           ((null arg))
@@ -347,6 +352,7 @@ default-value-8
     (emit-label trampoline-label)
     (inst mflr lra-tn))
   (emit-label start-label))
+
 
 ;;;; Local call with unknown values convention return:
 
@@ -391,6 +397,8 @@ default-value-8
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
       (note-this-location vop :local-call-site)
+      #+64-bit (emit-alignment 3 :long-nop)
+      #+64-bit (inst nop)
       (inst bl target)
       (emit-label label)
       (default-unknown-values vop values nvals move-temp temp label)
@@ -398,8 +406,6 @@ default-value-8
       ;; instead of the clause below
       (when cur-nfp
         (load-stack-tn cur-nfp nfp-save)))))
-
-
 ;;; Non-TR local call for a variable number of return values passed according
 ;;; to the unknown values convention.  The results are the start of the values
 ;;; glob and the number of values received.
@@ -429,6 +435,8 @@ default-value-8
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
       (note-this-location vop :local-call-site)
+      #+64-bit (emit-alignment 3 :long-nop)
+      #+64-bit (inst nop)
       (inst bl target)
       (emit-label label)
       (note-this-location vop :unknown-return)
@@ -466,6 +474,8 @@ default-value-8
           (maybe-load-stack-tn callee-nfp nfp)))
       (maybe-load-stack-tn cfp-tn fp)
       (note-this-location vop :local-call-site)
+      #+64-bit (emit-alignment 3 :long-nop)
+      #+64-bit (inst nop)
       (inst bl target)
       (emit-label label)
       (note-this-location vop :known-return)
@@ -485,7 +495,6 @@ default-value-8
          (vals :more t))
   (:temporary (:sc any-reg :from (:argument 0)) old-fp-temp)
   (:temporary (:sc descriptor-reg :offset lra-offset :from (:argument 1)) lra)
-  (:temporary (:sc any-reg :offset lip-offset) lip)
   (:move-args :known-return)
   (:info val-locs)
   (:ignore val-locs vals)
@@ -500,7 +509,9 @@ default-value-8
               (- (bytes-needed-for-non-descriptor-stack-frame)
                  number-stack-displacement))))
     (move cfp-tn old-fp-temp)
-    (lisp-return lra lip)))
+    #-64-bit (lisp-return lra :multiple t)
+    #+64-bit (progn (inst mtlr lra)
+                    (inst blr))))
 
 
 ;;;; Full call:
@@ -521,8 +532,8 @@ default-value-8
 ;;;
 ;;; NAME is the name of the VOP to define.
 ;;;
-;;; NAMED is true if the first argument is a symbol whose global function
-;;; definition is to be called.
+;;; NAMED is T if the first argument is the fdefn of the global function
+;;; to be called, or :DIRECT if the name is passed as info.
 ;;;
 ;;; RETURN is either :FIXED, :UNKNOWN or :TAIL:
 ;;; -- If :FIXED, then the call is for a fixed number of values, returned in
@@ -661,6 +672,7 @@ default-value-8
                       (:load-nargs
                        ,@(if variable
                              `((inst sub nargs-pass csp-tn new-fp)
+                               (word-offset-to-fixnum nargs-pass)
                                ,@(let ((index -1))
                                    (mapcar #'(lambda (name)
                                                `(loadw ,name new-fp
@@ -727,17 +739,21 @@ default-value-8
                      (loadw lexenv cfp-tn (tn-offset arg-fun))
                      (do-next-filler))
                     (constant
-                     (loadw lexenv code-tn (tn-offset arg-fun)
-                         other-pointer-lowtag)
+                     (loadw lexenv code-tn (tn-offset arg-fun) code-tn-lowtag)
                      (do-next-filler)))
-                  (loadw function lexenv closure-fun-slot
-                      fun-pointer-lowtag)
+                  (loadw function lexenv closure-fun-slot fun-pointer-lowtag)
                   (do-next-filler)
                   (inst addi entry-point function
-                        (- (ash simple-fun-insts-offset word-shift)
-                           fun-pointer-lowtag))))
+                        #-64-bit (- (ash simple-fun-insts-offset word-shift)
+                                    fun-pointer-lowtag)
+                        #+64-bit 0)))
                (:direct
-                `((inst lwz entry-point null-tn (static-fun-offset fun)))))
+                #-64-bit
+                `((inst lwz entry-point null-tn (static-fun-offset fun)))
+                #+64-bit
+                `((inst addis entry-point card-table-base-tn 0)
+                  (inst ld entry-point entry-point (make-fixup fun :linkage-cell))
+                  (do-next-filler)))) ; more cargo-cultism
            (loop
              (if filler
                  (do-next-filler)
@@ -748,7 +764,8 @@ default-value-8
                    (inst mtctr entry-point)
                    (note-this-location vop :tail-call-site)
                    (inst bctr))
-                 '((inst mtctr entry-point)
+                 '(#+64-bit (emit-alignment 3 :long-nop)
+                   (inst mtctr entry-point)
                    (note-this-location vop :call-site)
                    (inst bctrl))))
 
@@ -769,14 +786,24 @@ default-value-8
              (:tail))))))
 
 (define-full-call call nil :fixed nil)
+(define-full-call multiple-call nil :unknown nil)
+(define-full-call tail-call nil :tail nil)
+
+;;; 64-bit calls every global function through its linkage cell,
+;;; and 32-bit through its fdefn, except for the static functions.
+#+64-bit
+(progn
+(define-full-call call-named :direct :fixed nil)
+(define-full-call multiple-call-named :direct :unknown nil)
+(define-full-call tail-call-named :direct :tail nil))
+#-64-bit
+(progn
 (define-full-call call-named t :fixed nil)
 (define-full-call static-call-named :direct :fixed nil)
-(define-full-call multiple-call nil :unknown nil)
 (define-full-call multiple-call-named t :unknown nil)
 (define-full-call static-multiple-call-named :direct :unknown nil)
-(define-full-call tail-call nil :tail nil)
 (define-full-call tail-call-named t :tail nil)
-(define-full-call static-tail-call-named :direct :tail nil)
+(define-full-call static-tail-call-named :direct :tail nil))
 
 (define-full-call call-variable nil :fixed t)
 (define-full-call multiple-call-variable nil :unknown t)
@@ -821,7 +848,6 @@ default-value-8
          (value))
   (:ignore value)
   (:temporary (:sc descriptor-reg :offset lra-offset :from (:argument 1)) lra)
-  (:temporary (:sc any-reg :offset lip-offset) lip)
   (:vop-var vop)
   (:generator 6
     (move lra return-pc)
@@ -835,7 +861,7 @@ default-value-8
     (move csp-tn cfp-tn)
     (move cfp-tn old-fp)
     ;; Out of here.
-    (lisp-return lra lip :offset 2)))
+    (lisp-return lra)))
 
 ;;; Do unknown-values return of a fixed number of values.  The Values are
 ;;; required to be set up in the standard passing locations.  Nvals is the
@@ -863,7 +889,6 @@ default-value-8
   (:temporary (:sc descriptor-reg :offset lra-offset :from (:eval 1)) lra)
   (:temporary (:sc any-reg :offset nargs-offset) nargs)
   (:temporary (:sc any-reg :offset ocfp-offset) val-ptr)
-  (:temporary (:sc any-reg :offset lip-offset) lip)
   (:vop-var vop)
   (:generator 6
     (move lra return-pc)
@@ -878,7 +903,7 @@ default-value-8
            (move csp-tn cfp-tn)
            (move cfp-tn old-fp)
            ;; Out of here.
-           (lisp-return lra lip :offset 2))
+           (lisp-return lra))
           (t
            ;; Establish the values pointer and values count.
            (move val-ptr cfp-tn)
@@ -892,7 +917,7 @@ default-value-8
              (dolist (reg (subseq (list a0 a1 a2 a3) nvals))
                (move reg null-tn)))
            ;; And away we go.
-           (lisp-return lra lip)))))
+           (lisp-return lra :multiple t)))))
 
 ;;; Do unknown-values return of an arbitrary number of values (passed
 ;;; on the stack.)  We check for the common case of a single return
@@ -910,11 +935,11 @@ default-value-8
   (:temporary (:sc any-reg :offset nl0-offset :from (:argument 2)) vals)
   (:temporary (:sc any-reg :offset nargs-offset :from (:argument 3)) nvals)
   (:temporary (:sc descriptor-reg :offset a0-offset) a0)
-  (:temporary (:sc any-reg :offset lip-offset) lip)
   (:temporary (:sc any-reg) temp)
   (:vop-var vop)
   (:generator 13
     (move lra lra-arg)
+    #+64-bit (inst mtlr lra)
     (let ((not-single (gen-label)))
       ;; Clear the number stack.
       (let ((cur-nfp (current-nfp-tn vop)))
@@ -924,12 +949,12 @@ default-value-8
                    number-stack-displacement))))
       ;; Check for the single case.
       (inst cmpwi nvals-arg (fixnumize 1))
-      (inst lwz a0 vals-arg 0)
+      (inst ln a0 vals-arg 0)
       (inst bne not-single)
       ;; Return with one value.
       (move csp-tn cfp-tn)
       (move cfp-tn old-fp-arg)
-      (lisp-return lra lip :offset 2)
+      (lisp-return lra :mtlr nil :mflr nil)
       ;; Nope, not the single case.
       (emit-label not-single)
       (move old-fp old-fp-arg)
@@ -973,7 +998,7 @@ default-value-8
       (when nfp-tn
         (let ((nbytes (bytes-needed-for-non-descriptor-stack-frame)))
           (when (> nbytes number-stack-displacement)
-            (inst stwu nsp-tn nsp-tn (- nbytes))
+            (inst stnu nsp-tn nsp-tn (- nbytes))
             (inst addi nfp-tn nsp-tn number-stack-displacement)))))
     ;; Compute the end of the MORE arg area (and our overall frame
     ;; allocation) into the stack pointer, skipping the rest of the
@@ -983,7 +1008,7 @@ default-value-8
     ;; if we take an asynchronous interrupt before they are copied to
     ;; their proper location.
     (cond ((zerop fixed)
-           (inst add csp-tn result nargs-tn)
+           (inst add csp-tn result (word-offset nargs-tn))
            (inst cmpwi nargs-tn 0)
            (inst beq DONE))
           (t
@@ -999,7 +1024,7 @@ default-value-8
                        ;; VALUES here to prevent ASSEMBLE from
                        ;; emitting it as a label (again).
                        (values FIX-CSP)))
-           (inst add csp-tn result count)))
+           (inst add csp-tn result (word-offset count))))
     (when (< fixed register-arg-count)
       ;; We must stop when we run out of stack args, not when we run out of
       ;; more args.
@@ -1023,19 +1048,19 @@ default-value-8
              ;; overlapping some of the MORE args, and we need to copy
              ;; the list starting from the end (so that we don't
              ;; overwrite any elements before they're copied).
-             (inst lwz temp dst (- (* (1+ delta) n-word-bytes)))
-             (inst stwu temp dst (- n-word-bytes))
-             (inst cmpw dst result)
+             (inst ln temp dst (- (* (1+ delta) n-word-bytes)))
+             (inst stnu temp dst (- n-word-bytes))
+             (inst cmpn dst result)
              (inst bgt LOOP))
             (t
              ;; If DELTA is negative then the start of the MORE args
              ;; is beyond the end of the allocated stack frame, and we
              ;; need to copy the list from the start in order to close
              ;; the gap.
-             (inst lwz temp result (- (* delta n-word-bytes)))
-             (inst stw temp result 0)
+             (inst ln temp result (- (* delta n-word-bytes)))
+             (inst stn temp result 0)
              (inst addi result result n-word-bytes)
-             (inst cmpw dst result)
+             (inst cmpn dst result)
              (inst bgt LOOP))))
 
     DO-REGS
@@ -1104,10 +1129,10 @@ default-value-8
             (align-csp temp)
             (inst ori result csp-tn list-pointer-lowtag)
             (move dst result)
-            (inst slwi temp count 1)
+            (inst slni temp count (1+ (- word-shift n-fixnum-tag-bits)))
             (inst add csp-tn csp-tn temp))
           (progn
-            (inst slwi temp count 1)
+            (inst slni temp count (1+ (- word-shift n-fixnum-tag-bits)))
             (allocation 'list temp list-pointer-lowtag result
                         :temp-tn dst
                         :flag-tn pa-flag)
@@ -1126,8 +1151,7 @@ default-value-8
 
       ;; Dec count, and if != zero, go back for more.
       (inst addic. count count (- (fixnumize 1)))
-      ;; Store the value into the car of the current cons (in the delay
-      ;; slot).
+      ;; Store the value into the car of the current cons
       (storew temp dst 0 list-pointer-lowtag)
       (inst bgt loop)
 
@@ -1157,7 +1181,7 @@ default-value-8
   (:note "more-arg-context")
   (:generator 5
     (inst subi count supplied (fixnumize fixed))
-    (inst sub context csp-tn count)))
+    (inst sub context csp-tn (word-offset count))))
 
 (define-vop (verify-arg-count)
   (:args (nargs :scs (any-reg)))
@@ -1174,5 +1198,3 @@ default-value-8
            (inst twi :lgt nargs (fixnumize max)))
           ((plusp min)
            (inst twi :llt nargs (fixnumize min))))))
-
-

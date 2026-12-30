@@ -27,7 +27,7 @@
   (:translate #+bignum-assertions sb-bignum:%%bignum-set
               #-bignum-assertions sb-bignum:%bignum-set)
   (:args (object :scs (descriptor-reg))
-         (index :scs (any-reg immediate zero))
+         (index :scs (any-reg immediate #-64-bit zero))
          (value :scs (unsigned-reg)))
   (:arg-types t positive-fixnum unsigned-num))
 
@@ -37,7 +37,7 @@
   (:arg-types unsigned-num)
   (:results (result :scs (descriptor-reg)))
   (:generator 3
-      (inst cmpwi digit 0)
+      (inst cmpni digit 0)
       (move result null-tn)
       (inst blt done)
       (load-symbol result t)
@@ -54,9 +54,10 @@
             (carry :scs (unsigned-reg)))
   (:result-types unsigned-num positive-fixnum)
   (:generator 3
-    (inst addic temp c -1)
-    (inst adde result a b)
-    (inst addze carry zero-tn)))
+    (inst addic temp c -1) ; set CA flag if 'c' is nonzero
+    (inst adde result a b) ; add a + b + CA and carry out
+    #+64-bit (inst li temp 0)
+    (inst addze carry #-64-bit zero-tn #+64-bit temp)))
 
 (define-vop (sub-w/borrow)
   (:translate sb-bignum:%subtract-with-borrow)
@@ -71,7 +72,8 @@
   (:generator 4
     (inst addic temp c -1)
     (inst sube result a b)
-    (inst addze borrow zero-tn)))
+    #+64-bit (inst li temp 0)
+    (inst addze borrow #-64-bit zero-tn #+64-bit temp)))
 
 (define-vop (bignum-mult-and-add-3-arg)
   (:translate sb-bignum:%multiply-and-add)
@@ -86,8 +88,8 @@
             (lo :scs (unsigned-reg)))
   (:result-types unsigned-num unsigned-num)
   (:generator 40
-    (inst mulhwu hi-temp x y)
-    (inst mullw lo-temp x y)
+    (inst mulhnu hi-temp x y)
+    (inst mulln lo-temp x y)
     (inst addc lo lo-temp carry-in)
     (inst addze hi hi-temp)))
 
@@ -105,8 +107,8 @@
             (lo :scs (unsigned-reg)))
   (:result-types unsigned-num unsigned-num)
   (:generator 40
-    (inst mulhwu hi-temp x y)
-    (inst mullw lo-temp x y)
+    (inst mulhnu hi-temp x y)
+    (inst mulln lo-temp x y)
     (inst addc lo-temp lo-temp carry-in)
     (inst addze hi-temp hi-temp)
     (inst addc lo lo-temp prev)
@@ -121,9 +123,10 @@
             (lo :scs (unsigned-reg) :from (:eval 0)))
   (:result-types unsigned-num unsigned-num)
   (:generator 40
-    (inst mullw lo x y)
-    (inst mulhwu hi x y)))
+    (inst mulln lo x y)
+    (inst mulhnu hi x y)))
 
+#-64-bit
 (define-vop (bignum-floor)
   (:translate sb-bignum:%bigfloor)
   (:args (num-high :scs (unsigned-reg) :target rem)
@@ -159,6 +162,47 @@
         (maybe-subtract)))
     (inst not quo quo)))
 
+;;; Algorithm from page 74 of of Power ISA version 2.07
+;;; under "Programming Note" for the divweu instruction
+;;; with modifications as described at the divdeu instruction.
+#+64-bit
+(define-vop (bignum-floor)
+  (:translate sb-bignum:%bigfloor)
+  ;; I tried to tighten up the TN lifetimes for better packing
+  ;; (in fewer physical registers), but I got it wrong and everything broke.
+  ;; We have enough non-descriptor registers that this isn't a problem.
+  (:args (Dh :scs (unsigned-reg)) ; dividend high
+         (Dl :scs (unsigned-reg)) ; dividend low
+         (Dv :scs (unsigned-reg) :to :save)) ; divisor
+  (:arg-types unsigned-num unsigned-num unsigned-num)
+  (:results (Q :scs (unsigned-reg))  ; quotient
+            (R :scs (unsigned-reg))) ; remainder
+  (:result-types unsigned-num unsigned-num)
+  (:temporary (:scs (non-descriptor-reg)) q1)
+  (:temporary (:scs (non-descriptor-reg)) q2)
+  (:temporary (:scs (non-descriptor-reg)) -r1)
+  (:temporary (:scs (non-descriptor-reg)) r2)
+  (:generator 15
+    ;; I don't know how we know when utilizing this vop
+    ;; that overflow won't occur. But the code for x86[-64]
+    ;; does not check for overflow either.
+    (inst divdeu q1 Dh Dv)   ; q1
+    (inst divdu  q2 Dl Dv)   ; q2
+    (inst mulld -r1 q1 Dv)   ; -r1 = q1 * Dv
+    (inst mulld r2 q2 Dv)    ; temp = q2 * Dv
+    (inst subf r2 r2 Dl)     ; r2 = Dl - (q2 * Dv)
+    ;; move to result TNs
+    (inst add Q q1 q2)       ; Q = q1 + q2
+    (inst subf R -r1 r2)     ; R = r1 + r2
+    (inst cmpld R r2)        ; R < r2 ?
+    (inst blt ADJ)           ; must adjust Q and R if yes
+    (inst cmpld R Dv)        ; R >= Dv ?
+    (inst blt DONE)          ; must adjust Q and R if yes
+    ADJ
+    (inst addi Q Q 1)        ; Q = Q + 1
+    (inst subf R Dv R)       ; R = R - Dv
+    DONE))
+
 (define-vop (signify-digit)
   (:translate sb-bignum:%fixnum-digit-with-correct-sign)
   (:args (digit :scs (unsigned-reg) :target res))
@@ -168,7 +212,7 @@
   (:generator 1
     (sc-case res
       (any-reg
-       (inst slwi res digit n-fixnum-tag-bits))
+       (inst slni res digit n-fixnum-tag-bits))
       (signed-reg
        (move res digit)))))
 
@@ -180,14 +224,14 @@
   (:results (result :scs (unsigned-reg)))
   (:result-types unsigned-num)
   (:generator 1
-    (inst sraw result digit count)))
+    (inst sran result digit count)))
 
 (define-vop (digit-lshr digit-ashr)
   (:translate sb-bignum:%digit-logical-shift-right)
   (:generator 1
-    (inst srw result digit count)))
+    (inst srn result digit count)))
 
 (define-vop (digit-ashl digit-ashr)
   (:translate sb-bignum:%ashl)
   (:generator 1
-    (inst slw result digit count)))
+    (inst sln result digit count)))

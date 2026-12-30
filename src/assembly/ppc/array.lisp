@@ -26,13 +26,12 @@
      (:temp vector descriptor-reg a3-offset)
      (:temp temp non-descriptor-reg nl2-offset))
   (pseudo-atomic (pa-flag)
-    ;; boxed words == unboxed bytes
-    (inst addi ndescr words (* (1+ vector-data-offset) n-word-bytes))
-    (inst clrrwi ndescr ndescr n-lowtag-bits)
+    (inst addi ndescr (word-offset words ndescr) (* (1+ vector-data-offset) n-word-bytes))
+    (inst clrrni ndescr ndescr n-lowtag-bits)
     (allocation nil ndescr other-pointer-lowtag vector
                 :temp-tn temp
                 :flag-tn pa-flag)
-    (inst srwi ndescr type word-shift)
+    (inst srwi ndescr type n-fixnum-tag-bits)
     (storew ndescr vector 0 other-pointer-lowtag)
     (storew length vector vector-length-slot other-pointer-lowtag))
   (move result vector))
@@ -47,28 +46,29 @@
      (:res result descriptor-reg a0-offset)
 
      (:temp ndescr non-descriptor-reg nl0-offset)
+     #+64-bit (:temp zero non-descriptor-reg zero-offset)
      (:temp pa-flag non-descriptor-reg nl3-offset)
      (:temp vector descriptor-reg a3-offset)
      (:temp temp non-descriptor-reg nl2-offset))
   (pseudo-atomic (pa-flag)
-    ;; boxed words == unboxed bytes
-    (inst addi ndescr words (* (1+ vector-data-offset) n-word-bytes))
-    (inst clrrwi ndescr ndescr n-lowtag-bits)
+    (inst addi ndescr (word-offset words ndescr) (* (1+ vector-data-offset) n-word-bytes))
+    (inst clrrni ndescr ndescr n-lowtag-bits)
     (generate-stack-overflow-check nil ndescr temp)
     (align-csp temp)
     (inst ori vector csp-tn other-pointer-lowtag)
     (inst add csp-tn csp-tn ndescr)
-    (inst srwi temp type word-shift)
+    (inst srwi temp type n-fixnum-tag-bits)
     (storew temp vector 0 other-pointer-lowtag)
     ;; Our storage is allocated, but not initialized, and our contract
     ;; calls for it to be zero-fill.  Do so now.
+    #+64-bit (inst li zero 0)
     (let ((loop (gen-label)))
       (inst addi temp vector (- n-word-bytes other-pointer-lowtag))
       ;; The header word has already been set, skip it.
       (inst addi ndescr ndescr (- (fixnumize 1)))
       (emit-label loop)
       (inst addic. ndescr ndescr (- (fixnumize 1)))
-      (storew zero-tn temp 0)
+      (storew #-64-bit zero-tn #+64-bit zero temp 0)
       (inst addi temp temp n-word-bytes)
       (inst bgt loop))
     ;; Our zero-fill loop always executes at least one store, so to

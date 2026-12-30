@@ -27,6 +27,28 @@
                    :value-tn-ref value-tn-ref
                    :immediate-tested immediate-tested)))
 
+#+64-bit
+(defun %test-fixnum-immediate-and-headers (value temp target not-p immediate headers
+                                            &key value-tn-ref immediate-tested)
+  (let ((drop-through (gen-label)))
+    (inst andi. temp value fixnum-tag-mask)
+    (inst b? :eq (if not-p drop-through target))
+    (%test-immediate-and-headers value temp target not-p immediate headers
+                                 :drop-through drop-through
+                                 :value-tn-ref value-tn-ref
+                                 :immediate-tested immediate-tested)))
+
+#+64-bit
+(defun %test-immediate-and-headers (value temp target not-p immediate headers
+                                    &key (drop-through (gen-label))
+                                         value-tn-ref immediate-tested)
+  (inst andi. temp value widetag-mask)
+  (inst cmpwi temp immediate)
+  (inst b? :eq (if not-p drop-through target))
+  (%test-headers value temp target not-p nil headers
+                 :drop-through drop-through :value-tn-ref value-tn-ref
+                 :immediate-tested immediate-tested))
+
 (defun %test-immediate (value temp target not-p immediate &key value-tn-ref)
   (declare (ignore value-tn-ref))
   (assemble ()
@@ -108,45 +130,40 @@
 
 ;;;; Other integer ranges.
 
-;;; A (signed-byte 32) can be represented with either fixnum or a bignum with
+;;; A (SIGNED-BYTE N-WORD-BITS) can be represented with either fixnum or a bignum with
 ;;; exactly one digit.
 
-(define-vop (signed-byte-32-p type-predicate)
-  (:translate signed-byte-32-p)
+(define-vop (#-64-bit signed-byte-32-p #+64-bit signed-byte-64-p type-predicate)
+  (:translate #-64-bit signed-byte-32-p #+64-bit signed-byte-64-p)
   (:generator 10
-    (let ((not-target (gen-label)))
-      (multiple-value-bind
-          (yep nope)
-          (if not-p
-              (values not-target target)
-              (values target not-target))
-        (inst andi. temp value fixnum-tag-mask)
-        (inst beq yep)
-        (test-type value temp nope t (other-pointer-lowtag))
-        (loadw temp value 0 other-pointer-lowtag)
-        (inst cmpwi temp (+ (ash 1 n-widetag-bits)
-                          bignum-widetag))
-        (inst b? (if not-p :ne :eq) target)
-        (emit-label not-target)))))
+    (multiple-value-bind (yep nope)
+        (if not-p
+            (values not-target target)
+            (values target not-target))
+      (inst andi. temp value fixnum-tag-mask)
+      (inst beq yep)
+      (test-type value temp nope t (other-pointer-lowtag))
+      (loadw temp value 0 other-pointer-lowtag)
+      (inst cmpni temp (+ (ash 1 n-widetag-bits) bignum-widetag))
+      (inst b? (if not-p :ne :eq) target))
+    not-target))
 
-;;; An (unsigned-byte 32) can be represented with either a positive fixnum, a
-;;; bignum with exactly one positive digit, or a bignum with exactly two digits
-;;; and the second digit all zeros.
-
-(define-vop (unsigned-byte-32-p type-predicate)
-  (:translate unsigned-byte-32-p)
+;;; An (UNSIGNED-BYTE N-WORD-BITS) can be represented with either a positive
+;;; fixnum, a bignum with exactly one positive digit, or a bignum with
+;;; exactly two digits and the second digit all zeros.
+(define-vop (#-64-bit unsigned-byte-32-p #+64-bit unsigned-byte-64-p type-predicate)
+  (:translate #-64-bit unsigned-byte-32-p #+64-bit unsigned-byte-64-p)
   (:generator 10
     (let ((not-target (gen-label))
           (single-word (gen-label))
           (fixnum (gen-label)))
-      (multiple-value-bind
-          (yep nope)
+      (multiple-value-bind (yep nope)
           (if not-p
               (values not-target target)
               (values target not-target))
         ;; Is it a fixnum?
         (inst andi. temp value fixnum-tag-mask)
-        (inst cmpwi :cr1 value 0)
+        (inst cmpni :cr1 value 0)
         (inst beq fixnum)
 
         ;; If not, is it an other pointer?
@@ -154,15 +171,15 @@
         ;; Get the header.
         (loadw temp value 0 other-pointer-lowtag)
         ;; Is it one?
-        (inst cmpwi temp (+ (ash 1 n-widetag-bits) bignum-widetag))
+        (inst cmpni temp (+ (ash 1 n-widetag-bits) bignum-widetag))
         (inst beq single-word)
-        ;; If it's other than two, we can't be an (unsigned-byte 32)
-        (inst cmpwi temp (+ (ash 2 n-widetag-bits) bignum-widetag))
+        ;; If it's other than two, we can't be an (unsigned-byte n-word-bits)
+        (inst cmpni temp (+ (ash 2 n-widetag-bits) bignum-widetag))
         (inst bne nope)
         ;; Get the second digit.
         (loadw temp value (1+ bignum-digits-offset) other-pointer-lowtag)
-        ;; All zeros, its an (unsigned-byte 32).
-        (inst cmpwi temp 0)
+        ;; All zeros, its an (unsigned-byte n-word-bits).
+        (inst cmpni temp 0)
         (inst beq yep)
         ;; Otherwise, it isn't.
         (inst b nope)
@@ -170,9 +187,9 @@
         (emit-label single-word)
         ;; Get the single digit.
         (loadw temp value bignum-digits-offset other-pointer-lowtag)
-        (inst cmpwi :cr1 temp 0)
+        (inst cmpni :cr1 temp 0)
 
-        ;; positive implies (unsigned-byte 32).
+        ;; positive implies (unsigned-byte n-word-bits).
         (emit-label fixnum)
         (inst b?  :cr1 (if not-p :lt :ge) target)
 
@@ -188,7 +205,7 @@
   (:generator 12
     (let* ((drop-thru (gen-label))
            (is-symbol-label (if not-p drop-thru target)))
-      (inst cmpw value null-tn)
+      (inst cmpn value null-tn)
       (inst beq is-symbol-label)
       (test-type value temp target not-p (symbol-widetag))
       (emit-label drop-thru))))
@@ -198,7 +215,7 @@
   (:generator 8
     (let* ((drop-thru (gen-label))
            (is-not-cons-label (if not-p target drop-thru)))
-      (inst cmpw value null-tn)
+      (inst cmpn value null-tn)
       (inst beq is-not-cons-label)
       (test-type value temp target not-p (list-pointer-lowtag))
       (emit-label drop-thru))))

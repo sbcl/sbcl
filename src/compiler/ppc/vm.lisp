@@ -11,7 +11,9 @@
 
 (in-package "SB-VM")
 
-(defconstant-eqx +fixup-encodings+ #(:absolute :layout-id :b :ba :ha :l) #'equalp)
+(defconstant-eqx +fixup-encodings+
+    #(:absolute :layout-id :b :ba :ha :l #+64-bit :rldic-m #+64-bit :addis+ld)
+  #'equalp)
 
 ;;; NUMBER-STACK-DISPLACEMENT
 ;;;
@@ -20,8 +22,9 @@
 ;;; work. This must be a power of 2 - see BYTES-REQUIRED-FOR-NUMBER-STACK.
 ;;;
 (defconstant number-stack-displacement
-  (* #-darwin 2
-     #+darwin 8
+  (* #+64-bit 4
+     #+(and (not 64-bit) darwin) 8
+     #-(or 64-bit darwin) 2
      n-word-bytes))
 
 ;;;; Define the registers
@@ -37,7 +40,7 @@
 
   (defreg zero 0)
   (defreg nsp 1)
-  (defreg rtoc 2)                         ; May be "NULL" someday.
+  (defreg rtoc 2)
   (defreg nl0 3)
   (defreg nl1 4)
   (defreg nl2 5)
@@ -47,20 +50,24 @@
   (defreg nl6 9)
   (defreg fdefn 10)
   (defreg nargs 11)
-  ;; FIXME: some kind of comment here would be nice.
-  ;;
-  ;; FIXME II: this also reveals the need to autogenerate lispregs.h
-  #+darwin  (defreg cfunc 12)
-  #-darwin  (defreg nfp 12)
-  #+darwin  (defreg nfp 13)
-  #-darwin  (defreg cfunc 13)
+  #+(or 64-bit darwin) (defreg cfunc 12)
+  #-(or 64-bit darwin) (defreg cfunc 13)
+  #-64-bit (defreg nfp #+darwin 13 #-darwin 12)
+  #+64-bit (defreg r13 13) ; reserved
   (defreg bsp 14)
   (defreg cfp 15)
   (defreg csp 16)
-  (defreg thread 17)
+  #-64-bit (defreg thread 17)
+  #+64-bit (defreg gc-card-table 17)
   (defreg null 18)
+  ;; Use of a tagged pointer in reg_CODE on PPC64 is expensive, adding an extra
+  ;; instruction to each load of a boxed constant. We should allow this register
+  ;; to contain an untagged pointer, and allow "fixnums" (ambiguous pointers)
+  ;; to pin code just as is done on the x86 backends.  And if we implicitly pin
+  ;; executing code, then we can get rid all LRA-related noise as well.
   (defreg code 19)
-  (defreg cname 20)
+  #-64-bit (defreg cname 20)
+  #+64-bit (defreg nfp 20)
   (defreg lexenv 21)
   (defreg ocfp 22)
   (defreg lra 23)
@@ -70,19 +77,20 @@
   (defreg a3 27)
   (defreg l0 28)
   (defreg l1 29)
-  (defreg l2 30)
+  #-64-bit (defreg l2 30)
+  #+64-bit (defreg thread 30)
   (defreg lip 31)
 
   (defregset non-descriptor-regs
       nl0 nl1 nl2 nl3 nl4 nl5 nl6 cfunc nargs nfp)
 
   (defregset descriptor-regs
-      fdefn a0 a1 a2 a3  ocfp lra cname lexenv l0 l1 l2)
+      fdefn a0 a1 a2 a3 ocfp lra #-64-bit cname lexenv l0 l1 #-64-bit l2)
 
   (defregset boxed-regs
-      fdefn code cname lexenv ocfp lra
+      fdefn code #-64-bit cname lexenv ocfp lra
       a0 a1 a2 a3
-      l0 l1 l2)
+      l0 l1 #-64-bit l2)
 
 
  (defregset *register-arg-offsets*  a0 a1 a2 a3)
@@ -106,8 +114,8 @@
   ;; Non-immediate contstants in the constant pool
   (constant constant)
 
-  ;; ZERO and NULL are in registers.
-  (zero immediate-constant)
+  ;; NULL is in a register, and so is ZERO on 32-bit.
+  #-64-bit (zero immediate-constant)
   (null immediate-constant)
 
   ;; Anything else that can be an immediate.
@@ -129,7 +137,7 @@
   (any-reg
    registers
    :locations #.(append non-descriptor-regs descriptor-regs)
-   :constant-scs (zero immediate)
+   :constant-scs (#-64-bit zero immediate)
    :save-p t
    :alternate-scs (control-stack))
 
@@ -147,9 +155,12 @@
   (sap-stack non-descriptor-stack) ; System area pointers.
   (single-stack non-descriptor-stack) ; single-floats
   (double-stack non-descriptor-stack
-                :element-size 2 :alignment 2) ; double floats.
-  (complex-single-stack non-descriptor-stack :element-size 2)
-  (complex-double-stack non-descriptor-stack :element-size 4 :alignment 2)
+                #-64-bit :element-size #-64-bit 2
+                #-64-bit :alignment #-64-bit 2) ; double floats.
+  (complex-single-stack non-descriptor-stack :element-size 2
+                        #+64-bit :alignment #+64-bit 2)
+  (complex-double-stack non-descriptor-stack
+                        :element-size #-64-bit 4 #+64-bit 2 :alignment 2)
 
 
   ;; **** Things that can go in the integer registers.
@@ -171,12 +182,12 @@
   ;; Non-Descriptor (signed or unsigned) numbers.
   (signed-reg registers
    :locations #.non-descriptor-regs
-   :constant-scs (zero immediate)
+   :constant-scs (#-64-bit zero immediate)
    :save-p t
    :alternate-scs (signed-stack))
   (unsigned-reg registers
    :locations #.non-descriptor-regs
-   :constant-scs (zero immediate)
+   :constant-scs (#-64-bit zero immediate)
    :save-p t
    :alternate-scs (unsigned-stack))
 
@@ -223,13 +234,18 @@
 
 ;;;; Make some random tns for important registers.
 
+(defparameter thread-base-tn
+  (make-random-tn (sc-or-lose 'unsigned-reg) thread-offset))
+#+64-bit
+(defparameter card-table-base-tn
+  (make-random-tn (sc-or-lose 'unsigned-reg) gc-card-table-offset))
 (macrolet ((defregtn (name sc)
                (let ((offset-sym (symbolicate name "-OFFSET"))
                      (tn-sym (symbolicate name "-TN")))
                  `(defparameter ,tn-sym
                    (make-random-tn (sc-or-lose ',sc) ,offset-sym)))))
 
-  (defregtn zero any-reg)
+  #-64-bit (defregtn zero any-reg)
   (defregtn lip any-reg)
   (defregtn null descriptor-reg)
   (defregtn code descriptor-reg)
@@ -247,6 +263,7 @@
 ;;; appropriate SC number, otherwise return NIL.
 (defun backend-immediate-constant-sc (value)
   (typecase value
+    #-64-bit
     ((integer 0 0)
      zero-sc-number)
     (null
@@ -260,7 +277,7 @@
          nil))))
 
 (defun boxed-immediate-sc-p (sc)
-  (or (eql sc zero-sc-number)
+  (or #-64-bit (eql sc zero-sc-number)
       (eql sc null-sc-number)
       (eql sc immediate-sc-number)))
 
@@ -289,9 +306,6 @@
               (make-random-tn (sc-or-lose 'descriptor-reg) n))
           *register-arg-offsets*))
 
-(defparameter thread-base-tn
-  (make-random-tn (sc-or-lose 'unsigned-reg) thread-offset))
-
 (export 'single-value-return-byte-offset)
 
 ;;; This is used by the debugger.
@@ -315,3 +329,13 @@
 (defun primitive-type-indirect-cell-type (ptype)
   (declare (ignore ptype))
   nil)
+
+;;; We need a permanently reserved register to hold the offset in a load
+;;; or store instruction of 8 bytes.
+;;; Those instructions require the displacement be a multiple of 4 bytes
+;;; which precludes subtracting a lowtag in the same instruction.
+;;; See ld instruction for reference.
+;;; See also the comments above DEFINE-INDEXER for some thoughts on how to
+;;; regain the ability to subtract lowtags "for free".
+#+64-bit
+(defglobal temp-reg-tn (make-random-tn (sc-or-lose 'unsigned-reg) zero-offset))

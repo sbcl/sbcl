@@ -132,10 +132,48 @@
 (macrolet ((def-system-ref-and-set
                (ref-name set-name sc type size &optional signed)
              `(progn
-                   (define-vop (,ref-name)
+                ;; smaller-than-word atomics are not necessarily implemented in hardware.
+                ;; I found something about it regarding C compiler intrinsics:
+                ;; "__lqarx, __lharx, and __lbarx is valid only when -qarch is set to target POWER8 processors."
+                ;; https://www.ibm.com/docs/en/xl-c-aix/13.1.0?topic=functions-lqarx-ldarx-lwarx-lharx-lbarx
+                ;; and in fact they're not present on gcc110.fsffrance.org
+                ;; You're supposed to use lwarx, stwcx. in those cases,
+                ;; which I don't feel like doing.
+                ,@(when (implements-cas-sap-ref ref-name)
+                    (multiple-value-bind (load store)
+                        (ecase size
+                          (:byte  (values 'lbarx 'stbcx.))
+                          (:short (values 'lharx 'sthcx.))
+                          (:word  (values 'lwarx 'stwcx.))
+                          (:long  (values 'ldarx 'stdcx.)))
+                      `((define-vop (,(symbolicate "CAS-" ref-name))
+                          (:translate (cas ,ref-name))
+                          (:args (oldval :scs (,sc))
+                                 (newval :scs (,sc))
+                                 (sap :scs (sap-reg))
+                                 (offset :scs (signed-reg)))
+                          (:arg-types ,type ,type system-area-pointer signed-num)
+                          (:results (result :scs (,sc) :from :load))
+                          (:result-types ,type)
+                          (:generator 5
+                           ;; sap-registers = non-descriptor-registers which does not include reg 0,
+                           ;; but make sure, because 0 as RA means the immediate value 0.
+                           (aver (/= (tn-offset sap) 0))
+                           (inst sync)
+                           LOOP
+                           (inst ,load result sap offset)
+                           ;; The load-and-reserve forms shorter than 'Doubleword' clear
+                           ;; all the remaining bits of the destination register,
+                           ;; so it's always OK to use a doubleword comparison.
+                           (inst cmpd result oldval)
+                           (inst bne EXIT)
+                           (inst ,store newval sap offset)
+                           (inst bne LOOP)
+                           EXIT
+                           (inst isync))))))
+                (define-vop (,ref-name)
                      (:translate ,ref-name)
-                     (:args (sap :scs (sap-reg))
-                      (offset :scs (signed-reg)))
+                     (:args (sap :scs (sap-reg)) (offset :scs (signed-reg)))
                      (:arg-types system-area-pointer signed-num)
                      (:results (result :scs (,sc)))
                      (:result-types ,type)
@@ -143,13 +181,16 @@
                       (inst ,(ecase size
                                     (:byte 'lbzx)
                                     (:short (if signed 'lhax 'lhzx))
-                                    (:long 'lwzx)
+                                    (:word (if signed '#-64-bit lwzx #+64-bit lwax 'lwzx))
+                                    (:long 'lnx)
                                     (:single 'lfsx)
                                     (:double 'lfdx))
                             result sap offset)
                       ,@(when (and (eq size :byte) signed)
-                              '((inst extsb result result)))))
-                   (define-vop (,(symbolicate ref-name "-C"))
+                          '((inst extsb result result)))))
+                ;; FIXME: need to add a constraint on the offset alignment for doubleword
+                #-64-bit
+                (define-vop (,(symbolicate ref-name "-C"))
                      (:translate ,ref-name)
                      (:args (sap :scs (sap-reg)))
                      (:arg-types system-area-pointer (:constant (signed-byte 16)))
@@ -160,13 +201,14 @@
                       (inst ,(ecase size
                                     (:byte 'lbz)
                                     (:short (if signed 'lha 'lhz))
-                                    (:long 'lwz)
+                                    (:word (if signed '#-64-bit lwz #+64-bit lwa 'lwz))
+                                    (:long 'ln)
                                     (:single 'lfs)
                                     (:double 'lfd))
                             result sap offset)
                       ,@(when (and (eq size :byte) signed)
                               '((inst extsb result result)))))
-                   (define-vop (,set-name)
+                (define-vop (,set-name)
                      (:translate ,set-name)
                      (:args (value :scs (,sc))
                             (sap :scs (sap-reg))
@@ -176,11 +218,13 @@
                       (inst ,(ecase size
                                     (:byte 'stbx)
                                     (:short 'sthx)
-                                    (:long 'stwx)
+                                    (:word 'stwx)
+                                    (:long 'stnx)
                                     (:single 'stfsx)
                                     (:double 'stfdx))
                             value sap offset)))
-                   (define-vop (,(symbolicate set-name "-C"))
+                #-64-bit
+                (define-vop (,(symbolicate set-name "-C"))
                      (:translate ,set-name)
                      (:args (value :scs (,sc))
                             (sap :scs (sap-reg)))
@@ -190,7 +234,8 @@
                       (inst ,(ecase size
                                     (:byte 'stb)
                                     (:short 'sth)
-                                    (:long 'stw)
+                                    (:word 'stw)
+                                    (:long 'stn)
                                     (:single 'stfs)
                                     (:double 'stfd))
                             value sap offset))))))
@@ -203,8 +248,14 @@
   (def-system-ref-and-set signed-sap-ref-16 %set-signed-sap-ref-16
     signed-reg tagged-num :short t)
   (def-system-ref-and-set sap-ref-32 %set-sap-ref-32
-    unsigned-reg unsigned-num :long nil)
+    unsigned-reg unsigned-num :word nil)
   (def-system-ref-and-set signed-sap-ref-32 %set-signed-sap-ref-32
+    signed-reg signed-num :word t)
+  #+64-bit
+  (def-system-ref-and-set sap-ref-64 %set-sap-ref-64
+    unsigned-reg unsigned-num :long)
+  #+64-bit
+  (def-system-ref-and-set signed-sap-ref-64 %set-signed-sap-ref-64
     signed-reg signed-num :long t)
   (def-system-ref-and-set sap-ref-sap %set-sap-ref-sap
     sap-reg system-area-pointer :long)

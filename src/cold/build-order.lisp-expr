@@ -396,7 +396,7 @@
  ("src/assembly/assemfile" :not-target)
 
  ("src/compiler/target-dstate" :not-host)
- ("src/compiler/asm-target/insts")
+ ("src/compiler/{arch}/insts")
  #+avx2 ("src/compiler/{arch}/avx2-insts")
  #+avx512 ("src/compiler/{arch}/avx512-insts")
  ("src/compiler/{arch}/macros")
@@ -579,7 +579,7 @@
 
  ;; target-only assemblerish stuff
  ("src/compiler/target-disassem"     :not-host)
- ("src/compiler/asm-target/target-insts" :not-host)
+ ("src/compiler/{arch}/target-insts" :not-host)
  #+avx2 ("src/compiler/{arch}/target-avx2-insts" :not-host)
 
  ("src/code/debug" :not-host)

@@ -22,7 +22,7 @@
     #+sb-thread
     (loadw temp thread-base-tn thread-control-stack-end-slot)
     (inst sub temp temp csp-tn)
-    (inst cmplw temp size)
+    (inst cmpln temp size)
     (inst ble overflow)))
 
 ;;; This is the main mechanism for allocating memory in the lisp heap.
@@ -39,53 +39,72 @@
 ;;; implemented on PPC. We should implement this and replace the
 ;;; inline stack-based allocation that presently occurs in the
 ;;; VOPs. The stack-p argument is ignored on PPC.
+;;;
+;;; Using trap instructions for not-very-exceptional situations, such as
+;;; allocating, is clever but not very convenient when using gdb to debug.
+;;; Set the :sigill-traps feature to use SIGILL instead of SIGTRAP.
+;;;
 (defun allocation (type size lowtag result-tn &key stack-p node temp-tn flag-tn)
   (declare (ignore stack-p node))
-  (binding*  ((cons-region-p (or #+use-cons-region (eq type 'list)))
-              ((region-base-tn field-offset)
-               #-sb-thread
-               (values null-tn (- (if cons-region-p
-                                      cons-region-offset
-                                      mixed-region-offset)
-                                  nil-value-offset))
-               #+sb-thread
-               (values thread-base-tn
-                       (ash (if cons-region-p thread-cons-tlab-slot thread-mixed-tlab-slot)
-                            word-shift)))
-              (imm-size (typep size '(unsigned-byte 15))))
+  (binding* ((imm-size (typep size '(unsigned-byte 15)))
+             (cons-region-p (or #+use-cons-region (eq type 'list)))
+             ((region-base-tn field-offset)
+              #-sb-thread
+              (values null-tn (- (if cons-region-p
+                                     cons-region-offset
+                                     mixed-region-offset)
+                                 nil-value-offset))
+              #+sb-thread
+              (values thread-base-tn
+                      (ash (if cons-region-p thread-cons-tlab-slot thread-mixed-tlab-slot)
+                           word-shift))))
 
     (unless imm-size ; Make temp-tn be the size
       (if (numberp size)
           (inst lr temp-tn size)
           (move temp-tn size)))
 
-    (inst lwz result-tn region-base-tn field-offset)
-    (inst lwz flag-tn region-base-tn (+ field-offset n-word-bytes)) ; region->end_addr
+    (inst ln result-tn region-base-tn field-offset)
+    (inst ln flag-tn region-base-tn (+ field-offset n-word-bytes)) ; region->end_addr
 
     ;; CAUTION: The C code depends on the exact order of
     ;; instructions here.  In particular, immediately before the
     ;; TW instruction must be an ADD or ADDI instruction, so it
-    ;; can figure out the size of the desired allocation, and
+    ;; can figure out the size of the desired allocation and
     ;; storing the new base pointer back to the allocation region
     ;; must take one instruction.
     (without-scheduling ()
-      ;; Make result-tn point at the end of the object, to
+      ;; Now make result-tn point at the end of the object, to
       ;; figure out if we overflowed the current region.
       (if imm-size
           (inst addi result-tn result-tn size)
           (inst add result-tn result-tn temp-tn))
 
-      ;; result-tn points to the new end of the region.  Did we go past
-      ;; the actual end of the region?  If so, we need a full alloc.
-      ;; The C code depends on this exact form of instruction.  If
-      ;; either changes, you have to change the other appropriately!
-      ;; These two trap instructions are behaviorally the same,
-      ;; but the encoding of the TO field informs the runtime
-      ;; whether the allocation is a list or general object.
-      (if (eq type 'list)
-          (inst tw :llt flag-tn result-tn)  ; trap if region.end < new_freeptr
-          (inst tw :lgt result-tn flag-tn)) ; trap if new_freeptr > region.end
-      (inst stw result-tn region-base-tn field-offset))
+     ;; result-tn points to the new end of the region.  Did we go past
+     ;; the actual end of the region?  If so, we need a full alloc.
+     ;; The C code depends on this exact form of instruction.  If
+     ;; either changes, you have to change the other appropriately!
+      (let ((ok (gen-label)))
+        (declare (ignorable ok))
+        #+sigill-traps
+        (progn (inst cmpln result-tn flag-tn)
+               (inst ble ok)
+               ;; an illegal instruction
+               (inst mfmq (make-random-tn (sc-or-lose 'unsigned-reg) 0))
+               ;; KLUDGE: emit another ADD so that the sigtrap handler
+               ;; can behave just as if the trap happened at the TW or TD.
+               (if imm-size
+                   (inst addi result-tn result-tn size)
+                   (inst add result-tn result-tn temp-tn)))
+        ;; These two trap instructions are behaviorally the same,
+        ;; but the encoding of the TO field informs the runtime
+        ;; whether the allocation is a list or general object.
+        (if (eq type 'list)
+            (inst #-64-bit tw #+64-bit td :llt flag-tn result-tn)  ; trap if region.end < new_freeptr
+            (inst #-64-bit tw #+64-bit td :lgt result-tn flag-tn)) ; trap if new_freeptr > region.end
+        #+sigill-traps (emit-label ok))
+      ;; The C code depends on exactly 1 instruction here.
+      (inst stn result-tn region-base-tn field-offset))
 
     ;; Execution resumes here if the trap fires.
     ;; At this point, result-tn points at the end of the object.
@@ -101,11 +120,11 @@
   ;; is used for stack allocation of dynamic-extent objects
   (storew null-tn csp-tn 0 0) ; store a known-good value (don't want wild pointers below CSP)
   (inst addi temp csp-tn lowtag-mask)
-  (inst clrrwi csp-tn temp n-lowtag-bits))
+  (inst clrrni csp-tn temp n-lowtag-bits))
 
 ;;;; LIST and LIST*
 (define-vop (list)
-  (:args (things :more t :scs (any-reg descriptor-reg zero null control-stack)))
+  (:args (things :more t :scs (any-reg descriptor-reg #-64-bit zero null control-stack)))
   (:temporary (:scs (descriptor-reg)) ptr)
   (:temporary (:scs (descriptor-reg)) temp)
   (:temporary (:scs (descriptor-reg) :to (:result 0) :target result)
@@ -119,7 +138,7 @@
     (macrolet ((maybe-load (tn)
                   (once-only ((tn tn))
                     `(sc-case ,tn
-                       ((any-reg descriptor-reg zero null)
+                       ((any-reg descriptor-reg #-64-bit zero null)
                         ,tn)
                        (control-stack
                         (load-stack-tn temp ,tn)
@@ -162,10 +181,12 @@
   (:translate make-fdefn)
   (:generator 37
     (with-fixed-allocation (result pa-flag temp fdefn-widetag fdefn-size)
-      (load-asm-rtn-addr temp 'undefined-tramp)
+      #-64-bit (load-asm-rtn-addr temp 'undefined-tramp)
       (storew name result fdefn-name-slot other-pointer-lowtag)
-      (storew null-tn result fdefn-fun-slot other-pointer-lowtag)
-      (storew temp result fdefn-raw-addr-slot other-pointer-lowtag))))
+      #-64-bit
+      (progn
+        (storew null-tn result fdefn-fun-slot other-pointer-lowtag)
+        (storew temp result fdefn-raw-addr-slot other-pointer-lowtag)))))
 
 (define-vop (make-closure)
   (:args (function :to :save :scs (descriptor-reg)))
@@ -189,7 +210,12 @@
                           :temp-tn temp :flag-tn pa-flag)
               (inst lr temp (logior (ash (1- size) n-widetag-bits) closure-widetag))))
         (storew temp result 0 fun-pointer-lowtag)
-        (storew function result closure-fun-slot fun-pointer-lowtag)))))
+        #-64-bit
+        (storew function result closure-fun-slot fun-pointer-lowtag)
+        #+64-bit
+        (progn
+          (inst addi temp function (- 16 fun-pointer-lowtag)) ; untag
+          (storew temp result closure-fun-slot fun-pointer-lowtag))))))
 
 ;;; The compiler likes to be able to directly make value cells.
 ;;;
@@ -236,18 +262,22 @@
   (:temporary (:scs (non-descriptor-reg)) temp)
   (:temporary (:sc non-descriptor-reg :offset nl3-offset) pa-flag)
   (:generator 6
-    (inst addi bytes extra (* (1+ words) n-word-bytes))
-    (inst slwi header bytes (- (length-field-shift type) n-fixnum-tag-bits))
-    ;; The specified EXTRA value is the exact value placed in the header
-    ;; as the word count when allocating code.
-    (cond ((= type code-header-widetag)
-           (inst addi header header type))
+    ;; 'extra' is a tagged fixnum expressing the word count
+    (cond ((= word-shift n-fixnum-tag-bits)
+           ;; 'extra' already looks like an unsigned-reg expressing a byte count
+           (inst addi bytes extra (* (1+ words) n-word-bytes)))
           (t
-           (inst addi header header (+ (ash -2 (length-field-shift type)) type))
-           (inst clrrwi bytes bytes n-lowtag-bits)))
+           ;; scale 'extra' to make it into an unsigned-reg byte count
+           (inst slni bytes extra (- word-shift n-fixnum-tag-bits))
+           (inst addi bytes bytes (* (1+ words) n-word-bytes))))
+    ;; store 1+nwords into header-data, downscaling bytes to words
+    (inst slni header bytes (- (length-field-shift type) word-shift))
+    ;; subtract the excess length and add in the widetag
+    (inst addi header header (+ (ash -2 (length-field-shift type)) type))
+    (inst clrrni bytes bytes n-lowtag-bits) ; round down to even
     #+bignum-assertions
     (when (= type bignum-widetag)
-      (inst slwi bytes bytes 1)) ; use 2x the space
+      (inst slni bytes bytes 1)) ; use 2x the space
     (pseudo-atomic (pa-flag)
       (allocation nil bytes lowtag result :temp-tn temp :flag-tn pa-flag)
       (storew header result 0 lowtag))))

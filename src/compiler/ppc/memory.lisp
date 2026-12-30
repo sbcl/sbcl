@@ -11,6 +11,21 @@
 ;;;; files for more information.
 
 (in-package "SB-VM")
+
+(defun emit-gengc-barrier (object cell-address temps &optional value-tn-ref allocator)
+  #-soft-card-marks
+  (declare (ignore object cell-address temps value-tn-ref allocator))
+  #+soft-card-marks
+  (aver (neq (car temps) cell-address)) ; LD would clobber the cell-address
+  #+soft-card-marks
+  (when (require-gengc-barrier-p object value-tn-ref allocator)
+    ;; (inst ld (car temps) thread-base-tn (ash thread-card-table-slot word-shift))
+    ;; RLIDCL dest, source, (64-rightshift), (64-indexbits)
+    (inst rldicl (car temps) (or cell-address object) (- 64 gencgc-card-shift)
+          (make-fixup nil :card-table-index-mask))
+    ;; THREAD-TN's low byte is 0.
+    (inst stbx thread-base-tn card-table-base-tn (car temps))))
+
 
 ;;; Cell-Ref and Cell-Set are used to define VOPs like CAR, where the offset to
 ;;; be read or written is a property of the VOP used.
@@ -26,16 +41,59 @@
   (:args (object :scs (descriptor-reg))
          (value :scs (descriptor-reg any-reg)))
   (:variant-vars offset lowtag)
+  (:vop-var vop)
+  #+soft-card-marks (:temporary (:sc non-descriptor-reg) t1)
   (:generator 4
+    #+soft-card-marks (emit-gengc-barrier object nil (list t1) (vop-nth-arg 1 vop))
     (storew value object offset lowtag)))
 
 ;;;; Indexed references:
 
 ;;; Define some VOPs for indexed memory reference.
-(defmacro define-indexer (name write-p ri-op rr-op shift &key sign-extend-byte)
+
+#+soft-card-marks
+(define-vop (descriptor-word-index-set)
+  (:args (object :scs (descriptor-reg))
+         (index :scs (any-reg immediate))
+         (value :scs (any-reg descriptor-reg)))
+  (:arg-types * tagged-num *)
+  (:temporary (:scs (non-descriptor-reg)) temp)
+  (:variant-vars offset lowtag)
+  (:vop-var vop)
+  (:generator 5
+   (emit-gengc-barrier object nil (list temp) (vop-nth-arg 2 vop))
+   (sc-case index
+    ((immediate)
+     (let ((offset (- (ash (+ (tn-value index) offset) word-shift) lowtag)))
+       (cond ((and (typep offset '(signed-byte 16)) (not (logtest offset #b11)))
+              (inst stn value object offset))
+             (t
+              (inst lr temp offset)
+              (inst stnx value object temp)))))
+    (t
+     (inst addi temp index (- (ash offset word-shift) lowtag))
+     (inst stnx value object temp)))))
+
+;;; Due to the encoding restrictione that doubleword accesses can not displace
+;;; from the base register by an arbitrarily aligned value, but only an even
+;;; multiple of 4. By using a certain arrangement of lowtags we can get two of
+;;; the pointer types to get lowtag subtraction for free:
+;;;    #b0100 list - good
+;;;    #b0110 function
+;;;    #b1100 instance - good
+;;;    #b1110 other
+;;; The misalignment of OTHER is not a huge problem, because array access requires
+;;; calculating the displacement anyway, and the remaining OTHER pointer types
+;;; like VALUE-CELL are not as prevalent. SYMBOL remains a bit of a problem.
+
+;;; SHIFT is how much to left-shift a natural integer (an unsigned-reg)
+;;; to produce a byte offset for the element size.
+(defmacro define-indexer (name shift write-p ri-op rr-op &key sign-extend-byte
+                                                              multiple-of-four
+                          &aux (net-shift (- shift n-fixnum-tag-bits)))
   `(define-vop (,name)
      (:args (object :scs (descriptor-reg))
-            (index :scs (any-reg zero immediate))
+            (index :scs (any-reg #-64-bit zero immediate))
             ,@(when write-p '((value :scs (any-reg descriptor-reg)))))
      (:arg-types * tagged-num ,@(when write-p '(*)))
      (:temporary (:scs (non-descriptor-reg)) temp)
@@ -45,41 +103,48 @@
      (:variant-vars offset lowtag)
      (:generator 5
        (sc-case index
-         ((immediate zero)
-          (let ((offset (- (+ (if (sc-is index zero)
-                                  0
-                                  (ash (tn-value index)
-                                       (- word-shift ,shift)))
+         ((immediate #-64-bit zero)
+          (let ((offset (- (+ (ash (tn-value index) ,shift)
                               (ash offset word-shift))
                            lowtag)))
-            (etypecase offset
-              ((signed-byte 16)
-               (inst ,ri-op value object offset))
-              ((or (unsigned-byte 32) (signed-byte 32))
-               (inst lr temp offset)
-               (inst ,rr-op value object temp)))))
+            (if (and (typep offset '(signed-byte 16))
+                     (or ,@(and (not multiple-of-four)
+                                `((< ,shift 3))) ;; If it's not word-index
+                            (not (logtest offset #b11)))) ;; Or the displacement is a multiple of 4
+                (inst ,ri-op value object offset)
+                (progn
+                  (inst lr temp offset)
+                  (inst ,rr-op value object temp)))))
          (t
-          ,@(unless (zerop shift)
-              `((inst srwi temp index ,shift)))
-          (inst addi temp ,(if (zerop shift) 'index 'temp)
+          ,@(cond ((plusp net-shift)
+                   `((inst slni temp index ,net-shift)))
+                  ((minusp net-shift)
+                   `((inst srni temp index (- ,net-shift)))))
+          (inst addi temp ,(if (zerop net-shift) 'index 'temp)
                 (- (ash offset word-shift) lowtag))
           (inst ,rr-op value object temp)))
        ,@(when sign-extend-byte
            `((inst extsb value value))))))
 
-(define-indexer word-index-ref            nil lwz lwzx 0)
-(define-indexer halfword-index-ref        nil lhz lhzx 1)
-(define-indexer signed-halfword-index-ref nil lha lhax 1)
-(define-indexer byte-index-ref            nil lbz lbzx 2)
-(define-indexer signed-byte-index-ref     nil lbz lbzx 2 :sign-extend-byte t)
+(define-indexer word-index-ref #.word-shift nil ln  lnx) ;; Word means Lisp Word
+(define-indexer 32-bits-index-ref        2 nil lwz lwzx)
+#+64-bit
+(define-indexer signed-32-bits-index-ref 2 nil lwa lwax :multiple-of-four t)
+(define-indexer 16-bits-index-ref        1 nil lhz lhzx)
+(define-indexer signed-16-bits-index-ref 1 nil lha lhax)
+(define-indexer byte-index-ref           0 nil lbz lbzx)
+(define-indexer signed-byte-index-ref    0 nil lbz lbzx :sign-extend-byte t)
 
-(define-indexer word-index-set              t stw stwx 0)
-(define-indexer halfword-index-set          t sth sthx 1)
-(define-indexer byte-index-set              t stb stbx 2)
+(define-indexer word-index-set #.word-shift t   stn stnx)
+#-soft-card-marks
+(define-vop (descriptor-word-index-set word-index-set))
+(define-indexer 32-bits-index-set        2 t   stw stwx)
+(define-indexer 16-bits-index-set        1 t   sth sthx)
+(define-indexer byte-index-set           0 t   stb stbx)
 
 (define-vop (word-index-cas)
   (:args (object :scs (descriptor-reg))
-         (index :scs (any-reg zero immediate))
+         (index :scs (any-reg #-64-bit zero immediate))
          (old-value :scs (any-reg descriptor-reg))
          (new-value :scs (any-reg descriptor-reg)))
   (:arg-types * tagged-num * *)
@@ -87,27 +152,33 @@
   (:results (result :scs (any-reg descriptor-reg) :from :load))
   (:result-types *)
   (:variant-vars offset lowtag)
+  (:vop-var vop)
   (:generator 5
+    #+soft-card-marks
+    (let ((ea
+           (ecase lowtag
+             (#.instance-pointer-lowtag nil)
+             (#.other-pointer-lowtag ; has to be (SETF SVREF)
+              (cond ((sc-is index immediate)
+                     (let ((offset (- (ash (+ (tn-value index) offset) word-shift) lowtag)))
+                       (inst lr temp offset)))
+                    (t
+                     (inst addi temp index (- (ash offset word-shift) lowtag))))
+              (inst add temp object temp)
+              temp))))
+      (emit-gengc-barrier object ea (list result temp) (vop-nth-arg 3 vop)))
     (sc-case index
-      ((immediate zero)
-       (let ((offset (- (+ (if (sc-is index zero)
-                               0
-                             (ash (tn-value index) word-shift))
-                           (ash offset word-shift))
-                        lowtag)))
+      ((immediate #-64-bit zero)
+       (let ((offset (- (ash (+ (tn-value index) offset) word-shift) lowtag)))
          (inst lr temp offset)))
       (t
-       ;; KLUDGE: This relies on N-FIXNUM-TAG-BITS being the same as
-       ;; WORD-SHIFT.  I know better than to do this.  --AB, 2010-Jun-16
-       (inst addi temp index
-             (- (ash offset word-shift) lowtag))))
-
+       (inst addi temp (word-offset index temp) (- (ash offset word-shift) lowtag))))
     (inst sync)
     LOOP
-    (inst lwarx result temp object)
-    (inst cmpw result old-value)
+    (inst lnarx result temp object)
+    (inst cmpn result old-value)
     (inst bne EXIT)
-    (inst stwcx. new-value temp object)
+    (inst stncx. new-value temp object)
     (inst bne LOOP)
     EXIT
     (inst isync)))
@@ -119,8 +190,8 @@
     (inst addi baseptr object (- instance-pointer-lowtag))
     (inst sync)
     LOOP
-    (inst lwarx header 0 baseptr)
+    (inst lnarx header 0 baseptr)
     (inst ori header header (ash 1 stable-hash-required-flag))
-    (inst stwcx. header 0 baseptr)
+    (inst stncx. header 0 baseptr)
     (inst bne LOOP)
     (inst isync)))
