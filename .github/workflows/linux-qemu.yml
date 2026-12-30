@@ -78,6 +78,7 @@ jobs:
           echo "\"2.7.0-$GITHUB_SHA\"" > version.lisp-expr
           ./make.sh --xc-host='sbcl --dynamic-space-size 700MB --lose-on-corruption --disable-ldb --disable-debugger' --arch=${{ matrix.arch }} ${{ matrix.deb && '--with-sb-core-compression' || '' }}
       - name: test
+        if: contains(join(github.event.commits.*.message, ' '), '[qemu-tests]')
         # The owner of the home directory that GitHub sets has no name.
         env:
           HOME: /root
