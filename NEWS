@@ -18,6 +18,8 @@ changes relative to sbcl 2.7.0:
     it.
   * bug fix: WITH-ALIEN on ppc64 no longer allocates eight times more stack space
     than it actually needs.
+  * bug fix: SB-ROTATE-BYTE:ROTATE-BYTE returns the right value for a fixnum
+    rotated by 2 bits on 32-bit ppc.
 
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and

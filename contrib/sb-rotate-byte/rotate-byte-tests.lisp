@@ -131,3 +131,17 @@
 
 (assert (= (enormous-byte-rotate #x7fffffff) #x7fffffff))
 (assert (= (enormous-byte-rotate #x-80000000) #x-80000000))
+
+;;; Rotate a fixnum by a constant into another register.
+(macrolet ((def ()
+             `(defun rotate-fixnum (x)
+                (declare (type (unsigned-byte 29) x))
+                (list ,@(loop for count from -31 to 31
+                              unless (zerop count)
+                              collect `(rotate-byte ,count (byte 32 0) x))))))
+  (def))
+
+(assert (equal (rotate-fixnum #x12345678)
+               (loop for count from -31 to 31
+                     unless (zerop count)
+                     collect (rb count 32 0 #x12345678))))
