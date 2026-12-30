@@ -121,12 +121,6 @@
 # define TEB_SBCL_THREAD_BASE_OFFSET (TEB_STATIC_TLS_SLOTS_OFFSET+(63*4))
 # define SBCL_THREAD_BASE_EA %fs:TEB_SBCL_THREAD_BASE_OFFSET
 # define MAYBE_FS(addr) addr
-# define LoadTlSymbolValueAddress(symbol,reg) ;         \
-	movl	SBCL_THREAD_BASE_EA, reg ; 		\
-	addl	(symbol+SYMBOL_TLS_INDEX_OFFSET), reg ;
-# define LoadCurrentThreadSlot(offset,reg);     \
-	movl	SBCL_THREAD_BASE_EA, reg ;      \
-	movl	offset(reg), reg ;
 #elif !defined(LISP_FEATURE_SB_THREAD)
   /* so that we don't have to rewrite the safepoint logic */
 # define SBCL_THREAD_BASE_EA GNAME(all_threads)

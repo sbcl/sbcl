@@ -22,7 +22,6 @@
  andcc temp, temp, reg_ZERO ; \
  tne PSEUDO_ATOMIC_TRAP
 
-#define ST_FLUSH_WINDOWS 0x03
 	.seg    "text"
         .global call_into_c
 call_into_c:
@@ -139,9 +138,3 @@ do_pending_interrupt:
         unimp	trap_PendingInterrupt
         retl
         nop
-
-	.global save_context
-save_context:
-	ta	ST_FLUSH_WINDOWS	! flush register windows
-	retl				! return from leaf routine
-	nop

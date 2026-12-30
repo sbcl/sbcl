@@ -48,10 +48,3 @@ fun_end_breakpoint_trap:
 
         .global  fun_end_breakpoint_end
 fun_end_breakpoint_end:
-
-        .align 2
-        .global do_pending_interrupt
-        .type do_pending_interrupt,%function
-do_pending_interrupt:
-        break   trap_PendingInterrupt
-        ret
