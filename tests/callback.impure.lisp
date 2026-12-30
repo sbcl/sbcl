@@ -226,8 +226,6 @@
 
 (defvar *old-foo* (alien-callable-function 'foo))
 
-(assert (sb-alien::alien-callback-p *old-foo*))
-
 (assert (= 13 (alien-funcall *old-foo*)))
 
 (define-alien-callable foo int ()
@@ -235,8 +233,6 @@
 
 ;; Compatible redefinition just updates the underlying pointer.
 (assert (eq *old-foo* (alien-callable-function 'foo)))
-
-(assert (sb-alien::alien-callback-p *old-foo*))
 
 (assert (= 26 (alien-funcall *old-foo*)))
 (assert (= 26 (alien-funcall (alien-callable-function 'foo))))
@@ -256,8 +252,8 @@
 ;;; callbacks with void return values
 
 (with-test (:name :void-return)
-  (sb-alien::alien-lambda void ()
-    (values)))
+  (with-alien-callable ((callback void () (values)))
+    (alien-funcall callback)))
 
 ;;; tests for integer-width problems in callback result handling
 
@@ -632,21 +628,23 @@
     (assert (eql (tan (opaque-identity 0d0)) 0d0))))) ; back to normal
 
 (with-test (:name :many-callbacks)
-  (let ((callbacks (loop for i below 400
-                         collect (let ((i i))
-                                   (sb-alien::alien-lambda int ((x int)) (+ x i))))))
-    (loop for callback in callbacks
-          for i from 0
-          do (assert (= (alien-funcall callback 1000) (+ 1000 i))))))
+  (labels ((test (n callbacks)
+             (if (= n 400)
+                 (loop for callback in callbacks
+                       for i downfrom (1- n)
+                       do (assert (= (alien-funcall callback 1000) (+ 1000 i))))
+                 (with-alien-callable ((add int ((x int)) (+ x n)))
+                   (test (1+ n) (cons add callbacks))))))
+    (test 0 '())))
 
 ;;; These pop their arguments.
 #+x86
 (with-test (:name :stdcall-callbacks)
-  (let ((integer (sb-alien::alien-lambda (:stdcall (signed 64)) ((x int) (y (signed 64)))
-                   (- y x)))
-        (float (sb-alien::alien-lambda (:stdcall double) ((x double) (y float))
-                 (- x y)))
-        (none (sb-alien::alien-lambda (:stdcall int) () 5)))
+  (with-alien-callable ((integer (:stdcall (signed 64)) ((x int) (y (signed 64)))
+                          (- y x))
+                        (float (:stdcall double) ((x double) (y float))
+                          (- x y))
+                        (none (:stdcall int) () 5))
     (dotimes (i 1000)
       (assert (= (alien-funcall integer i (ash 1 40)) (- (ash 1 40) i)))
       (assert (= (alien-funcall float 3d0 1f0) 2d0))

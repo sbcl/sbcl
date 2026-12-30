@@ -353,8 +353,7 @@ Please check that all strings which were not recognizable to the compiler
       (precious-internals
        ((lambda (list &aux (ht (make-hash-table)))
           (dolist (sym list ht) (setf (gethash sym ht) t)))
-        `(sb-alien::alien-callback-p sb-alien::alien-lambda ; the API uses internals, really?
-          sb-c::tab sb-c::scramble ; for perfecthash
+        `(sb-c::tab sb-c::scramble ; for perfecthash
           sb-c::make-transform ; cl-protobufs uses this
           sb-impl::%default-comma-constructor
           sb-kernel::%%make-random-state

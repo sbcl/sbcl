@@ -1,6 +1,9 @@
 ;;;; -*- coding: utf-8; fill-column: 78 -*-
 
 changes relative to sbcl 2.7.0:
+  * minor incompatible change: the internal macro SB-ALIEN::ALIEN-LAMBDA, which
+    old versions of CFFI use, has been removed. SB-ALIEN:DEFINE-ALIEN-CALLABLE
+    and SB-ALIEN:WITH-ALIEN-CALLABLE replace it.
   * platform support: alien callables (a.k.a. callbacks) are now supported on
     loongarch and sparc. All platforms are now supported.
   * optimization: alien callables are now 2x faster on all backends, and 10x

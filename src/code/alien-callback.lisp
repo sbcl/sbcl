@@ -133,10 +133,6 @@
       (setf (aref *alien-callback-functions* index) function
             (aref *alien-callbacks* index) (%sap-alien sap type)))))
 
-(defun alien-callback-p (alien)
-  "Return true if the alien is associated with a Lisp-side callback."
-  (alien-callback-index alien))
-
 ;;; Invalidate the alien function ALIEN allocated by Lisp and allow
 ;;; its entry point to be reused.
 (defun free-alien-callable (alien)
@@ -149,12 +145,6 @@
            (error "Trying to free a callable alien ~A not allocated by Lisp." alien))
           ((eq function *invalid-alien-callback*)
            (error "Double free of callable alien ~A." alien)))))
-
-;;; Needed for old versions of CFFI.
-(defmacro alien-lambda (result-type typed-lambda-list &body body
-                                                      &environment env)
-  `(%alien-callback-alien ',(parse-alien-fun-type result-type typed-lambda-list env)
-                          (alien-lambda2 ,result-type ,typed-lambda-list ,@body)))
 
 ;;;; Alien callables
 
