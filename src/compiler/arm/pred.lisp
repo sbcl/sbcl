@@ -87,7 +87,7 @@
                      (cadr flags)
                      (negate-condition (car flags)))))
       (load-symbol res t)
-      (inst mov flag res nil-value))
+      (inst mov flag res null-tn))
     done))
 
 (define-vop (move-conditional-result)
