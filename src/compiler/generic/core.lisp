@@ -63,9 +63,9 @@
            #-(or arm64 ppc64 x86 x86-64) fun))
      (setf (sb-vm::%simple-fun-self fun) self)))
 
-(flet ((fixup (code-obj offset name kind flavor-id real-code-obj callees
+(flet ((fixup (code-obj offset name encoding flavor-id real-code-obj callees
                &aux (flavor (aref +fixup-flavors+ flavor-id)))
-         ;; NAME depends on the kind and flavor of fixup.
+         ;; NAME depends on the encoding and flavor of fixup.
          ;; CODE-OBJ must already be pinned in order to legally call this.
          ;; One call site that reaches here is below at MAKE-CORE-COMPONENT
          ;; and the other is LOAD-CODE, both of which pin the code.
@@ -94,7 +94,7 @@
                    (:card-table-index-mask (extern-alien "gc_card_table_nbits" int))
                    (:immobile-symbol (get-lisp-obj-address name))
                    (t (bug "bad fixup flavor ~s" flavor)))
-                 kind flavor)
+                 encoding flavor)
          callees)
        (finish-fixups (code-obj callees other-fixups)
          (declare (ignorable code-obj callees))
@@ -128,12 +128,12 @@
         (setf (gethash code-obj *allocation-patch-points*) it))
       (loop
         (when (>= index end) (return))
-        (binding* (((offset kind flavor-id)
+        (binding* (((offset encoding flavor-id)
                     (sb-fasl::!unpack-fixup-info (svref fixups (incf index))))
                    (name (unless (fixup-flavor-case flavor-id
                                    ((:code-object :card-table-index-mask) t))
                            (svref fixups (incf index)))))
-          (setq callees (fixup code-obj offset name kind flavor-id real-code-obj callees))))
+          (setq callees (fixup code-obj offset name encoding flavor-id real-code-obj callees))))
       (finish-fixups code-obj callees retained-fixups)))
 
   (defun apply-core-fixups (code-obj fixup-notes retained-fixups real-code-obj)
@@ -145,7 +145,7 @@
           (setq callees
                 (fixup code-obj offset
                        (fixup-name fixup)
-                       (fixup-note-kind note)
+                       (fixup-note-encoding note)
                        (encoded-fixup-flavor (fixup-flavor fixup))
                        real-code-obj callees))))
       (finish-fixups code-obj callees retained-fixups))))

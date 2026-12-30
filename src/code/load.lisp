@@ -1101,9 +1101,9 @@
 
 ;;; Unpack an integer from DUMP-FIXUPs.
 (declaim (inline !unpack-fixup-info))
-(defun !unpack-fixup-info (packed-info) ; Return (VALUES offset kind flavor-id)
+(defun !unpack-fixup-info (packed-info) ; Return (VALUES offset encoding flavor-id)
   (values (ash packed-info -8)
-          (aref +fixup-kinds+ (ldb (byte 4 0) packed-info))
+          (aref +fixup-encodings+ (ldb (byte 4 0) packed-info))
           (ldb (byte 4 4) packed-info)))
 
 (define-fop 17 :not-host (fop-load-code ((:operands header n-code-bytes n-fixup-elts)))

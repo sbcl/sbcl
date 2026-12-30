@@ -11,7 +11,7 @@
 
 (in-package "SB-VM")
 
-(defconstant-eqx +fixup-kinds+ #(:absolute :jmp :lui :addi :sll-sa) #'equalp)
+(defconstant-eqx +fixup-encodings+ #(:absolute :jmp :lui :addi :sll-sa) #'equalp)
 
 
 ;;;; Registers

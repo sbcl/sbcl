@@ -5014,7 +5014,7 @@
                                  collect (prog1 (ldb (byte 8 0) val)
                                            (setf val (ash val -8))))))))))
 
-(defun sb-vm:fixup-code-object (code offset value kind flavor)
+(defun sb-vm:fixup-code-object (code offset value encoding flavor)
   (declare (type index offset))
   (unless (zerop (rem offset sb-assem:+inst-alignment-bytes+))
     (error "Unaligned instruction?  offset=#x~X." offset))
@@ -5023,7 +5023,7 @@
      (setq value
            (sb-vm::alien-linkage-index-to-addr value (eq flavor :foreign-dataref)))))
   (let ((sap (code-instructions code)))
-    (ecase kind
+    (ecase encoding
       (:absolute
        (incf (sap-ref-word sap offset) value))
       (:layout-id

@@ -2903,7 +2903,7 @@ Legal values for OFFSET are -4, -8, -12, ..."
   (let* ((asm-code *assembler-routines*)
          (insts (code-instructions asm-code)))
     (dolist (fixup *asm-deferred-fixups*)
-      (destructuring-bind (offset name) (cdr fixup) ; car is fixup flavor, ignored
+      (destructuring-bind (offset name) (cdr fixup) ; car is fixup encoding, ignored
         (let* ((f (cold-symbol-function name))
                (ep (+ (descriptor-bits f) (- sb-vm:fun-pointer-lowtag) 16))
                (rel32 (- ep (sap-int (sap+ insts (+ offset 4))))))
@@ -3030,7 +3030,7 @@ Legal values for OFFSET are -4, -8, -12, ..."
                          (cold-symbol-value 'sb-c::*!cold-allocation-patch-point*))))
   (loop
     (when (>= index end) (return))
-    (binding* (((offset kind flavor-id)
+    (binding* (((offset encoding flavor-id)
                 (!unpack-fixup-info (descriptor-integer (svref fixups (incf index)))))
                (flavor (aref sb-c::+fixup-flavors+ flavor-id))
                (name (cond ((member flavor '(:code-object :card-table-index-mask)) nil)
@@ -3051,7 +3051,7 @@ Legal values for OFFSET are -4, -8, -12, ..."
                       ;; rel32 form, not [ea] form. The byte preceding the operand
                       ;; determines which instruction flavor we're looking at.
                       '(#xE8 #xE9)))
-         (push (list kind offset name) *asm-deferred-fixups*))
+         (push (list encoding offset name) *asm-deferred-fixups*))
         (t
          (sb-vm:fixup-code-object
            code-obj offset
@@ -3078,7 +3078,7 @@ Legal values for OFFSET are -4, -8, -12, ..."
               ;; an interned symbol is represented by its host symbol,
               ;; but an uninterned symbol is a descriptor.
               (descriptor-bits (if (symbolp name) (cold-intern name) name))))
-           kind flavor)))))
+           encoding flavor)))))
   (write-wordindexed code-obj sb-vm::code-fixups-slot
                      #+linkage-space
                      (number-to-core

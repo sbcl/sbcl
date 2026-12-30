@@ -1957,12 +1957,12 @@ Otherwise, use the Sparc register names")
  (lambda (segment layout)
    (sb-c:note-fixup segment :sethi+add (sb-c:make-fixup layout :layout-id))))
 
-(defun sb-vm:fixup-code-object (code offset value kind flavor)
+(defun sb-vm:fixup-code-object (code offset value encoding flavor)
   (declare (type index offset))
   (unless (zerop (rem offset sb-assem:+inst-alignment-bytes+))
     (error "Unaligned instruction?  offset=#x~X." offset))
   (let ((sap (code-instructions code)))
-    (ecase kind
+    (ecase encoding
       (:call
        (error "Can't deal with CALL fixups, yet."))
       (:sethi

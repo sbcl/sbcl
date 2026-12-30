@@ -76,7 +76,6 @@
 
 ;;;; Fixups
 
-;;; a fixup of some kind
 (defstruct (fixup
             (:constructor make-fixup (name flavor &optional offset))
             (:copier nil))
@@ -84,10 +83,7 @@
   ;; assumptions about the contents of these fields; their semantics
   ;; are imposed by the dumper.
   (name nil :read-only t)
-  ;; FIXME: "-flavor" and "-kind" are completedly devoid of meaning.
-  ;; They former should probably be "fixup-referent-type" or "fixup-source"
-  ;; to indicate that it denotes a namespace for NAME, and latter should be
-  ;; "fixup-how" as it conveys a manner in which to modify encoded bytes.
+  ;; FLAVOR denotes the namespace / meaning of NAME (see +FIXUP-FLAVORS+).
   (flavor nil :read-only t)
   ;; OFFSET is an optional offset from whatever external label this
   ;; fixup refers to. Or in the case of the :CODE-OBJECT flavor of
@@ -101,20 +97,20 @@
 
 ;;; A FIXUP-NOTE tells you where the assembly patch is to be performed
 (defstruct (fixup-note
-            (:constructor make-fixup-note (kind fixup position))
+            (:constructor make-fixup-note (encoding fixup position))
             (:copier nil))
-  ;; KIND is architecture-dependent (see the various 'vm' files)
-  (kind nil :type symbol)
+  ;; ENCODING is architecture-dependent (see +FIXUP-ENCODINGS+ in the 'vm'/'parms' files)
+  (encoding nil :type symbol)
   (fixup (missing-arg) :type fixup)
   (position 0 :type fixnum))
 (declaim (freeze-type fixup fixup-note))
 
-;;; Record a FIXUP of KIND occurring at the current position in SEGMENT
-(defun note-fixup (segment kind fixup)
+;;; Record a FIXUP with ENCODING occurring at the current position in SEGMENT
+(defun note-fixup (segment encoding fixup)
   (emit-back-patch
    segment 0
    (lambda (segment posn)
-     (push (make-fixup-note kind fixup
+     (push (make-fixup-note encoding fixup
                             (- posn (segment-header-skew segment)))
            (sb-assem::segment-fixup-notes segment)))))
 

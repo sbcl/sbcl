@@ -445,7 +445,7 @@ arch_write_linkage_table_entry(int index, void *target_addr, int datap)
 
 void gcbarrier_patch_code(void* where, int nbits)
 {
-    // Replicate FIXUP-CODE-OBJECT for fixup kind :SLL-SA.
+    // Replicate FIXUP-CODE-OBJECT for fixup encoding :SLL-SA.
     unsigned* pc = where;
     unsigned inst = pc[0];
     unsigned next = pc[1];

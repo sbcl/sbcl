@@ -1674,7 +1674,7 @@
   (:emitter
    (sb-c:note-fixup segment :u+i-type (sb-c:make-fixup layout :layout-id))))
 
-(defun sb-vm:fixup-code-object (code offset value kind flavor)
+(defun sb-vm:fixup-code-object (code offset value encoding flavor)
   (declare (type index offset))
   (unless (zerop (rem offset sb-assem:+inst-alignment-bytes+))
     (error "Unaligned instruction?  offset=#x~X." offset))
@@ -1682,7 +1682,7 @@
     (error "Tried to fixup with ~a." value))
   (let ((sap (code-instructions code)))
     (multiple-value-bind (u i) (u-and-i-inst-immediate value)
-      (ecase kind
+      (ecase encoding
         (:absolute
          (setf (sap-ref-32 sap offset) value))
         (:u-type

@@ -1092,7 +1092,7 @@
 ;;;; component (function) dumping
 
 (eval-when (:compile-toplevel)
-  (assert (<= (length +fixup-kinds+) 16))) ; fixup-kind fits in 4 bits
+  (assert (<= (length +fixup-encodings+) 16))) ; fixup encoding fits in 4 bits
 
 (defconstant-eqx +fixup-flavors+
  `#(:assembly-routine
@@ -1111,10 +1111,10 @@
 
 ;;; Pack the aspects of a fixup into an integer.
 (declaim (inline !pack-fixup-info))
-(defun !pack-fixup-info (offset kind flavor)
+(defun !pack-fixup-info (offset encoding flavor)
   (logior ;; 4 bits
-          (the (mod 16) (or (position kind +fixup-kinds+)
-                            (error "Bad fixup kind ~s" kind)))
+          (the (mod 16) (or (position encoding +fixup-encodings+)
+                            (error "Bad fixup encoding ~s" encoding)))
           ;; 4 bits
           (ash (the (mod 16) (encoded-fixup-flavor flavor)) 4)
           ;; whatever it needs
@@ -1128,7 +1128,7 @@
         (when (eq (fixup-flavor fixup) :card-table-index-mask)
           (push (fixup-note-position note) result))))))
 
-;;; Fasl files encode <flavor,kind> in a packed integer. Dispatching on the integer
+;;; Fasl files encode <flavor,encoding> in a packed integer. Dispatching on the integer
 ;;; is simple, but the case keys still want to be symbols.
 (defmacro fixup-flavor-case (flavor-id &rest clauses)
   (declare (notinline position))
@@ -1155,7 +1155,7 @@
            (name (fixup-name fixup))
            (flavor (fixup-flavor fixup))
            (flavor-id (encoded-fixup-flavor flavor))
-           (info (!pack-fixup-info (fixup-note-position note) (fixup-note-kind note)
+           (info (!pack-fixup-info (fixup-note-position note) (fixup-note-encoding note)
                                    flavor)))
       (dump-object info fasl-output)
       (if (fixup-flavor-case flavor-id

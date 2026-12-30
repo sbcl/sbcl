@@ -11,7 +11,7 @@
 
 (in-package "SB-VM")
 
-(defconstant-eqx +fixup-kinds+
+(defconstant-eqx +fixup-encodings+
   #(:absolute :i-type :s-type :u-type :u+i-type)
   #'equalp)
 

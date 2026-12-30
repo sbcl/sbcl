@@ -2396,12 +2396,12 @@
                    #+big-endian (setq bytes (nreverse bytes))
                    `(.bytes ,bytes)))))))
 
-(defun sb-vm:fixup-code-object (code offset value kind flavor)
+(defun sb-vm:fixup-code-object (code offset value encoding flavor)
   (declare (type index offset))
   (unless (zerop (rem offset sb-assem:+inst-alignment-bytes+))
     (error "Unaligned instruction?  offset=#x~X." offset))
   (let ((sap (code-instructions code)))
-    (ecase kind
+    (ecase encoding
       (:absolute
        ;; There is an implicit addend currently stored in the fixup location.
        (incf (sap-ref-word sap offset) value))

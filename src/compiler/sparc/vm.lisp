@@ -11,7 +11,7 @@
 
 (in-package "SB-VM")
 
-(defconstant-eqx +fixup-kinds+ #(:call :sethi :add :absolute :sethi+add) #'equalp)
+(defconstant-eqx +fixup-encodings+ #(:call :sethi :add :absolute :sethi+add) #'equalp)
 
 ;;;; Additional constants
 

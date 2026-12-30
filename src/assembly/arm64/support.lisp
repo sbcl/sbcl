@@ -47,14 +47,14 @@
              (inst blr reg)))))
 
 (defun load-foreign-symbol (reg name &key dataref)
-  (let ((kind (if dataref :foreign-dataref :foreign)))
+  (let ((flavor (if dataref :foreign-dataref :foreign)))
     (if (or (not (boundp '*component-being-compiled*))
             (code-immobile-p *component-being-compiled*))
         (if dataref
-            (inst ldr reg (make-fixup name kind))
-            (inst adr reg (make-fixup name kind)))
+            (inst ldr reg (make-fixup name flavor))
+            (inst adr reg (make-fixup name flavor)))
         (progn
-          (load-inline-constant reg `(:fixup ,name ,kind))
+          (load-inline-constant reg `(:fixup ,name ,flavor))
           (when dataref
             (loadw reg reg))))))
 

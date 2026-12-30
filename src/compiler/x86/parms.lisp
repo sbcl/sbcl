@@ -17,7 +17,7 @@
 (defconstant sb-assem:+inst-alignment-bytes+ 1)
 
 (defconstant sb-fasl:+backend-fasl-file-implementation+ :x86)
-(defconstant-eqx +fixup-kinds+ #(:absolute :relative) #'equalp)
+(defconstant-eqx +fixup-encodings+ #(:absolute :relative) #'equalp)
 
 ;;; KLUDGE: It would seem natural to set this by asking our C runtime
 ;;; code for it, but mostly we need it for GENESIS, which doesn't in

@@ -2535,7 +2535,7 @@ is a good idea, but see SB-SYS re. blurring of boundaries.")
 (defpackage "SB-FASL"
   (:documentation "private: stuff related to fasload logic (and GENESIS)")
   (:use "CL" "SB-ALIEN" "SB-EXT" "SB-INT" "SB-KERNEL" "SB-SYS")
-  (:intern "+FIXUP-KINDS+")
+  (:intern "+FIXUP-ENCODINGS+")
   (:import-from "SB-IMPL" "FIND-OR-MAYBE-MAKE-DEFERRED-PACKAGE" "WITH-LOADER-PACKAGE-NAMES"
                 "*!LOAD-TIME-VALUES*"
                 "*!COLD-TOPLEVELS*")
@@ -2578,7 +2578,7 @@ is a good idea, but see SB-SYS re. blurring of boundaries.")
         #+sb-dyncount "SB-DYNCOUNT" "SB-EXT" "SB-FASL" "SB-INT"
         "SB-KERNEL" "SB-SYS")
   (:shadow "EXIT")
-  (:import-from "SB-FASL" "+FIXUP-KINDS+")
+  (:import-from "SB-FASL" "+FIXUP-ENCODINGS+")
   (:import-from "SB-ASSEM" "BRANCH" "FLUSHABLE")
   ;; These are for SB-DEBUG.
   (:intern "SB-C"
@@ -2730,7 +2730,7 @@ is a good idea, but see SB-SYS re. blurring of boundaries.")
            "EVAL-WITH-COMPILE-IN-LEXENV"
            "FAST-SYMBOL-VALUE"
            "FAST-SYMBOL-GLOBAL-VALUE"
-           "FIXUP-NOTE-KIND"
+           "FIXUP-NOTE-ENCODING"
            "FIXUP-NOTE-FIXUP"
            "FIXUP-NOTE-POSITION"
            "FLUSHABLE" "FOLDABLE"
@@ -2955,7 +2955,7 @@ structure representations")
   (:use "CL" "SB-ALIEN" "SB-ALIEN-INTERNALS" "SB-ASSEM" "SB-C"
         "SB-EXT" "SB-INT" "SB-KERNEL" "SB-SYS" "SB-UNIX")
   (:import-from "SB-C" "VOP-ARGS" "VOP-RESULTS")
-  (:import-from "SB-FASL" "+FIXUP-KINDS+")
+  (:import-from "SB-FASL" "+FIXUP-ENCODINGS+")
   (:export "*PRIMITIVE-OBJECTS*"
            "+HIGHEST-NORMAL-GENERATION+"
            "+PSEUDO-STATIC-GENERATION+"

@@ -3526,9 +3526,9 @@
 (symbol-macrolet
     (#-sb-xc-host (sb-vm::lisp-linkage-space-addr
                    (sb-alien:extern-alien "linkage_space" sb-alien:unsigned)))
-(defun fixup-code-object (code offset value kind flavor
+(defun fixup-code-object (code offset value encoding flavor
                           &aux (sap (code-instructions code))
-                               (addend (if (eq kind :absolute)
+                               (addend (if (eq encoding :absolute)
                                            (signed-sap-ref-64 sap offset)
                                            (signed-sap-ref-32 sap offset))))
   (declare (type index offset))
@@ -3542,7 +3542,7 @@
      ;; an address supports relocatable alien linkage space.
      (setf value
            (let ((datap (eq flavor :foreign-dataref)))
-             (ecase kind
+             (ecase encoding
                (:abs32
                 ;; If immobile-space exists, :ABS32 foreign fixups occur only from dynamic-space
                 ;; because otherwise a PC-relative fixup is better. In movable code, the table's
@@ -3557,12 +3557,12 @@
                 (let ((datap (or datap (= addend sb-vm::+nil-indirect+))))
                   (- (sb-vm::alien-linkage-index-to-addr value datap) sb-vm:nil-value)))
              (:rel32 ; PC-relative
-              ;; Without #+immobile-space, the :REL32 kind is rare- it occurs only when
+              ;; Without #+immobile-space, the :REL32 encoding is rare- it occurs only when
               ;; calling from Lisp asm routines to the C runtime.
               (sb-vm::alien-linkage-index-to-addr value datap))))
            addend 0)))
   ;; Preprocess the value based on FLAVOR and the implicit addend at the
-  ;; fixup location.  The addend will be zero for most <KIND,FLAVOR> pairs.
+  ;; fixup location.  The addend will be zero for most <ENCODING,FLAVOR> pairs.
   (setq value
         (+ (case flavor
              (:card-table-index-mask ; the VALUE is nbits, so convert it to a mask
@@ -3575,21 +3575,21 @@
              (:linkage-cell
               (let ((index (ash value word-shift)))
                 #-immobile-space
-                (ecase kind
+                (ecase encoding
                   (:abs32 ; implicitly has a base reg of NULL-TN
                    (+ (- sb-vm::alien-linkage-space-size)
                       (- (ash 1 (+ sb-vm::n-linkage-index-bits sb-vm:word-shift)))
                       (- sb-vm::nil-value-offset)
                       index)))
                 #+immobile-space
-                (ecase kind
+                (ecase encoding
                   (:rel32 (+ sb-vm::lisp-linkage-space-addr index))
                   (:abs32 index))))
              (:assembly-routine
-              (if (eq kind :*abs32) (sb-vm::asm-routine-indirect-address value) value))
+              (if (eq encoding :*abs32) (sb-vm::asm-routine-indirect-address value) value))
              (t value))
            addend))
-  (ecase kind
+  (ecase encoding
     ((:abs32 :*abs32) ; 32 signed bits
      (setf (signed-sap-ref-32 sap offset) value))
     (:rel32
@@ -3620,7 +3620,7 @@
            (flavor (fixup-flavor fixup)))
       (cond ((eq flavor :card-table-index-mask) (push offset imm-fixups))
             #+(or permgen immobile-space)
-            ((and (eq (fixup-note-kind note) :abs32)
+            ((and (eq (fixup-note-encoding note) :abs32)
                   (memq flavor ; these all point to fixedobj space
                         '(:layout :immobile-symbol)))
              (push offset abs32-fixups))))))

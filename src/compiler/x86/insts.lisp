@@ -2406,10 +2406,10 @@
 
 ;;; This gets called by LOAD to resolve newly positioned objects
 ;;; with things (like code instructions) that have to refer to them.
-(defun fixup-code-object (code offset value kind flavor)
+(defun fixup-code-object (code offset value encoding flavor)
   (declare (type index offset))
   (let ((sap (code-instructions code)))
-    (ecase kind
+    (ecase encoding
       (:absolute
        (case flavor
          (:layout-id
@@ -2444,9 +2444,9 @@
     (dolist (note fixup-notes)
       (let* ((fixup (fixup-note-fixup note))
              (offset (fixup-note-position note))
-             (kind (fixup-note-kind note))
+             (encoding (fixup-note-encoding note))
              (flavor (fixup-flavor fixup)))
-        (cond ((and (eq kind :absolute) (eq flavor :code-object))
+        (cond ((and (eq encoding :absolute) (eq flavor :code-object))
                ;; If there are N jump table entries, then any code-object fixups occurring
                ;; at offsets 4, 8, 12, ..., 4*N are to patch in the jump vectors, and
                ;; do need need to be explicitly retained. GC knows how to fix them again.
@@ -2454,11 +2454,11 @@
                ;; We care where the patch occurs, and NOT where the patch points to.
                (unless (<= offset (* sb-vm:n-word-bytes (sb-c::component-n-jump-table-entries)))
                  (push offset abs-fixups)))
-              ((and (eq kind :relative) (member flavor '(:assembly-routine :foreign)))
+              ((and (eq encoding :relative) (member flavor '(:assembly-routine :foreign)))
                (push offset rel-fixups))
               ((eq flavor :card-table-index-mask)
                (push offset imm-fixups))
-              ((or (and (eq kind :absolute)
+              ((or (and (eq encoding :absolute)
                         (member flavor '(:assembly-routine :foreign :foreign-dataref)))
                    (member flavor '(:layout-id :symbol-tls-index)))) ; discard
               (t

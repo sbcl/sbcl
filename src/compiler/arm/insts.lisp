@@ -1767,12 +1767,12 @@
  (lambda (segment layout)
    (sb-c:note-fixup segment :layout-id (sb-c:make-fixup layout :layout-id))))
 
-(defun sb-vm:fixup-code-object (code offset value kind flavor)
+(defun sb-vm:fixup-code-object (code offset value encoding flavor)
   (declare (type index offset) (ignore flavor))
   (unless (zerop (rem offset sb-assem:+inst-alignment-bytes+))
     (error "Unaligned instruction?  offset=#x~X." offset))
   (let ((sap (code-instructions code)))
-    (ecase kind
+    (ecase encoding
       (:layout-id
        (aver (typep value '(unsigned-byte 24)))
        (setf (sap-ref-word sap offset)

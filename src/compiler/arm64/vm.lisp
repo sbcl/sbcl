@@ -11,7 +11,7 @@
 
 (in-package "SB-VM")
 
-(defconstant-eqx +fixup-kinds+ #(:absolute :cond-branch :uncond-branch :layout-id :ubfm-imms
+(defconstant-eqx +fixup-encodings+ #(:absolute :cond-branch :uncond-branch :layout-id :ubfm-imms
                                  :pc-relative :pc-relative-ldr-str :ldr-str :move-wide)
   #'equalp)
 
