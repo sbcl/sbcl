@@ -141,13 +141,6 @@ arch_handle_breakpoint(os_context_t *context)
 }
 
 void
-arch_handle_fun_end_breakpoint(os_context_t *context)
-{
-    OS_CONTEXT_PC(context) = (int) handle_fun_end_breakpoint(context);
-    *os_context_npc_addr(context) = OS_CONTEXT_PC(context) + 4;
-}
-
-void
 arch_handle_after_breakpoint(os_context_t *context)
 {
     *skipped_break_addr = trap_Breakpoint;

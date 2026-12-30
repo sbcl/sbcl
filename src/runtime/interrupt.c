@@ -2217,9 +2217,6 @@ handle_trap(os_context_t *context, int trap)
     case trap_Breakpoint:
         arch_handle_breakpoint(context);
         break;
-    case trap_FunEndBreakpoint:
-        arch_handle_fun_end_breakpoint(context);
-        break;
 #ifdef trap_AfterBreakpoint
     case trap_AfterBreakpoint:
         arch_handle_after_breakpoint(context);

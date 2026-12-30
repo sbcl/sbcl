@@ -190,8 +190,6 @@
          (nt "Pending interrupt trap"))
         (#.breakpoint-trap
          (nt "Breakpoint trap"))
-        (#.fun-end-breakpoint-trap
-         (nt "Function end breakpoint trap"))
         (t
          (when (or (and (= trap cerror-trap) (progn (nt "cerror trap") t))
                    (>= trap error-trap))

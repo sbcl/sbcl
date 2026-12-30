@@ -144,49 +144,6 @@ x:
 
 	SET_SIZE(call_into_c)
 
-	/* The fun_end_breakpoint support here is considered by the
-	authors of the other $ARCH-assem.S files to be magic, and it
-	is.  It is a small fragment of code that is copied into a heap
-	code-object when needed, and contains an LRA object, code to
-	convert a single-value return to unknown-values format, and a
-	trap_FunEndBreakpoint. */
-	GFUNCDEF(fun_end_breakpoint_guts)
-	.globl fun_end_breakpoint_trap
-	.globl fun_end_breakpoint_end
-
-	/* We are receiving unknown multiple values, thus must deal
-	with the single-value and multiple-value cases separately. */
-	bf	2, fun_end_breakpoint_multiple_values
-	nop
-
-	/* Multiple values are stored relative to reg_OCFP, which we
-	set to be the current top-of-stack. */
-	mr reg_OCFP, reg_CSP
-
-	/* Reserve a save location for the one value we have. */
-	addi reg_CSP, reg_CSP, N_WORD_BYTES
-
-	/* Record the number of values we have as a FIXNUM. */
-	li reg_NARGS, 1<<N_FIXNUM_TAG_BITS
-
-	/* Blank the remaining arg-passing registers. */
-	mr reg_A1, reg_NULL
-	mr reg_A2, reg_NULL
-	mr reg_A3, reg_NULL
-
-fun_end_breakpoint_multiple_values:
-
-	/* The actual magic trap. */
-fun_end_breakpoint_trap:
-        tdlgti  reg_NULL, trap_FunEndBreakpoint
-
-	/* Finally, the debugger needs to know where the end of the
-	fun_end_breakpoint_guts are, so that it may calculate its size
-	in order to populate out a suitably-sized code object. */
-fun_end_breakpoint_end:
-	SET_SIZE(fun_end_breakpoint_guts)
-
-
 	GFUNCDEF(ppc_flush_cache_line)
 	dcbf 0,REG(3)
 	sync

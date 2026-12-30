@@ -398,8 +398,10 @@
   ;; :CODE-LOCATION, :FUN-START, or :FUN-END for that kind
   ;; of breakpoint. :UNKNOWN-RETURN-PARTNER if this is the partner of
   ;; a :code-location breakpoint at an :UNKNOWN-RETURN code-location.
+  ;; :KNOWN-RETURN for the one where a function with :FUN-END
+  ;; breakpoints returns by the known convention.
   (kind nil :type (member :code-location :fun-start :fun-end
-                          :unknown-return-partner)
+                          :unknown-return-partner :known-return)
             :read-only t)
   ;; Status helps the user and the implementation.
   (status :inactive :type (member :active :inactive :deleted))
@@ -413,8 +415,7 @@
   (unknown-return-partner nil :type (or null breakpoint))
   ;; :FUN-END breakpoints use a breakpoint at the :FUN-START
   ;; to establish the end breakpoint upon function entry. We do this
-  ;; by frobbing the LRA to jump to a special piece of code that
-  ;; breaks and provides the return values for the returnee. This slot
+  ;; by making the function return into CALL-WITH-FUN-END. This slot
   ;; points to the start breakpoint, so we can activate, deactivate,
   ;; and delete it.
   (start-helper nil :type (or null breakpoint))
@@ -437,6 +438,34 @@
               (etypecase what
                 (code-location nil)
                 (debug-fun (breakpoint-kind obj)))))))
+
+;;; These are unique objects created upon entry into a function by a
+;;; :FUN-END breakpoint's starter hook. The :FUN-END breakpoint's hook is
+;;; called on the same cookie.
+(defstruct (fun-end-cookie
+            (:print-object (lambda (obj str)
+                             (print-unreadable-object (obj str :type t))))
+            (:constructor make-fun-end-cookie
+                (debug-fun breakpoints fp caller-fp code offset))
+            (:copier nil))
+  ;; the DEBUG-FUN associated with this cookie
+  (debug-fun nil :read-only t)
+  ;; its :FUN-END breakpoints
+  (breakpoints nil :type list :read-only t)
+  ;; the frame pointers of the function and its caller
+  (fp nil :type system-area-pointer :read-only t)
+  (caller-fp nil :type system-area-pointer :read-only t)
+  ;; the return address
+  (code nil :read-only t)
+  (offset nil :read-only t)
+  ;; the breakpoint there if the function returns by the known convention
+  (return-breakpoint nil :type (or null breakpoint)))
+
+;;; The cookies of the functions that have yet to return, innermost first.
+;;; Those of functions left by a non-local exit stay until another function
+;;; with a :FUN-END breakpoint enters or returns.
+(sb-impl:define-thread-local *fun-end-cookies* nil)
+(declaim (list *fun-end-cookies*))
 
 (defmacro with-weak-cache ((temp global) &body body)
   `(let ((,temp (or ,global
@@ -518,32 +547,8 @@
 
 ;;;; frames
 
-;;; This is used in FIND-ESCAPED-FRAME and with the "breakpoint return" objects
-;;; and LRAs used for :FUN-END breakpoints. When a code object's
-;;; debug-info slot is :BPT-LRA, then the REAL-LRA-SLOT contains the
-;;; real location to continue executing, as opposed to the intermediary object
-;;; which appeared in some frame's LRA location.
-;;; NB: If you change change REAL-LRA-SLOT, then you must also change
-;;; "#define REAL_LRA_SLOT" in breakpoint.c. These have unfortunately
-;;; different values, because this slot is relative to the object base
-;;; address, whereas the one in C is an index into code->constants.
-(defconstant bpt-lra-boxed-nwords
-  ;; * For backends with LRA: one boxed constant holds the true LRA,
-  ;;   one holds KNOWN-RETURN-P.
-  ;; * For backends without LRA: one boxed constant holds the code
-  ;;   object to which to return, one holds the displacement into that
-  ;;   object.
-  ;; All backends have an additional slot to hold the cookie, and one
-  ;; to hold the :FUN-END breakpoints whose hooks the trap invokes.
-  (+ code-constants-offset 4))
-(defconstant real-lra-slot code-constants-offset)
-(defconstant cookie-slot (+ code-constants-offset 2))
-(defconstant bpt-lra-breakpoints-slot (+ code-constants-offset 3))
-
 (define-load-time-global *breakpoint-datas-lock*
     (sb-thread:make-mutex :name "breakpoint data"))
-(define-load-time-global *bpt-lras* '())
-(declaim (list *bpt-lras*))
 
 (declaim (inline control-stack-pointer-valid-p))
 (defun control-stack-pointer-valid-p (x &optional (aligned t))
@@ -958,28 +963,20 @@
     ;; First check for an escaped frame.
     (multiple-value-bind (code pc-offset escaped off-stack assembly-routine-p)
         (find-escaped-frame caller)
-      (cond (code
-             ;; If it's escaped it may be a function end breakpoint trap.
-             (when (and (code-component-p code)
-                        (eq (%code-debug-info code) :bpt-lra))
-               ;; If :bpt-lra grab the real lra.
-               (setq pc-offset (lra-return-pc-offset
-                                (code-header-ref code (1+ real-lra-slot))))
-               (setq code (code-header-ref code real-lra-slot))
-               (aver code)))
-            ((not escaped)
-             (multiple-value-setq (pc-offset code)
-               (compute-lra-data-from-pc ra))
-             (cond ((not code)
-                    (setf code :foreign-function
-                          pc-offset 0))
-                   ((and (code-component-p code)
-                         (eq (%code-debug-info code) :bpt-lra))
-                    (setq pc-offset (lra-return-pc-offset
-                                     (code-header-ref code (1+ real-lra-slot)))
-                          code (code-header-ref code real-lra-slot)))
-                   (t
-                    (setq pc-offset (lra-return-pc-offset pc-offset))))))
+      (unless (or code escaped)
+        (multiple-value-setq (pc-offset code)
+          (compute-lra-data-from-pc ra))
+        (if code
+            (setf pc-offset (lra-return-pc-offset pc-offset))
+            (setf code :foreign-function
+                  pc-offset 0)))
+      ;; Find where a function with :FUN-END breakpoints really returns.
+      (when (eq code (fun-end-code))
+        (let ((cookie (car (last (fun-end-cookies-at caller)))))
+          (when cookie
+            (setf code (fun-end-cookie-code cookie)
+                  pc-offset (lra-return-pc-offset
+                             (fun-end-cookie-offset cookie))))))
       (let* ((d-fun (case code
                       (:undefined-function
                        (make-bogus-debug-fun
@@ -1211,9 +1208,7 @@
                                                       sb-vm::undefined-alien-tramp))
                                       "undefined function")
                                      (routine)))))
-      #+ppc64 (function (make-bogus-debug-fun "trampoline"))
-      ((eql :bpt-lra)
-       (make-bogus-debug-fun "function end breakpoint")))))
+      #+ppc64 (function (make-bogus-debug-fun "trampoline")))))
 
 (defun assembly-routine-name-from-pc (component pc)
   (let ((info (%code-debug-info component)))
@@ -3451,48 +3446,145 @@
                  (compiled-debug-fun-compiler-debug-fun debug-fun))
                 :fixed))))
 
-;;; These are unique objects created upon entry into a function by a
-;;; :FUN-END breakpoint's starter hook. These are only created
-;;; when users supply :FUN-END-COOKIE to MAKE-BREAKPOINT. Also,
-;;; the :FUN-END breakpoint's hook is called on the same cookie
-;;; when it is created.
-(defstruct (fun-end-cookie
-            (:print-object (lambda (obj str)
-                             (print-unreadable-object (obj str :type t))))
-            (:constructor make-fun-end-cookie (bpt-lra debug-fun))
-            (:copier nil))
-  ;; a pointer to the bpt-lra created for :FUN-END breakpoints
-  (bpt-lra nil :read-only t)
-  ;; the DEBUG-FUN associated with this cookie
-  (debug-fun nil :read-only t))
+;;; True while this thread handles a breakpoint trap.
+(sb-impl:define-thread-local *handling-breakpoint* nil)
+
+(defun pop-fun-end-cookie ()
+  (let* ((cookie (pop *fun-end-cookies*))
+         (breakpoint (fun-end-cookie-return-breakpoint cookie)))
+    (when breakpoint
+      (deactivate-breakpoint breakpoint))
+    cookie))
+
+(defun invoke-fun-end-hooks (cookie frame values)
+  (dolist (bpt (fun-end-cookie-breakpoints cookie))
+    (unless (eq (breakpoint-status bpt) :deleted)
+      (funcall (breakpoint-hook-fun bpt) frame bpt (copy-list values) cookie))))
+
+(defun frame-caller-fp (frame)
+  (descriptor-sap (frame-saved-cfp frame (frame-debug-fun frame))))
+
+(defun set-frame-return-pc (frame code offset)
+  (with-pinned-objects (code)
+    (setf (frame-saved-lra frame (frame-debug-fun frame))
+          (sap+ (code-instructions code) offset))))
+
+;;; Make the caller return where the function that ended should have, and
+;;; run the hooks.
+(declaim (notinline end-fun))
+(defun end-fun (values)
+  (let* ((nested *handling-breakpoint*)
+         (*handling-breakpoint* t)
+         (frame (frame-down (top-frame)))
+         (caller-fp (frame-caller-fp frame))
+         (cookie (loop for cookie = (pop-fun-end-cookie)
+                       when (sap= (fun-end-cookie-caller-fp cookie) caller-fp)
+                       return cookie)))
+    (set-frame-return-pc frame
+                         (fun-end-cookie-code cookie)
+                         (fun-end-cookie-offset cookie))
+    (unless nested
+      (let ((caller (frame-down frame)))
+        (flush-frames-above caller)
+        (invoke-fun-end-hooks cookie caller values)))))
+
+(defun finish-fun-end (&rest values)
+  (end-fun values)
+  (values-list values))
+
+;;; Call a FUNCTION with :FUN-END breakpoints in a context set up for
+;;; receiving its multiple values and passing that off to finishing
+;;; the fun end breakpoint handling. Since we are essentially faking
+;;; up a frame here, make sure we don't end in a tail call.
+(defun call-with-fun-end (function)
+  (declare (optimize (debug 0) (safety 0)) (function function))
+  (multiple-value-call (load-time-value #'finish-fun-end t)
+    (funcall function))
+  nil)
+
+(defun fun-end-code ()
+  (fun-code-header #'call-with-fun-end))
+
+;;; Return the offset of the return address of the FUNCALL in FUN-END-CODE.
+(defun fun-end-offset ()
+  (block nil
+    (call-with-fun-end
+     (lambda ()
+       (return (values (compute-lra-data-from-pc
+                        #+c-stack-is-control-stack (%caller-pc)
+                        #-c-stack-is-control-stack
+                        (descriptor-sap (%caller-pc)))))))))
+
+;;; Return the cookies of the functions that return to the frame at
+;;; FP. We can have more than one cookie if a function with :FUN-END
+;;; breakpoints tail calls another in a chain. The last one has the
+;;; real return address.
+(defun fun-end-cookies-at (fp)
+  (collect ((cookies))
+    (dolist (cookie *fun-end-cookies* (cookies))
+      (when (sap= (fun-end-cookie-caller-fp cookie) fp)
+        (cookies cookie)
+        (unless (eq (fun-end-cookie-code cookie) (fun-end-code))
+          (return (cookies)))))))
 
 ;;; This returns a hook function for the start helper breakpoint
-;;; associated with a :FUN-END breakpoint. The returned function
-;;; makes a fake LRA that all returns go through, and this piece of
-;;; fake code actually breaks. Upon return from the break, the code
-;;; provides the returnee with any values. Since the returned function
-;;; effectively activates FUN-END-BPT on each entry to DEBUG-FUN's
-;;; function, we must make the trap of the LRA invoke FUN-END-BPT.
-(defun fun-end-starter-hook (starter-bpt debug-fun &optional known-return-p)
+;;; associated with a :FUN-END breakpoint. The returned function makes the
+;;; frame return into CALL-WITH-FUN-END.
+;;;
+;;; The call there expects the standard return convention. For the known one,
+;;; put a breakpoint at the return address instead.
+(defun fun-end-starter-hook (starter-bpt debug-fun known-return-p)
   (declare (type breakpoint starter-bpt)
            (type compiled-debug-fun debug-fun))
   (lambda (frame breakpoint)
     (declare (ignore breakpoint)
              (type frame frame))
-    (multiple-value-bind (lra bpt-codeblob)
-        (make-bpt-lra (frame-saved-lra frame debug-fun)
-                      known-return-p)
-      (with-system-mutex (*breakpoint-datas-lock*)
-        (push bpt-codeblob *bpt-lras*))
-      (setf (frame-saved-lra frame debug-fun) lra)
-      (let ((end-bpts (breakpoint-%info starter-bpt)))
-        (setf (code-header-ref bpt-codeblob bpt-lra-breakpoints-slot)
-              end-bpts)
-        (let ((cookie (make-fun-end-cookie lra debug-fun)))
-          (setf (code-header-ref bpt-codeblob cookie-slot) cookie)
-          (dolist (bpt end-bpts)
-            (let ((fun (breakpoint-cookie-fun bpt)))
-              (when fun (funcall fun frame cookie)))))))))
+    (multiple-value-bind (offset code)
+        (compute-lra-data-from-pc (frame-saved-lra frame debug-fun))
+      (let* ((fp (frame-pointer frame))
+             (end-bpts (breakpoint-%info starter-bpt))
+             (cookie (make-fun-end-cookie debug-fun end-bpts fp
+                                          (frame-caller-fp frame)
+                                          code offset)))
+        ;; Unless this is a tail call, any other functions here or
+        ;; above on the stack have already exited.
+        (unless (eq code (fun-end-code))
+          (loop while (and *fun-end-cookies*
+                           (let ((other (fun-end-cookie-fp
+                                         (car *fun-end-cookies*))))
+                             (#+stack-grows-downward-not-upward sap<=
+                              #-stack-grows-downward-not-upward sap>=
+                              other fp)))
+                do (pop-fun-end-cookie)))
+        (push cookie *fun-end-cookies*)
+        (if known-return-p
+            (sub-activate-breakpoint
+             (setf (fun-end-cookie-return-breakpoint cookie)
+                   (%make-breakpoint #'known-return-hook debug-fun
+                                     :known-return cookie))
+             (breakpoint-data code (lra-return-pc-offset offset))
+             t)
+            (set-frame-return-pc frame (fun-end-code) (fun-end-offset)))
+        (dolist (bpt end-bpts)
+          (let ((fun (breakpoint-cookie-fun bpt)))
+            (when fun (funcall fun frame cookie))))))))
+
+;;; Other calls may return here too, even in other threads.
+(defun known-return-hook (frame breakpoint)
+  (let ((cookie (breakpoint-%info breakpoint))
+        (fp (frame-pointer frame)))
+    (when (and (memq cookie *fun-end-cookies*)
+               (sap= (fun-end-cookie-caller-fp cookie) fp))
+      (loop until (eq (pop-fun-end-cookie) cookie))
+      (invoke-fun-end-hooks
+       cookie frame
+       (map 'list
+            (lambda (sc+offset)
+              (sub-access-debug-var-slot fp sc+offset
+                                         (compiled-frame-escaped frame)))
+            (sb-c::compiled-debug-fun-returns
+             (compiled-debug-fun-compiler-debug-fun
+              (fun-end-cookie-debug-fun cookie))))))))
 
 ;;; This takes a FUN-END-COOKIE and a frame, and it returns
 ;;; whether the cookie is still valid. A cookie becomes invalid when
@@ -3505,13 +3597,20 @@
 ;;; repeated parsing of the stack and consing when asking whether a
 ;;; series of cookies is valid.
 (defun fun-end-cookie-valid-p (frame cookie)
-  (let ((lra (fun-end-cookie-bpt-lra cookie)))
+  (when (memq cookie *fun-end-cookies*)
     (do ((frame frame (frame-down frame)))
         ((not frame) nil)
       (when (and (compiled-frame-p frame)
-                 (sap= lra (frame-saved-lra frame (frame-debug-fun frame))))
-        (return t)))))
-
+                 (sap= (fun-end-cookie-fp cookie) (frame-pointer frame)))
+        (return
+          (multiple-value-bind (offset code)
+              (compute-lra-data-from-pc
+               (frame-saved-lra frame (frame-debug-fun frame)))
+            (if (fun-end-cookie-return-breakpoint cookie)
+                (and (eq code (fun-end-cookie-code cookie))
+                     (eql offset (fun-end-cookie-offset cookie)))
+                (eq code (fun-end-code)))))))))
+
 ;;;; ACTIVATE-BREAKPOINT
 
 ;;; Cause the system to invoke the breakpoint's hook function until
@@ -3590,7 +3689,7 @@
                        (compiled-debug-fun-compiler-debug-fun
                         debug-fun))))))
 
-(defun sub-activate-breakpoint (breakpoint data)
+(defun sub-activate-breakpoint (breakpoint data &optional first)
   (declare (type breakpoint breakpoint)
            (type breakpoint-data data))
   (setf (breakpoint-status breakpoint) :active)
@@ -3601,8 +3700,11 @@
          (setf (breakpoint-data-instruction data)
                (breakpoint-install (get-lisp-obj-address code)
                                    (breakpoint-data-offset data))))))
-   (setf (breakpoint-data-breakpoints data)
-         (append (breakpoint-data-breakpoints data) (list breakpoint)))
+   (let ((breakpoints (breakpoint-data-breakpoints data)))
+     (setf (breakpoint-data-breakpoints data)
+           (if first
+               (cons breakpoint breakpoints)
+               (append breakpoints (list breakpoint)))))
    (setf (breakpoint-internal-data breakpoint) data)))
 
 ;;;; DEACTIVATE-BREAKPOINT
@@ -3748,9 +3850,6 @@
     (setf *breakpoint-datas* (remove data *breakpoint-datas*)))
   (values))
 
-;;; True while this thread handles a breakpoint trap.
-(sb-impl:define-thread-local *handling-breakpoint* nil)
-
 ;;; The C handler for interrupts calls this when it has a
 ;;; debugging-tool break instruction. This does *not* handle all
 ;;; breaks; for example, it does not handle breaks for internal
@@ -3760,47 +3859,36 @@
   ;; The hooks would overwrite the values of a call returning just before the
   ;; trap.
   (sb-unix::with-saved-mv-return-area (mv-spill)
-    (if (eq (%code-debug-info component) :bpt-lra)
-        (let ((nested *handling-breakpoint*)
-              (*handling-breakpoint* t))
-          (unless nested
-            (handle-fun-end-breakpoint-aux
-             (code-header-ref component bpt-lra-breakpoints-slot)
-             component signal-context mv-spill))
-          (with-system-mutex (*breakpoint-datas-lock*)
-            (setf *bpt-lras* (delete component *bpt-lras*))))
-        (let ((data (find-breakpoint-data component offset)))
-          (unless data
-            (error "unknown breakpoint in ~S at offset ~S"
-                   (debug-fun-name (debug-fun-from-pc component offset))
-                   offset))
-          (unless *handling-breakpoint*
-            (let ((*handling-breakpoint* t))
-              (handle-breakpoint-aux (breakpoint-data-breakpoints data) data
-                                     signal-context))
-            ;; The hooks may have deactivated breakpoints here, and if
-            ;; they deactivated them all, DATA is deleted and the
-            ;; normal instruction is back, so look it up again.
-            (setf data (find-breakpoint-data component offset)))
-          (when (and data (breakpoint-data-breakpoints data))
-            ;; The breakpoint is still active, so we need to execute the
-            ;; displaced instruction and leave the breakpoint instruction
-            ;; behind. The best way to do this is different on each
-            ;; machine, so we just leave it up to the C code.
-            (breakpoint-do-displaced-inst signal-context
-                                          (breakpoint-data-instruction data))
-            ;; Some platforms have no usable sigreturn() call.  If your
-            ;; implementation of arch_do_displaced_inst() _does_
-            ;; sigreturn(), it's polite to warn here
-            #+(and sparc solaris)
-            (error "BREAKPOINT-DO-DISPLACED-INST returned?"))))))
+    (let ((data (find-breakpoint-data component offset)))
+      (unless data
+        (error "unknown breakpoint in ~S at offset ~S"
+               (debug-fun-name (debug-fun-from-pc component offset))
+               offset))
+      (unless *handling-breakpoint*
+        (let ((*handling-breakpoint* t))
+          (handle-breakpoint-aux (breakpoint-data-breakpoints data) data
+                                 signal-context))
+        ;; The hooks may have deactivated breakpoints here, and if
+        ;; they deactivated them all, DATA is deleted and the
+        ;; normal instruction is back, so look it up again.
+        (setf data (find-breakpoint-data component offset)))
+      (when (and data (breakpoint-data-breakpoints data))
+        ;; The breakpoint is still active, so we need to execute the
+        ;; displaced instruction and leave the breakpoint instruction
+        ;; behind. The best way to do this is different on each
+        ;; machine, so we just leave it up to the C code.
+        (breakpoint-do-displaced-inst signal-context
+                                      (breakpoint-data-instruction data))
+        ;; Some platforms have no usable sigreturn() call.  If your
+        ;; implementation of arch_do_displaced_inst() _does_
+        ;; sigreturn(), it's polite to warn here
+        #+(and sparc solaris)
+        (error "BREAKPOINT-DO-DISPLACED-INST returned?")))))
 
 ;;; This holds breakpoint-datas while invoking the breakpoint hooks
 ;;; associated with that particular component and location. While they
 ;;; are executing, if we hit the location again, we ignore the
-;;; breakpoint to avoid infinite recursion. fun-end breakpoints
-;;; must work differently since the breakpoint-data is unique for each
-;;; invocation.
+;;; breakpoint to avoid infinite recursion.
 (defvar *executing-breakpoint-hooks* nil)
 
 ;;; This handles code-location and DEBUG-FUN :FUN-START
@@ -3835,115 +3923,6 @@
          (cfp (int-sap (context-register scp sb-vm::cfp-offset))))
     (compute-calling-frame cfp (context-pc scp) nil)))
 
-(defun handle-fun-end-breakpoint-aux (breakpoints component signal-context mv-spill)
-  (when breakpoints
-    (let* ((scp (sb-alien:sap-alien signal-context (* os-context-t)))
-           (frame (signal-context-frame signal-context))
-           (cookie (code-header-ref component cookie-slot)))
-      (dolist (bpt breakpoints)
-        (unless (eq (breakpoint-status bpt) :deleted)
-          (funcall (breakpoint-hook-fun bpt)
-                   frame bpt
-                   (get-fun-end-breakpoint-values bpt scp mv-spill)
-                   cookie))))))
-
-(defun get-fun-end-breakpoint-values (bpt scp mv-spill)
-  (declare (ignorable mv-spill))
-  (let ((ocfp (int-sap (context-register
-                        scp
-                        #-(or x86 x86-64) sb-vm::ocfp-offset
-                        #+x86-64 sb-vm::rbx-offset
-                        #+x86 sb-vm::ebx-offset)))
-        (returns (sb-c::compiled-debug-fun-returns
-                  (compiled-debug-fun-compiler-debug-fun
-                   (breakpoint-what bpt))))
-        (results nil))
-    #+tls-based-mv-return (declare (ignorable ocfp))
-    (case returns
-      (:standard
-       (let ((nargs (boxed-context-register scp sb-vm::nargs-offset))
-             (reg-arg-offsets '#.sb-vm::*register-arg-offsets*))
-         (dotimes (arg-num nargs)
-           (push (if reg-arg-offsets
-                     (boxed-context-register scp (pop reg-arg-offsets))
-                     #+tls-based-mv-return
-                     (aref mv-spill (- arg-num sb-vm::register-arg-count))
-                     #-tls-based-mv-return
-                     (stack-ref ocfp (+ arg-num
-                                        #+(or x86 x86-64) sb-vm::sp->fp-offset)))
-                 results))))
-      (:fixed
-       (bug "shouldn't get here"))
-      (t
-       (dovector (sc+offset returns)
-         (push (sub-access-debug-var-slot ocfp sc+offset scp)
-               results))))
-    (nreverse results)))
-
-;;;; MAKE-BPT-LRA (used for :FUN-END breakpoints)
-
-;;; Make a breakpoint LRA object that signals a breakpoint trap when returned to.
-;;; If the breakpoint trap handler returns, REAL-LRA is returned to.
-;;; Three values are returned: the new LRA object, the code component it is part of,
-;;; and the PC offset for the trap instruction.
-;;; Note: you can't cache these, because object identity confers a full dynamic
-;;; state of the program, not merely a return PC location.
-;;; (I tried changing this to DEFUN-CACHED, which failed a regression test)
-(defun make-bpt-lra (real-lra &optional known-return-p)
-  (declare (type system-area-pointer real-lra))
-  (let* ((src-start
-           ;; Just trap when using the known return values convention,
-           ;; as call sites don't process unknown values in that case.
-           (if known-return-p
-               (foreign-symbol-sap "fun_end_breakpoint_trap" t)
-               (foreign-symbol-sap "fun_end_breakpoint_guts" t)))
-         ;; START-OFFSET is the distance from CODE-INSTRUCTIONS to the
-         ;; start of the copied :FUN-END code.
-         (start-offset n-word-bytes) ; Jump Table prefix word
-         ;; TRAP-OFFSET is the distance from CODE-INSTRUCTIONS to the
-         ;; actual magic fun_end breakpoint trap.
-         (trap-offset
-           (+ start-offset
-              (sap- (foreign-symbol-sap "fun_end_breakpoint_trap" t)
-                    src-start)))
-         ;; The length of the assembly code we are copying.
-         (length (sap- (foreign-symbol-sap "fun_end_breakpoint_end" t)
-                       src-start))
-         (code-object
-           (sb-c:allocate-code-object
-            nil
-            ;; Ensure required boxed header alignment.
-            (align-up bpt-lra-boxed-nwords sb-c::code-boxed-words-align)
-            (+ start-offset
-               length
-               ;; 2 extra trailing raw bytes represent CODE-N-ENTRIES
-               ;; (which is zero)
-               2))))
-    (setf (%code-debug-info code-object) :bpt-lra)
-    (with-pinned-objects (code-object)
-      (let ((dst-start
-              (sap+ (code-instructions code-object) start-offset)))
-        (multiple-value-bind (offset code)
-            (compute-lra-data-from-pc real-lra)
-          (setf (code-header-ref code-object real-lra-slot) code)
-          (setf (code-header-ref code-object (1+ real-lra-slot)) offset))
-        #-darwin-jit
-        (system-area-ub8-copy src-start 0 dst-start 0 length)
-        #+darwin-jit
-        (sb-vm::jit-memcpy dst-start src-start length)
-        #-(or x86 x86-64)
-        (sanctify-for-execution code-object)
-        ;; CODE-OBJECT is implicitly pinned after leaving
-        ;; WITH-PINNED-OBJECTS (and would be pinned even if the W-P-O
-        ;; were deleted), so it's OK to return a SAP into CODE-OBJECT.
-        (values #-sparc dst-start
-                ;; The SPARC returns past the address in the LRA, that
-                ;; of the JMPL of the call, and its delay slot: with
-                ;; multiple values to the start of the copied code,
-                ;; and with a single value past its first branch.
-                #+sparc (sap+ dst-start -8)
-                code-object trap-offset)))))
-
 ;;;; miscellaneous
 
 ;;; This appears here because it cannot go with the DEBUG-FUN

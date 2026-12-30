@@ -288,7 +288,6 @@ void arch_skip_instruction(os_context_t *context)
             OS_CONTEXT_PC(context) += 1;
             break;
         case trap_Breakpoint:           /* not tested */
-        case trap_FunEndBreakpoint: /* not tested */
             break;
 
 #ifdef LISP_FEATURE_SB_SAFEPOINT
@@ -392,13 +391,6 @@ arch_handle_breakpoint(os_context_t *context)
 {
     OS_CONTEXT_PC(context) -= BREAKPOINT_WIDTH;
     handle_breakpoint(context);
-}
-
-void
-arch_handle_fun_end_breakpoint(os_context_t *context)
-{
-    OS_CONTEXT_PC(context) -= BREAKPOINT_WIDTH;
-    OS_CONTEXT_PC(context) = (uword_t)handle_fun_end_breakpoint(context);
 }
 
 

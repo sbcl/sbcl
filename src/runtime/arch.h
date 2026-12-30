@@ -60,7 +60,6 @@ extern void restore_breakpoint_from_single_step(os_context_t * context);
 #endif
 
 extern void arch_handle_breakpoint(os_context_t* context);
-extern void arch_handle_fun_end_breakpoint(os_context_t *context);
 #ifdef trap_AfterBreakpoint
 extern void arch_handle_after_breakpoint(os_context_t *context);
 #endif

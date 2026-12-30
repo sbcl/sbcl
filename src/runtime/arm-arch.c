@@ -222,13 +222,6 @@ arch_handle_breakpoint(os_context_t *context)
     handle_breakpoint(context);
 }
 
-void
-arch_handle_fun_end_breakpoint(os_context_t *context)
-{
-    void *resume = handle_fun_end_breakpoint(context);
-    OS_CONTEXT_PC(context) = (int) resume;
-}
-
 
 
 

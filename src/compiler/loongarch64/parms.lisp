@@ -58,7 +58,6 @@
   pending-interrupt-trap
   cerror-trap
   breakpoint-trap
-  fun-end-breakpoint-trap
   after-breakpoint-trap
   invalid-arg-count-trap
   error-trap)

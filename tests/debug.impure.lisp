@@ -19,16 +19,6 @@
 (when (eq sb-ext:*evaluator-mode* :interpret)
   (invoke-restart 'run-tests::skip-file))
 
-#+(or x86 x86-64)
-(with-test (:name :legal-bpt-lra-object)
-  (sb-int:binding* ((code (sb-kernel:fun-code-header #'read))
-                    (sap (sb-sys:sap+ (sb-kernel:code-instructions code) 13)) ; random
-                    ((bpt-sap bpt-code-obj) (sb-di::make-bpt-lra sap)))
-    (declare (ignore bpt-sap))
-    ;; This was causing heap corruption
-    (assert (zerop (sb-kernel:code-jump-table-words bpt-code-obj)))))
-
-
 ;;;; Check that we get debug arglists right.
 
 (defun zoop (zeep &key beep)
@@ -375,6 +365,113 @@
                               (declare (ignore values))
                               (gc))
                             #'assert-breakpoint-conses-kept))
+
+;;; Call FUNCTION with breakpoints at the ends of FUNS. Return its value and
+;;; what the hooks saw, in order: the function, its values and its caller.
+(defun fun-ends (funs function)
+  (let* ((seen nil)
+         (breakpoints
+           (loop for fun in funs
+                 collect (sb-di:make-breakpoint
+                          (lambda (frame breakpoint values cookie)
+                            (declare (ignore cookie))
+                            (push (list (sb-di:debug-fun-name
+                                         (sb-di:breakpoint-what breakpoint))
+                                        values
+                                        (sb-di:debug-fun-name
+                                         (sb-di:frame-debug-fun frame)))
+                                  seen))
+                          fun
+                          :kind :fun-end))))
+    (mapc #'sb-di:activate-breakpoint breakpoints)
+    (let ((value (unwind-protect (funcall function)
+                   (mapc #'sb-di:delete-breakpoint breakpoints))))
+      (list value (reverse seen)))))
+
+(defun fun-end-debug-fun (name)
+  (sb-di:fun-debug-fun (fdefinition name)))
+
+(defun fun-end-one (x) (list x))
+(defun fun-end-many (x) (values x x x x x x))
+(defun fun-end-tail (x) (fun-end-many (list x)))
+(defun fun-end-exit (x) (throw 'fun-end-exit x))
+
+(defun fun-end-stack-use (function)
+  (declare (function function))
+  (let ((start (sb-sys:sap-int (sb-vm::current-sp)))
+        (count 0))
+    (dotimes (i 10)
+      (when (nth-value 1 (funcall function i))
+        (incf count)))
+    (list count (- (sb-sys:sap-int (sb-vm::current-sp)) start))))
+
+(with-test (:name (:breakpoint :fun-end :stack-use))
+  (loop for (name count) in '((fun-end-one 0) (fun-end-many 10))
+        do (destructuring-bind (value seen)
+               (fun-ends (list (fun-end-debug-fun name))
+                         (lambda () (fun-end-stack-use (fdefinition name))))
+             (assert (equal value (list count 0)))
+             (assert (= (length seen) 10)))))
+
+(defun fun-end-caller ()
+  (multiple-value-list (fun-end-tail 1)))
+
+(with-test (:name (:breakpoint :fun-end :tail-call))
+  (let ((values '((1) (1) (1) (1) (1) (1))))
+    (assert (equal (fun-ends (mapcar #'fun-end-debug-fun
+                                     '(fun-end-tail fun-end-many))
+                             #'fun-end-caller)
+                   `(,values ((fun-end-many ,values fun-end-caller)
+                              (fun-end-tail ,values fun-end-caller)))))))
+
+(defun fun-end-exit-caller ()
+  (dotimes (i 3)
+    (catch 'fun-end-exit (fun-end-exit i)))
+  (car (fun-end-one 1)))
+
+(with-test (:name (:breakpoint :fun-end :non-local-exit))
+  (assert (equal (fun-ends (mapcar #'fun-end-debug-fun
+                                   '(fun-end-exit fun-end-one))
+                           #'fun-end-exit-caller)
+                 '(1 ((fun-end-one ((1)) fun-end-exit-caller))))))
+
+(defvar *fun-end-exit*)
+(defun fun-end-known-return (x)
+  (declare (optimize (debug 2)))
+  (labels ((local (n)
+             (declare (fixnum n))
+             (when (and (= n 0) *fun-end-exit*)
+               (throw 'fun-end-exit nil))
+             (if (= n 0)
+                 (values x 1d0 n)
+                 (multiple-value-bind (a b c) (local (1- n))
+                   (values a (+ b 1) (- c n))))))
+    (declare (notinline local))
+    (multiple-value-bind (a b c) (local 2)
+      (list a b c))))
+
+(defun fun-end-known-return-caller ()
+  (let ((*fun-end-exit* t))
+    (catch 'fun-end-exit (fun-end-known-return 1)))
+  (let ((*fun-end-exit* nil))
+    (fun-end-known-return 2)))
+
+(with-test (:name (:breakpoint :fun-end :known-return))
+  (let* ((name '(labels local :in fun-end-known-return))
+         (code (sb-kernel:fun-code-header #'fun-end-known-return))
+         (debug-fun
+           (loop for fun across (sb-di::get-debug-info-fun-map
+                                 (sb-kernel:%code-debug-info code))
+                 when (and (typep fun 'sb-c::compiled-debug-fun)
+                           (equal (sb-c::compiled-debug-fun-name fun) name))
+                 return (sb-di::make-compiled-debug-fun fun code))))
+    (assert (vectorp (sb-c::compiled-debug-fun-returns
+                      (sb-di::compiled-debug-fun-compiler-debug-fun debug-fun))))
+    (assert (equal (fun-ends (list debug-fun) #'fun-end-known-return-caller)
+                   `((2 3d0 -3)
+                     ((,name (2 1d0 0) ,name)
+                      (,name (2 2d0 -1) ,name)
+                      (,name (2 3d0 -3) fun-end-known-return)))))))
 
 (defun trace-and-fmakunbound-this (x)
   x)

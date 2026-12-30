@@ -93,7 +93,6 @@
   pending-interrupt-trap
   cerror-trap
   breakpoint-trap
-  fun-end-breakpoint-trap
   error-trap)
 
 ;;;; Static symbols.

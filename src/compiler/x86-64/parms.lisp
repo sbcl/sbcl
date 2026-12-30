@@ -167,7 +167,6 @@
   pending-interrupt-trap
   cerror-trap
   breakpoint-trap
-  fun-end-breakpoint-trap
   invalid-arg-count-trap
   memory-fault-emulation-trap
   #+sb-safepoint global-safepoint-trap

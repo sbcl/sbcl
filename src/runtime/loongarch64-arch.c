@@ -184,12 +184,6 @@ arch_handle_breakpoint(os_context_t *context)
     handle_breakpoint(context);
 }
 
-void
-arch_handle_fun_end_breakpoint(os_context_t *context)
-{
-    OS_CONTEXT_PC(context) = (uword_t)handle_fun_end_breakpoint(context);
-}
-
 
 
 static void

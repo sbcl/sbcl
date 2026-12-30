@@ -89,39 +89,7 @@ call_into_c:
         ret
         nop
 
-/*
- * Function-end breakpoint magic.
- */
-
-/*
- * For an explanation of the magic involved in function-end
- * breakpoints, see the implementation in ppc-assem.S.
- */
-
 	.text
-	.global	fun_end_breakpoint_guts
-fun_end_breakpoint_guts:
-	b	1f
-	nop
-	mov	reg_CSP, reg_OCFP
-	add	4, reg_CSP, reg_CSP
-	mov	4, reg_NARGS
-	mov	reg_NULL, reg_A1
-	mov	reg_NULL, reg_A2
-	mov	reg_NULL, reg_A3
-	mov	reg_NULL, reg_A4
-	mov	reg_NULL, reg_A5
-1:
-
-	.global	fun_end_breakpoint_trap
-fun_end_breakpoint_trap:
-	unimp	trap_FunEndBreakpoint
-	b	1b
-	nop
-
-	.global	fun_end_breakpoint_end
-fun_end_breakpoint_end:
-
 	.global sparc_flush_icache
 sparc_flush_icache:
         add %o0,%o1,%o2

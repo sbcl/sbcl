@@ -1987,22 +1987,19 @@ variable: an unreadable object representing the error is printed instead.")
 
 (defmethod print-object ((component code-component) stream)
   (print-unreadable-object (component stream)
-    (let (dinfo)
-      (cond ((eq (setq dinfo (%code-debug-info component)) :bpt-lra)
-             (write-string "bpt-trap-return" stream))
-            (t
-             (format stream "code~@[ id=~x~] [~D]"
-                     (%code-serialno component)
-                     (code-n-entries component))
-             (let ((fun-name (awhen (%code-entry-point component 0)
-                               (%simple-fun-name it))))
-               (when fun-name
-                 (write-char #\Space stream)
-                 (write fun-name :stream stream))
-               (cond ((not (typep dinfo 'sb-c::debug-info)))
-                     ((neq (sb-c::debug-info-name dinfo) fun-name)
-                      (write-string ", " stream)
-                      (output-object (sb-c::debug-info-name dinfo) stream)))))))
+    (let ((dinfo (%code-debug-info component)))
+      (format stream "code~@[ id=~x~] [~D]"
+              (%code-serialno component)
+              (code-n-entries component))
+      (let ((fun-name (awhen (%code-entry-point component 0)
+                        (%simple-fun-name it))))
+        (when fun-name
+          (write-char #\Space stream)
+          (write fun-name :stream stream))
+        (cond ((not (typep dinfo 'sb-c::debug-info)))
+              ((neq (sb-c::debug-info-name dinfo) fun-name)
+               (write-string ", " stream)
+               (output-object (sb-c::debug-info-name dinfo) stream)))))
     (let ((a (get-lisp-obj-address component)))
       (format stream " {~X..~X}"
               a (+ (logandc2 a sb-vm:lowtag-mask) (code-object-size component))))))

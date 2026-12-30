@@ -186,7 +186,7 @@ EXPERIMENTAL: Interface subject to change."
            (values (sb-disassem::find-assembler-routine pc-int)
                    pc-int :asm-routine))
           ;; This is mainly just defensive, e.g. if interrupted in code resulting
-          ;; from MAKE-BPT-LRA. There should otherwise not exist code lacking debug info
+          ;; from ENCAPSULATE-FUNOBJ. There should otherwise not exist code lacking debug info
           ((not (typep (sb-kernel:%code-debug-info code) 'sb-c::compiled-debug-info))
            (values code pc-int nil))
           (t

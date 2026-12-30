@@ -356,40 +356,7 @@ GNAME(fpu_restore):
 	ret
 	SIZE(GNAME(fpu_restore))
 
-/*
- * fun-end breakpoint magic
- */
-
-/*
- * For an explanation of the magic involved in function-end
- * breakpoints, see the implementation in ppc-assem.S.
- */
-
 	.text
-	.globl	GNAME(fun_end_breakpoint_guts)
-GNAME(fun_end_breakpoint_guts):
-	/* Multiple Value return */
-	jc	multiple_value_return
-	/* Single value return: The eventual return will now use the
-	   multiple values return convention but with a return values
-	   count of one. */
-	movl	%esp,%ebx	# Setup ebx - the ofp.
-	subl	$4,%esp		# Allocate one stack slot for the return value
-	movl	$(1 << N_FIXNUM_TAG_BITS),%ecx		# Setup ecx for one return value.
-	movl	$(NIL),%edi	# default second value
-	movl	$(NIL),%esi	# default third value
-
-multiple_value_return:
-
-	.globl GNAME(fun_end_breakpoint_trap)
-GNAME(fun_end_breakpoint_trap):
-	TRAP
-	.byte 	trap_FunEndBreakpoint
-	hlt			# We should never return here.
-
-	.globl GNAME(fun_end_breakpoint_end)
-GNAME(fun_end_breakpoint_end):
-
 #ifdef LISP_FEATURE_SB_SAFEPOINT
 	.globl 	GNAME(handle_global_safepoint_violation)
 	TYPE(GNAME(handle_global_safepoint_violation))

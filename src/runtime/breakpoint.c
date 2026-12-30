@@ -27,8 +27,6 @@
 #include "code.h"
 #include "genesis/symbol.h"
 
-#define REAL_LRA_SLOT 0
-
 static void *compute_pc(lispobj code_obj, int pc_offset)
 {
     return code_text_start((struct code*)native_pointer(code_obj)) + pc_offset;
@@ -64,7 +62,7 @@ void breakpoint_do_displaced_inst(os_context_t* context,
 
 /* Return the code the trap at the pc of CONTEXT is in.  Not the one
  * in reg_CODE, which at the start of a function is still the
- * caller's, and in the code of a :FUN-END breakpoint the callee's. */
+ * caller's. */
 lispobj find_code(os_context_t *context)
 {
     lispobj codeptr =
@@ -115,56 +113,3 @@ void handle_breakpoint(os_context_t *context)
 
     undo_fake_foreign_function_call(context);
 }
-
-void *handle_fun_end_breakpoint(os_context_t *context)
-{
-    lispobj code;
-    struct code *codeptr;
-    void *return_pc;
-    DX_ALLOC_SAP(context_sap, context);
-
-    fake_foreign_function_call(context);
-
-#if HAVE_GC_STW_SIGNAL
-    unblock_gc_stop_signal();
-#endif
-
-    code = find_code(context);
-    codeptr = (struct code *)native_pointer(code);
-
-#ifdef LISP_FEATURE_UNIX
-    /* Don't disallow recursive breakpoint traps. Otherwise, we can't
-     * use debugger breakpoints anywhere in here. */
-    thread_sigmask(SIG_SETMASK, os_context_sigmask_addr(context), 0);
-#endif
-
-    funcall3(StaticSymbolFunction(HANDLE_BREAKPOINT),
-             compute_offset(context, code),
-             code,
-             context_sap);
-
-    /* The return the breakpoint rerouted, from the code and offset
-     * the starter stored. */
-    return_pc = compute_pc(codeptr->constants[REAL_LRA_SLOT],
-                           fixnum_value(codeptr->constants[REAL_LRA_SLOT+1]));
-    /* The caller may compute its CODE from the address it returned
-     * with, which is still the one into the breakpoint's code. */
-#ifdef reg_LRA
-    *os_context_register_addr(context, reg_LRA) = (uword_t)return_pc;
-#elif defined reg_RA
-    *os_context_register_addr(context, reg_RA) = (uword_t)return_pc;
-#endif
-
-    undo_fake_foreign_function_call(context);
-
-#ifdef LISP_FEATURE_SPARC
-    /* The LRA is the address of the JMPL of the call, which returns
-     * past it and its delay slot.  The code of the breakpoint left
-     * the values in the multiple value convention, whose return is
-     * the first. */
-    return (char *)return_pc + 8;
-#else
-    return return_pc;
-#endif
-}
-

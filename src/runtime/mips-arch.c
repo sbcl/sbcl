@@ -302,14 +302,6 @@ arch_handle_breakpoint(os_context_t *context)
 }
 
 void
-arch_handle_fun_end_breakpoint(os_context_t *context)
-{
-    OS_CONTEXT_PC(context)
-        = (os_context_register_t)(unsigned int)
-        handle_fun_end_breakpoint(context);
-}
-
-void
 arch_handle_after_breakpoint(os_context_t *context)
 {
     arch_install_breakpoint(skipped_break_addr);

@@ -173,12 +173,6 @@ arch_handle_breakpoint(os_context_t *context)
     handle_breakpoint(context);
 }
 
-void
-arch_handle_fun_end_breakpoint(os_context_t *context)
-{
-    OS_CONTEXT_PC(context) = (long) handle_fun_end_breakpoint(context);
-}
-
 
 int riscv_user_emulation;
 

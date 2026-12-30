@@ -108,40 +108,7 @@ GNAME(funcall1_switching_stack):
 
 
 
-/*
- * fun-end breakpoint magic
- */
-
-/*
- * For an explanation of the magic involved in function-end
- * breakpoints, see the implementation in ppc-assem.S.
- */
-
 	.text
-	.globl 	GNAME(fun_end_breakpoint_guts)
-GNAME(fun_end_breakpoint_guts):
-	/* Multiple Value return */
-	jc	multiple_value_return
-	/* Single value return: The eventual return will now use the
-	   multiple values return convention but with a return values
-	   count of one. */
-	mov	%rsp,%rbx	# Setup ebx - the ofp.
-	sub	$8,%rsp		# Allocate one stack slot for the return value
-	mov	$(1 << N_FIXNUM_TAG_BITS),%rcx		# Setup ecx for one return value.
-	mov	reg_NULL,%rsi	# default second value
-	mov	reg_NULL,%rdx	# default third value
-multiple_value_return:
-
-	.globl  GNAME(fun_end_breakpoint_trap)
-	.align	align_16byte,0x90
-GNAME(fun_end_breakpoint_trap):
-	TRAP
-	.byte 	trap_FunEndBreakpoint
-	hlt			# We should never return here.
-
-	.globl  GNAME(fun_end_breakpoint_end)
-GNAME(fun_end_breakpoint_end):
-
 #ifdef LISP_FEATURE_SB_SAFEPOINT
 	.globl 	GNAME(handle_global_safepoint_violation)
 	TYPE(GNAME(handle_global_safepoint_violation))

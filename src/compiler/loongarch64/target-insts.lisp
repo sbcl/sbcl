@@ -229,8 +229,6 @@ function addresses and register values.")
         (nt "pending interrupt trap"))
        (#.halt-trap
         (nt "halt trap"))
-       (#.fun-end-breakpoint-trap
-        (nt "function end breakpoint trap"))
        (#.invalid-arg-count-trap
         (nt "Invalid argument count trap"))
        (t

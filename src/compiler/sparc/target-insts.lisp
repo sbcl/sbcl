@@ -151,8 +151,6 @@
         (nt "Pending interrupt trap"))
        (#.halt-trap
         (nt "Halt trap"))
-       (#.fun-end-breakpoint-trap
-        (nt "Function end breakpoint trap"))
        (t
         (when (or (and (= trap cerror-trap) (progn (nt "cerror trap") t))
                   (>= trap error-trap))

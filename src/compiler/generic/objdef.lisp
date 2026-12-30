@@ -197,7 +197,7 @@ during backtrace.
   ;; The corresponding SETF function is defined using code-header-set
   ;; on the slot index.
   (fixups :type t :ref-known (flushable) :ref-trans %code-fixups)
-  ;; This can be either a DEBUG-INFO object, the symbol :BPT-LRA, or,
+  ;; This can be either a DEBUG-INFO object or,
   ;; as a special case for the assembler code component, a cons
   ;; holding a hash-table. (the cons points from read-only to static
   ;; space, but the hash-table wants to be in dynamic space) The

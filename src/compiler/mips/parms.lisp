@@ -76,7 +76,6 @@
   invalid-arg-count-trap
   allocation-trap
   breakpoint-trap
-  fun-end-breakpoint-trap
   after-breakpoint-trap
   error-trap)
 

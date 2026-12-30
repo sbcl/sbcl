@@ -19,7 +19,6 @@ extern void breakpoint_remove(lispobj code_obj,
 extern void breakpoint_do_displaced_inst(os_context_t *context,
                                          unsigned int orig_inst);
 extern void handle_breakpoint(os_context_t *context);
-extern void *handle_fun_end_breakpoint(os_context_t *context);
 extern lispobj find_code(os_context_t *context);
 
 #endif

@@ -198,39 +198,3 @@ symbol:
 	/* Return to LISP. */
 	jr	reg_LIP
 	END(call_into_c)
-
-/*
- * Function-end breakpoint magic. This is truely magic, the code is
- * copied and has to be relocatable.
- */
-
-/*
- * For an explanation of the magic involved in function-end
- * breakpoints, see the implementation in ppc-assem.S.
- */
-	LEAF(fun_end_breakpoint_guts)
-	.set    noreorder
-	b       multiple_value_return
-	 nop
-	.set    reorder
-
-	/* single value return */
-
-	move	reg_OCFP, reg_CSP
-	addu	reg_CSP, 4
-	li	reg_NARGS, 4
-	move	reg_A1, reg_NIL
-	move	reg_A2, reg_NIL
-	move	reg_A3, reg_NIL
-	move	reg_A4, reg_NIL
-	move	reg_A5, reg_NIL
-
-multiple_value_return:
-
-	FEXPORT(fun_end_breakpoint_trap)
-	.set    noreorder
-	b	multiple_value_return
-	 break	0x0, trap_FunEndBreakpoint
-	.set    reorder
-	EXPORT(fun_end_breakpoint_end)
-	END(fun_end_breakpoint_guts)
