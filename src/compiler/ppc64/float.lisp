@@ -767,7 +767,7 @@
 (macrolet ((def (part fmt byte-offset inst
                       &aux (name (symbolicate part "PART"))
                            (arg-reg-sc (symbolicate "COMPLEX-" fmt "-REG"))
-                           (arg-stack-sc (symbolicate "COMPLEX-" fmt "-REG")))
+                           (arg-stack-sc (symbolicate "COMPLEX-" fmt "-STACK")))
              `(define-vop (,(symbolicate name "/COMPLEX-" fmt "-FLOAT"))
                 (:args (x :scs (,arg-reg-sc) :target r
                           :load-if (not (sc-is x ,arg-stack-sc))))
