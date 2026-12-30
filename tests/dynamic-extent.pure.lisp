@@ -2832,6 +2832,46 @@
     (assert (functionp h-fun))
     (assert (= (funcall h-fun) 4))))
 
+;;; DATA-VECTOR-SET is safe for the vector but not for the new element.
+(with-test (:name (:auto-dx-closures :stored-in-vector))
+  (flet ((test (vector store)
+           (let ((fun (checked-compile
+                       `(lambda (x list vector)
+                          (declare (ignorable vector))
+                          (flet ((match (y)
+                                   (eql x y)))
+                            (find-if #'match list)
+                            ,store)))))
+             (let ((vector (or vector (funcall fun 2 '(1 2) nil))))
+               (funcall fun 2 '(1 2) vector)
+               (let ((match (aref vector 0)))
+                 (assert (not (sb-ext:stack-allocated-p match)))
+                 (assert (eql (funcall match 2) t)))))))
+    ;; As the last form, SETF would return the closure.
+    (test (vector 0)
+          '(progn (setf (svref vector 0) #'match) nil))
+    (test (vector 0)
+          '(progn (setf (aref vector 0) #'match) nil))
+    (test (make-array 1 :adjustable t :fill-pointer 0)
+          '(vector-push-extend #'match vector))
+    (test nil
+          '(make-array 2 :initial-element #'match))))
+
+(with-test (:name (:dynamic-extent :part :stored-in-vector))
+  (let ((vector (vector 0)))
+    (funcall (checked-compile
+              '(lambda (x vector)
+                 (declare (simple-vector vector))
+                 (let ((v (let ((list (list x 3)))
+                            (setf (svref vector 0) list)
+                            (list list))))
+                   (declare (dynamic-extent v))
+                   (opaque-identity v)
+                   nil)))
+             1 vector)
+    (assert (not (sb-ext:stack-allocated-p (svref vector 0))))
+    (assert (equal (svref vector 0) '(1 3)))))
+
 (defun auto-dx-escaping-carrier (seq)
   (let ((z (car seq)))
     (labels ((f (x)

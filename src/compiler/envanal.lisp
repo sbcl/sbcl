@@ -400,8 +400,8 @@
                             (ref-good-for-dx-p ref visited))))
           (return nil))))))
 
-;;; Check that REF delivers a value to a combination which is DX safe
-;;; or whose result is that value and ends up being discarded.
+;;; Check that REF delivers a value to a combination for which it is DX
+;;; safe or whose result is that value and ends up being discarded.
 (defun ref-good-for-dx-p (ref &optional visited)
   (let* ((lvar (ref-lvar ref))
          (dest (when lvar (lvar-dest lvar))))
@@ -409,7 +409,8 @@
          (case (combination-kind dest)
            (:known
             (awhen (combination-fun-info dest)
-              (or (ir1-attributep (fun-info-attributes it) dx-safe)
+              (or (and (ir1-attributep (fun-info-attributes it) dx-safe)
+                       (eq lvar (first (combination-args dest))))
                   (and (not (combination-lvar dest))
                        (awhen (fun-info-result-arg it)
                          (eql lvar (nth it (combination-args dest))))))))

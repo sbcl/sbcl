@@ -32,7 +32,8 @@
   ;; any other possible bad thing. If this is present, the above bad
   ;; attributes will be explicitly present as well.
   any
-  ;; all arguments are safe for dynamic extent.
+  ;; the first argument is safe for dynamic extent. The others need not
+  ;; be: DATA-VECTOR-SET stores its last one.
   ;; (We used to have an UNSAFE attribute, which was basically the inverse
   ;; of this, but it was unused and bitrotted, so when we started making
   ;; use of the information we flipped the name and meaning the safe way
