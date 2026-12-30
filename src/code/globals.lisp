@@ -159,3 +159,6 @@
 ;;; encapsulated tracing.
 (sb-impl:define-thread-local *traced-entries* ())
 (declaim (list *traced-entries*))
+(declaim (global %%data-vector-reffers%% %%data-vector-setters%%)
+         (type (simple-array function (256))
+               %%data-vector-reffers%% %%data-vector-setters%%))
