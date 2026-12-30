@@ -114,14 +114,14 @@
 
 ;;; Move a stack TN to a register and vice-versa.
 (defun load-stack-offset (reg stack stack-tn)
-  (inst ldr reg (@ stack (load-store-offset (tn-byte-offset stack-tn) reg))))
+  (inst ldr reg (@ stack (load-store-offset (tn-byte-offset stack-tn)))))
 
 (defmacro load-stack-tn (reg stack)
   `(let ((reg ,reg)
          (stack ,stack))
      (sc-case stack
        ((control-stack)
-        (load-stack-offset reg cfp-tn stack)))))
+        (inst ldr reg (@ cfp-tn (load-store-offset (tn-byte-offset stack) reg)))))))
 
 (defun store-stack-offset (reg stack stack-tn)
   (let ((offset (tn-byte-offset stack-tn)))
