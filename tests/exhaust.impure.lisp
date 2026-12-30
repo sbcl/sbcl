@@ -205,4 +205,12 @@
                             nil)
                    '(simple-array sb-vm:word (100))))))
 
+;;; The runtime calls this when the heap is exhausted while an interrupt is
+;;; pending.
+(with-test (:name :do-pending-interrupt-returns
+            :skipped-on (not (or :loongarch64 :riscv)))
+  (alien-funcall (sap-alien (sb-sys:int-sap (sb-fasl:get-asm-routine
+                                             'sb-vm::do-pending-interrupt))
+                            (function void))))
+
 ;;; OK!

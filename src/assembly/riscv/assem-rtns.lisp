@@ -325,7 +325,6 @@
 
   (inst jalr zero-tn ra-tn 0))
 
-(define-assembly-routine (do-pending-interrupt (:return-style :none))
-    ()
+(define-assembly-routine do-pending-interrupt ()
   (inst ebreak pending-interrupt-trap)
   (emit-alignment 2))
