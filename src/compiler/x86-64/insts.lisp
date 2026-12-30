@@ -1285,7 +1285,7 @@
               (cond ((not (fixup-p disp))
                      (emit-signed-dword segment disp))
                     ((eq (fixup-flavor disp) :assembly-routine)
-                     (note-fixup segment :*abs32 disp)
+                     (note-fixup segment :indir32 disp)
                      (emit-signed-dword segment 0))
                     (t
                      (emit-absolute-fixup segment disp)))))))))
@@ -3586,11 +3586,11 @@
                   (:rel32 (+ sb-vm::lisp-linkage-space-addr index))
                   (:abs32 index))))
              (:assembly-routine
-              (if (eq encoding :*abs32) (sb-vm::asm-routine-indirect-address value) value))
+              (if (eq encoding :indir32) (sb-vm::asm-routine-indirect-address value) value))
              (t value))
            addend))
   (ecase encoding
-    ((:abs32 :*abs32) ; 32 signed bits
+    ((:abs32 :indir32) ; 32 signed bits
      (setf (signed-sap-ref-32 sap offset) value))
     (:rel32
      ;; Replace word with the difference between VALUE and current pc.

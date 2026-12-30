@@ -17,7 +17,7 @@
 (defconstant sb-assem:+inst-alignment-bytes+ 1)
 
 (defconstant sb-fasl:+backend-fasl-file-implementation+ :x86-64)
-(defconstant-eqx +fixup-encodings+ #(:abs32 :*abs32 :rel32 :absolute) #'equalp)
+(defconstant-eqx +fixup-encodings+ #(:abs32 :indir32 :rel32 :absolute) #'equalp)
 
 ;;; :FOREIGN fixup modifier. NIL + fixup = address of indirection word within linkage entry
 #-immobile-space (defconstant +nil-indirect+ 1)
