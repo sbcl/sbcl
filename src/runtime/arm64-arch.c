@@ -136,6 +136,8 @@ static sword_t sign_extend(uword_t word, int n_bits) {
  *   execution there.  A trap after it continues at the right place, as
  *   there is no register to spare for a branch.
  */
+#include "displaced-inst.inc"
+
 void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
 {
     unsigned int *pc = (unsigned int *)OS_CONTEXT_PC(context);
@@ -258,45 +260,12 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
         next_pc += 1;
     }
     else {
-        // Do orig_inst by copying it into a trampoline.
-        size_t size = GETPAGESIZE;
-
-        // Allocate the thread-local trampoline on-demand.
-        struct thread *th = get_sb_vm_thread();
-        unsigned int *trampoline = (unsigned int*)th->breakpoint_misc;
-
-        if (!trampoline) {
-#ifdef WIN32
-          trampoline = VirtualAlloc(NULL, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-#else
-          trampoline = mmap(NULL, size,
-                            PROT_READ | PROT_WRITE,
-                            MAP_PRIVATE | MAP_ANONYMOUS,
-                            -1, 0);
-#endif
-          th->breakpoint_misc = trampoline;
-        }
-        else
-          os_protect((os_vm_address_t)trampoline, size, OS_VM_PROT_READ | OS_VM_PROT_WRITE);
-
-        trampoline[0] = orig_inst;
-        trampoline[1] = ARM64_ENCODE_TRAP(trap_AfterBreakpoint);
-        *(uword_t *)&trampoline[2] = (uword_t)(pc + 1);
-        OS_CONTEXT_PC(context) = (uword_t)trampoline;
-        os_flush_icache((os_vm_address_t)trampoline,
-                        2 * sizeof(unsigned int) + sizeof(uword_t));
-        os_protect((os_vm_address_t)trampoline, size, OS_VM_PROT_READ | OS_VM_PROT_EXECUTE);
+        execute_copy(context, orig_inst, ARM64_ENCODE_TRAP(trap_AfterBreakpoint));
         return;
     }
 
     // If we get here, the instruction has been simulated and we just continue execution at the next pc.
     OS_CONTEXT_PC(context) = (uword_t)next_pc;
-}
-
-void
-arch_handle_after_breakpoint(os_context_t *context)
-{
-    OS_CONTEXT_PC(context) = *(uword_t *)(OS_CONTEXT_PC(context) + 4);
 }
 
 void

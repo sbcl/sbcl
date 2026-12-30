@@ -1847,10 +1847,7 @@ static bool ll_signal_is_for_lisp(int signal, os_context_t *context)
     uword_t pc = os_context_pc(context);
     if (gc_managed_heap_space_p(pc)) return 1;
     struct thread *th = get_sb_vm_thread();
-    if (th && th->breakpoint_misc
-        && (pc == (uword_t)th->breakpoint_misc
-            || pc == (uword_t)th->breakpoint_misc + 4)) return 1;
-    return 0;
+    return th && th->breakpoint_misc && pc == (uword_t)th->breakpoint_misc + 4;
 }
 #else
 #define ll_signal_is_for_lisp(dummy1,dummy2) 1

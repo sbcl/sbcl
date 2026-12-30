@@ -54,8 +54,7 @@ extern lispobj funcall2(lispobj function, lispobj arg0, lispobj arg1);
 extern lispobj funcall3(lispobj function, lispobj arg0, lispobj arg1,
                         lispobj arg2);
 
-#if defined LISP_FEATURE_X86 || defined LISP_FEATURE_X86_64 \
-    || defined LISP_FEATURE_PPC || defined LISP_FEATURE_PPC64
+#if !(defined LISP_FEATURE_ARM || defined LISP_FEATURE_MIPS || defined LISP_FEATURE_SPARC)
 extern bool arch_finish_displaced_inst(os_context_t *context, int signal);
 #else
 static inline bool

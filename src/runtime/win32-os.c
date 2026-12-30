@@ -1082,7 +1082,9 @@ handle_exception_ex(EXCEPTION_RECORD *exception_record,
     bool maybe_barrier = code == (DWORD)EXCEPTION_ACCESS_VIOLATION
         && find_page_index(fault_address) >= 0;
     bool stepped = !maybe_barrier
-        && arch_finish_displaced_inst(ctx, code == (DWORD)EXCEPTION_SINGLE_STEP ? SIGTRAP : 0);
+        && arch_finish_displaced_inst(ctx,
+                                      code == (DWORD)EXCEPTION_SINGLE_STEP ? SIGTRAP :
+                                      code == (DWORD)EXCEPTION_ILLEGAL_INSTRUCTION ? SIGILL : 0);
     switch (code) {
     case EXCEPTION_STACK_OVERFLOW:
     {

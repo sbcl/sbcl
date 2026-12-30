@@ -21,7 +21,6 @@
 #include "interr.h"
 #include "breakpoint.h"
 #include "pseudo-atomic.h"
-#include <unistd.h>
 
 void arch_skip_instruction(os_context_t *context)
 {
@@ -87,6 +86,8 @@ static inline void set_context_reg(os_context_t *context, int reg, uword_t value
     if (reg) *os_context_register_addr(context, reg) = value;
 }
 
+#include "displaced-inst.inc"
+
 /* Execute the instruction a breakpoint replaced, at its own address
  * if it depends on it, and continue after it. */
 void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
@@ -132,39 +133,11 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
     case 0x17: /* AUIPC */
         set_context_reg(context, rd, pc + sign_extend(orig_inst & 0xfffff000, 32));
         break;
-    default: {
-        /* Execute it in a trampoline, whose trap continues at the
-         * address after it. */
-        size_t size = getpagesize();
-        struct thread *th = get_sb_vm_thread();
-        unsigned int *trampoline = th->breakpoint_misc;
-
-        if (!trampoline) {
-            trampoline = mmap(NULL, size, PROT_READ | PROT_WRITE,
-                              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-            if (trampoline == MAP_FAILED)
-                lose("Can't allocate a page for breakpoints");
-            th->breakpoint_misc = trampoline;
-        } else
-            os_protect((os_vm_address_t)trampoline, size,
-                       OS_VM_PROT_READ | OS_VM_PROT_WRITE);
-        trampoline[0] = orig_inst;
-        trampoline[1] = C_EBREAK | trap_AfterBreakpoint << 16;
-        *(uword_t *)&trampoline[2] = next_pc;
-        os_flush_icache((os_vm_address_t)trampoline,
-                        2 * sizeof(unsigned int) + sizeof(uword_t));
-        os_protect((os_vm_address_t)trampoline, size,
-                   OS_VM_PROT_READ | OS_VM_PROT_EXECUTE);
-        next_pc = (uword_t)trampoline;
-    }
+    default:
+        execute_copy(context, orig_inst, C_EBREAK | trap_AfterBreakpoint << 16);
+        return;
     }
     OS_CONTEXT_PC(context) = next_pc;
-}
-
-void
-arch_handle_after_breakpoint(os_context_t *context)
-{
-    OS_CONTEXT_PC(context) = *(uword_t *)(OS_CONTEXT_PC(context) + 4);
 }
 
 void

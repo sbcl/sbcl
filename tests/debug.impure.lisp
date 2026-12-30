@@ -253,6 +253,31 @@
            (assert (= (hits) expected)))))
      (lambda () (incf hits)))))
 
+(with-test (:name (:breakpoint :interrupted)
+            :skipped-on (not :sb-thread))
+  (let ((breakpoints '())
+        (interrupted (sb-thread:make-semaphore))
+        (done nil))
+    (sb-di:do-debug-fun-blocks (block (sb-di:fun-debug-fun #'branches-on-type))
+      (sb-di:do-debug-block-locations (location block)
+        (push (sb-di:make-breakpoint (constantly nil) location) breakpoints)))
+    (mapc #'sb-di:activate-breakpoint breakpoints)
+    (unwind-protect
+         (let ((thread (sb-thread:make-thread
+                        (lambda ()
+                          (loop until done
+                                do (assert (eq (branches-on-type 1) :fixnum)))))))
+           (loop repeat 1000
+                 do (sb-thread:interrupt-thread
+                     thread
+                     (lambda ()
+                       (assert (eq (branches-on-type '(1)) :cons))
+                       (sb-thread:signal-semaphore interrupted)))
+                    (assert (sb-thread:wait-on-semaphore interrupted :timeout 60)))
+           (setf done t)
+           (sb-thread:join-thread thread))
+      (mapc #'sb-di:delete-breakpoint breakpoints))))
+
 (with-test (:name (:breakpoint :hit-again))
   (let ((hits 0))
     (call-with-breakpoints
@@ -274,6 +299,32 @@
    'odd-integer-p
    (lambda ()
      (assert-error (funcall 'odd-integer-p 1 2) program-error))))
+
+(defun list-car (x)
+  (declare (optimize debug))
+  (list (car x)))
+
+(with-test (:name (:breakpoint :error-trap :frame)
+            ;; The breakpoint overwrites the data of the trap.
+            :broken-on (or :x86 :x86-64))
+  (call-with-breakpoints
+   'list-car
+   (lambda ()
+     (let ((names '()))
+       (handler-case
+           (handler-bind ((type-error
+                            (lambda (condition)
+                              (declare (ignore condition))
+                              (sb-debug:map-backtrace
+                               (lambda (frame)
+                                 (push (sb-di:debug-fun-name
+                                        (sb-di:frame-debug-fun frame))
+                                       names))))))
+             (funcall 'list-car 1))
+         (type-error ()))
+       (assert (member 'list-car names)))
+     #+sb-thread
+     (sb-thread:join-thread (sb-thread:make-thread #'gc) :timeout 20))))
 
 ;;; A breakpoint where a throw lands keeps the thrown value.
 (declaim (notinline breakpoint-at-catch-thrower))
