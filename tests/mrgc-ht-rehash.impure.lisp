@@ -21,6 +21,8 @@
       ;; This COMPILE-FILE conses about 46 megabytes which seems to do the trick.
       ;; Indeed it very consistently fails for me by trial 60,
       ;; but might fail sooner.
+      #+sb-fasteval
+      (sb-ext:unlock-package 'sb-interpreter)
       (compile-file "../src/pcl/walk")
       ;; Expect to fail before this count is reached
       (if (> (hash-table-count (get-table holder)) 2000000) (return)))))
