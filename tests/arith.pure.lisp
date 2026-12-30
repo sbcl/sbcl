@@ -1192,3 +1192,18 @@
           '(eql 0))
     (test `(logand #xFF (the (integer -20 -1) a))
           '(integer 236 255))))
+
+(with-test (:name :shift-towards-start-keeps-amount)
+  (let ((v (make-array 3 :element-type 'sb-vm:signed-word
+                         :initial-contents '(70 0 0))))
+    (funcall (checked-compile
+              '(lambda (n v)
+                 (declare (sb-vm:word n)
+                          ((simple-array sb-vm:signed-word (*)) v))
+                 (let ((amount (logand (aref v 0) 1023)))
+                   (setf (aref v 1)
+                         (logand (sb-kernel:shift-towards-start n amount) 1)
+                         (aref v 2) amount)
+                   v)))
+             5 v)
+    (assert (= (aref v 2) 70))))

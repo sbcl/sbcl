@@ -1032,11 +1032,12 @@
                 (:args (num :scs (unsigned-reg))
                        (amount :scs (signed-reg)))
                 (:arg-types unsigned-num tagged-num)
+                (:temporary (:sc unsigned-reg) temp)
                 (:results (r :scs (unsigned-reg)))
                 (:result-types unsigned-num)
                 (:generator 1
-                 (inst rlwinm amount amount 0 27 31)
-                 (inst ,operation r num amount)))))
+                 (inst andi. temp amount #b11111)
+                 (inst ,operation r num temp)))))
   (define shift-towards-start slw)
   (define shift-towards-end   srw))
 
