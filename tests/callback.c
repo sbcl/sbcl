@@ -49,14 +49,14 @@ int call_with_mixed_args(int (*f)(int first MIXED_ARGS(DECLARE)))
 
 // RISC-V and LoongArch pass it sign-extended, but only optimized code
 // relies on that.
-#ifdef __GNUC__
+#if defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("O2")))
 #endif
 int unsigned_int_is_max(unsigned int x) { return x == 0xffffffffu; }
 
 // Count the values that change during a call to F. Only optimized code keeps
 // them in registers.
-#ifdef __GNUC__
+#if defined(__GNUC__) && !defined(__clang__)
 __attribute__((optimize("O2")))
 #endif
 int values_changed_by_callback(unsigned int (*f)(void))
@@ -80,7 +80,8 @@ int wrong_double_and_ints(double a, int b, int c, int d, int e)
     return a != 1.5 || b != 2 || c != 3 || d != 4 || e != 5;
 }
 
-// Keep this last, so that reading at &return_uint - 4 probably does not
+// Keep these last, so that reading at &return_* - 4 probably does not
 // go backwards off a page, for arch/os where KCFI is enabled in Lisp,
 // but the CFLAGS did not specify -fsanitize=kcfi.
 unsigned int return_uint(void) { return 0; } // for KCFI
+int return_int(void) { return 0; } // for KCFI
