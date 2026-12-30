@@ -159,8 +159,7 @@
     (assert (search "returned 120" output))))
 
 (with-test (:name (trace :encapsulate nil :recursive :threads)
-            :skipped-on (not :sb-thread)
-            :broken-on (not (or :arm64 :x86 :x86-64)))
+            :skipped-on (not :sb-thread))
   (with-traced-function (trace-fact :encapsulate nil)
     (let ((threads '()))
       (dotimes (repeat 4)

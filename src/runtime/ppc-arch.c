@@ -111,40 +111,18 @@ arch_remove_breakpoint(void *pc, unsigned int orig_inst)
     os_flush_icache((os_vm_address_t) pc, sizeof(unsigned int));
 }
 
-/*
- * Perform the instruction that we overwrote with a breakpoint.  As we
- * don't have a single-step facility, this means we have to:
- * - put the instruction back
- * - put a second breakpoint at the following instruction,
- *   set after_breakpoint and continue execution.
- *
- * When the second breakpoint is hit (very shortly thereafter, we hope)
- * sigtrap_handler gets called again, but follows the AfterBreakpoint
- * arm, which
- * - puts a bpt back in the first breakpoint place (running across a
- *   breakpoint shouldn't cause it to be uninstalled)
- * - replaces the second bpt with the instruction it was meant to be
- * - carries on
- *
- * Clear?
- */
-static unsigned int *skipped_break_addr, displaced_after_inst;
-static sigset_t orig_sigmask;
+#include "displaced-inst.inc"
 
 static bool
-should_branch(os_context_t *context, unsigned int orig_inst)
+branch_taken(os_context_t *context, unsigned int inst)
 {
-    /* orig_inst is a conditional branch instruction.  We need to
-     * know if the branch will be taken if executed in context. */
-    int ctr = *os_context_ctr_addr(context);
     int cr = *os_context_cr_addr(context);
-    int bo_field = (orig_inst >> 21) & 0x1f;
-    int bi_field = (orig_inst >> 16) & 0x1f;
-    int ctr_ok;
+    int bo_field = (inst >> 21) & 0x1f;
+    int bi_field = (inst >> 16) & 0x1f;
+    bool ctr_ok = 1;
 
-    if (!(bo_field & 4)) ctr--; /* Decrement CTR if necessary. */
-
-    ctr_ok = (bo_field & 4) || ((ctr == 0) == ((bo_field & 2) == 2));
+    if (!(bo_field & 4))
+        ctr_ok = (--*os_context_ctr_addr(context) == 0) == ((bo_field & 2) == 2);
     return ctr_ok && ((bo_field & 0x10) ||
                       !(((cr >> (31-bi_field)) ^ (bo_field >> 3)) & 1));
 }
@@ -156,59 +134,31 @@ static sword_t sign_extend(uword_t word, int n_bits) {
 void
 arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
 {
-    /* not sure how we ensure that we get the breakpoint reinstalled
-     * after doing this -dan */
-    unsigned int *pc = (unsigned int *)OS_CONTEXT_PC(context);
-    unsigned int *next_pc;
+    uword_t pc = OS_CONTEXT_PC(context);
+    uword_t next_pc;
     int op = orig_inst >> 26;
     int sub_op = (orig_inst & 0x7fe) >> 1;  /* XL-form sub-opcode */
 
-    orig_sigmask = *os_context_sigmask_addr(context);
-    sigaddset_blockable(os_context_sigmask_addr(context));
-
-    *pc = orig_inst;
-    os_flush_icache((os_vm_address_t) pc, sizeof(unsigned int));
-    skipped_break_addr = pc;
-
-    /* Figure out where we will end up after running the displaced
-     * instruction by defaulting to the next instruction in the stream
-     * and then checking for branch instructions.  FIXME: This will
-     * probably screw up if it attempts to step a trap instruction. */
-    next_pc = pc + 1;
-
-    if (op == 18) {
-        /* Branch  I-form */
-        sword_t displacement = sign_extend(orig_inst & 0x03fffffc, 26);
-        if (orig_inst & 2) { /* Absolute Address */
-            next_pc = (unsigned int *)displacement;
-        } else {
-            next_pc = (unsigned int *)((uword_t)pc + displacement);
-        }
-    } else if ((op == 16)
-               && should_branch(context, orig_inst)) {
-        /* Branch Conditional  B-form */
-        sword_t displacement = sign_extend(orig_inst & 0x0000fffc, 16);
-        if (orig_inst & 2) { /* Absolute Address */
-            next_pc = (unsigned int *)displacement;
-        } else {
-            next_pc = (unsigned int *)((uword_t)pc + displacement);
-        }
-    } else if ((op == 19) && (sub_op == 16)
-               && should_branch(context, orig_inst)) {
-        /* Branch Conditional to Link Register  XL-form */
-        next_pc = (unsigned int *)
-            ((*os_context_lr_addr(context)) & ~3);
-    } else if ((op == 19) && (sub_op == 528)
-               && should_branch(context, orig_inst)) {
-        /* Branch Conditional to Count Register  XL-form */
-        next_pc = (unsigned int *)
-            ((*os_context_ctr_addr(context)) & ~3);
+    if (op == 18) /* Branch  I-form */
+        next_pc = sign_extend(orig_inst & 0x03fffffc, 26);
+    else if (op == 16) /* Branch Conditional  B-form */
+        next_pc = sign_extend(orig_inst & 0x0000fffc, 16);
+    else if (op == 19 && sub_op == 16) /* to Link Register  XL-form */
+        next_pc = *os_context_lr_addr(context) & ~(uword_t)3;
+    else if (op == 19 && sub_op == 528) /* to Count Register  XL-form */
+        next_pc = *os_context_ctr_addr(context) & ~(uword_t)3;
+    else {
+        execute_copy(context, orig_inst, TRAP_INSTRUCTION(trap_AfterBreakpoint));
+        return;
     }
 
-    /* Set the "after" breakpoint. */
-    displaced_after_inst = *next_pc;
-    *next_pc = TRAP_INSTRUCTION(trap_AfterBreakpoint);
-    os_flush_icache((os_vm_address_t)next_pc, sizeof(unsigned int));
+    if (op != 19 && !(orig_inst & 2)) /* not Absolute Address */
+        next_pc += pc;
+    if (op != 18 && !branch_taken(context, orig_inst))
+        next_pc = pc + 4;
+    if (orig_inst & 1) /* Link */
+        *os_context_lr_addr(context) = pc + 4;
+    OS_CONTEXT_PC(context) = next_pc;
 }
 
 #define INLINE_ALLOC_DEBUG 0
@@ -434,20 +384,6 @@ void
 arch_handle_breakpoint(os_context_t *context)
 {
     handle_breakpoint(context);
-}
-
-void
-arch_handle_after_breakpoint(os_context_t *context)
-{
-    *skipped_break_addr = TRAP_INSTRUCTION(trap_Breakpoint);
-    os_flush_icache((os_vm_address_t) skipped_break_addr,
-                    sizeof(unsigned int));
-    skipped_break_addr = NULL;
-    // This writes an instruction, NOT assigns to the pc.
-    *(unsigned int *)OS_CONTEXT_PC(context) = displaced_after_inst;
-    *os_context_sigmask_addr(context)= orig_sigmask;
-    os_flush_icache((os_vm_address_t) OS_CONTEXT_PC(context),
-                    sizeof(unsigned int));
 }
 
 
