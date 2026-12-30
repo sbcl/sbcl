@@ -197,3 +197,7 @@
   (loadw ecx-tn esp-tn 3)
   (inst fldl (make-ea :dword :base esp-tn :disp 16))
   (inst add esp-tn 28))
+
+;;; C calls this to run what a pseudo-atomic section has deferred.
+(define-assembly-routine do-pending-interrupt ()
+  (inst break pending-interrupt-trap))

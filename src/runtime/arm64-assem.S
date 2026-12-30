@@ -221,13 +221,6 @@ GNAME(fun_end_breakpoint_trap):
         .global GNAME(fun_end_breakpoint_end)
 GNAME(fun_end_breakpoint_end):
 
-        .align 2
-	.global	GNAME(do_pending_interrupt)
-	TYPE(do_pending_interrupt)
-GNAME(do_pending_interrupt):
-        TRAP(trap_PendingInterrupt)
-	ret
-
 #ifdef __ELF__
 // Mark the object as not requiring an executable stack.
 .section .note.GNU-stack,"",%progbits

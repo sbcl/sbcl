@@ -132,9 +132,3 @@ sparc_flush_icache:
         nop
 	retl				! return from leaf routine
         nop
-
-	.global do_pending_interrupt
-do_pending_interrupt:
-        unimp	trap_PendingInterrupt
-        retl
-        nop

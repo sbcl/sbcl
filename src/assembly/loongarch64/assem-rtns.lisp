@@ -286,6 +286,3 @@
   (move csp-tn cfp-tn)
   (move cfp-tn ocfp-tn)
   (inst jirl zero-tn ra-tn 0))
-
-(define-assembly-routine do-pending-interrupt ()
-  (inst break pending-interrupt-trap))

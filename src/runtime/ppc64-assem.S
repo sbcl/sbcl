@@ -196,12 +196,6 @@ fun_end_breakpoint_end:
 	blr
 	SET_SIZE(ppc_flush_cache_line)
 
-        GFUNCDEF(do_pending_interrupt)
-	trap
-	blr
-/* King Nato's branch has a nop here. Do we need this? */
-	SET_SIZE(do_pending_interrupt)
-
 #ifdef __ELF__
 // Mark the object as not requiring an executable stack.
 .section .note.GNU-stack,"",%progbits

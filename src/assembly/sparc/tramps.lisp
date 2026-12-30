@@ -141,3 +141,10 @@
     (move cfp-tn (arg 1))
     (move (make-random-tn (sc-or-lose 'any-reg) lexenv-offset) (arg 0))
     (inst sll nargs-tn (arg 2) n-fixnum-tag-bits)))
+
+;;; C calls this to run what a pseudo-atomic section has deferred.
+(define-assembly-routine (do-pending-interrupt (:return-style :none)) ()
+  (inst unimp pending-interrupt-trap)
+  ;; C's return address is in %o7.
+  (inst j (make-random-tn (sc-or-lose 'any-reg) lra-offset) 8)
+  (inst nop))

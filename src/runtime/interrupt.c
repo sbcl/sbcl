@@ -1836,17 +1836,14 @@ static bool ll_signal_is_for_lisp(int signal, os_context_t *context)
     if (signal != SIGILL && signal != SIGTRAP) return 1; // sure, just do it
     uword_t pc = os_context_pc(context);
     if (signal == SIGTRAP) --pc; // INT3 points _after_ the trapping instruction
-    if (gc_managed_heap_space_p(pc)
-        || pc == (uword_t)do_pending_interrupt) return 1;
-    return 0;
+    return gc_managed_heap_space_p(pc);
 }
 #elif defined LISP_FEATURE_ARM64 && !defined LISP_FEATURE_DARWIN
 static bool ll_signal_is_for_lisp(int signal, os_context_t *context)
 {
     if (signal != SIGILL && signal != SIGTRAP) return 1; // sure, just do it
     uword_t pc = os_context_pc(context);
-    if (gc_managed_heap_space_p(pc)
-        || pc == (uword_t)do_pending_interrupt) return 1;
+    if (gc_managed_heap_space_p(pc)) return 1;
     struct thread *th = get_sb_vm_thread();
     if (th && th->breakpoint_misc
         && (pc == (uword_t)th->breakpoint_misc

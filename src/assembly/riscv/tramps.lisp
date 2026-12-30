@@ -277,3 +277,8 @@
     (move (make-reg-tn ca0-offset) nsp-tn)
     (inst jal ra-tn (make-fixup name :foreign))
     (pop-regs regs float-regs)))
+
+;;; C calls this to run what a pseudo-atomic section has deferred.
+(define-assembly-routine do-pending-interrupt ()
+  (inst ebreak pending-interrupt-trap)
+  (emit-alignment 2))

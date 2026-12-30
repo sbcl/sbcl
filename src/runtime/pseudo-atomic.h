@@ -84,11 +84,6 @@ get_pseudo_atomic_interrupted(struct thread __attribute__((unused)) *thread)
 static inline void
 set_pseudo_atomic_interrupted(struct thread __attribute__((unused)) *thread)
 {
-    #ifndef DO_PENDING_INTERRUPT
-    // RISCV defines do_pending_interrupt as a lisp asm routine the address of which
-    // is stored in a static lisp symbol and which in C is obtained via #define.
-    extern void do_pending_interrupt();
-    #endif
     SYMBOL(PSEUDO_ATOMIC_INTERRUPTED)->value = (lispobj)do_pending_interrupt;
 }
 

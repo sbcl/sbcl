@@ -340,3 +340,7 @@
 (defun store-callback-registers ()
   (inst ldr lr-tn (@ nsp-tn 16 :post-index))
   (store-regs (callback-regs) lr-tn))
+
+;;; C calls this to run what a pseudo-atomic section has deferred.
+(define-assembly-routine do-pending-interrupt ()
+  (inst #-udf-breakpoints brk #+udf-breakpoints udf pending-interrupt-trap))

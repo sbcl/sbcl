@@ -38,7 +38,6 @@ bool arch_pseudo_atomic_atomic(struct thread __attribute__((unused)) *thread) {
 
 void arch_set_pseudo_atomic_interrupted(struct thread __attribute__((unused)) *thread)
 {
-    extern void do_pending_interrupt();
     SYMBOL(PSEUDO_ATOMIC_INTERRUPTED)->value = (lispobj)do_pending_interrupt;
 }
 

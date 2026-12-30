@@ -194,21 +194,6 @@ DEFINE_TRAMPOLINE(alloc_tramp, alloc)
 DEFINE_TRAMPOLINE(list_alloc_tramp, alloc_list)
 #endif
 
-        .align
-	.global	do_pending_interrupt
-	.type	do_pending_interrupt, %function
-do_pending_interrupt:
-#if defined(LISP_FEATURE_LINUX)
-	.word 0xe7f001f0
-#elif defined(LISP_FEATURE_NETBSD) || defined(LISP_FEATURE_OPENBSD)
-	.word 0xe7ffdefe
-#endif
-        .byte trap_PendingInterrupt
-        .byte 0
-        .byte 0
-        .byte 0
-	bx	lr
-
 #ifdef __ELF__
 // Mark the object as not requiring an executable stack.
 .section .note.GNU-stack,"",%progbits

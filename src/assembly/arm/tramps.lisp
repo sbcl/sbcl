@@ -174,3 +174,9 @@
     (move (reg lexenv-offset) (reg 0))
     (move (reg nl2-offset) (reg 1))
     (inst mov nargs-tn (lsl (reg 2) n-fixnum-tag-bits))))
+
+;;; PSEUDO-ATOMIC and C call this to run what was deferred.
+(define-assembly-routine do-pending-interrupt ()
+  (inst debug-trap)
+  (inst byte pending-interrupt-trap)
+  (emit-alignment 2))

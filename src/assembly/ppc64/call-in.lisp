@@ -212,3 +212,9 @@
     (move lexenv-tn function)
     (move cfp-tn args)
     (inst #+64-bit sldi #-64-bit slwi nargs-tn count n-fixnum-tag-bits)))
+
+;;; C calls this to run what a pseudo-atomic section has deferred.
+;;; UNIMP traps only if a register has the value it has in Lisp.
+(define-assembly-routine do-pending-interrupt
+    ((:temp zero unsigned-reg zero-offset))
+  (inst tw :t zero zero))

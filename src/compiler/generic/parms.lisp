@@ -209,7 +209,7 @@
     '(call-into-lisp
       #+(and c-stack-is-control-stack (not (or win32 darwin))) call-into-lisp-first-time
       #+sb-thread call-alien-callback
-      #+(or loongarch64 riscv) do-pending-interrupt)))
+      do-pending-interrupt)))
 
 (defconstant-eqx +common-static-symbols+
   `(t

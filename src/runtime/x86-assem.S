@@ -390,16 +390,6 @@ GNAME(fun_end_breakpoint_trap):
 	.globl GNAME(fun_end_breakpoint_end)
 GNAME(fun_end_breakpoint_end):
 
-
-	.globl	GNAME(do_pending_interrupt)
-	TYPE(GNAME(do_pending_interrupt))
-	.align	align_16byte,0x90
-GNAME(do_pending_interrupt):
-	TRAP
-	.byte 	trap_PendingInterrupt
-	ret
-	SIZE(GNAME(do_pending_interrupt))
-
 #ifdef LISP_FEATURE_SB_SAFEPOINT
 	.globl 	GNAME(handle_global_safepoint_violation)
 	TYPE(GNAME(handle_global_safepoint_violation))

@@ -458,3 +458,7 @@
 (defun store-callback-registers ()
   (inst pop rbx-tn)
   (store-callback-regs rbx-tn))
+
+;;; C calls this to run what a pseudo-atomic section has deferred.
+(define-assembly-routine do-pending-interrupt ()
+  (inst break pending-interrupt-trap))

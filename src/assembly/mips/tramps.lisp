@@ -159,3 +159,7 @@
     (move lexenv-tn (arg nl0-offset))
     (move cfp-tn (arg nl1-offset))
     (inst sll nargs-tn (arg nl2-offset) n-fixnum-tag-bits)))
+
+;;; C calls this to run what a pseudo-atomic section has deferred.
+(define-assembly-routine do-pending-interrupt ()
+  (inst break 0 pending-interrupt-trap))

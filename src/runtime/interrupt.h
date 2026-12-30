@@ -115,12 +115,8 @@ extern void interrupt_handle_pending(os_context_t*);
 extern void interrupt_internal_error(os_context_t*, bool continuable);
 extern bool handle_guard_page_triggered(os_context_t *,os_vm_address_t);
 
-#ifdef DO_PENDING_INTERRUPT
+/* assembly routine that executes trap_PendingInterrupt */
 #define do_pending_interrupt ((void(*)(void))ASM_ROUTINE(DO_PENDING_INTERRUPT))
-#else
-/* assembly language stub that executes trap_PendingInterrupt */
-extern void do_pending_interrupt(void);
-#endif
 extern char* memory_fault_emulation_trap;
 
 #ifdef LISP_FEATURE_SB_THREAD
