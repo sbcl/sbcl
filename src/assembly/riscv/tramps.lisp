@@ -164,8 +164,6 @@
   (loadw function lexenv-tn closure-fun-slot fun-pointer-lowtag)
   (inst jalr zero-tn function (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag)))
 
-;;;; Calls from C, see call-in.lisp
-
 (defun make-reg-tns (offsets)
   (mapcar #'make-reg-tn offsets))
 

@@ -162,8 +162,6 @@
   (inst addi.d tmp function (- fun-pointer-lowtag))
   (inst jirl zero-tn tmp (* simple-fun-insts-offset n-word-bytes)))
 
-;;;; Calls from C, see call-in.lisp
-
 (defun make-reg-tns (offsets)
   (mapcar #'make-reg-tn offsets))
 

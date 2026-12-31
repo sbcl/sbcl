@@ -317,8 +317,6 @@
   (inst pop rax-tn))
 ) ; end PROGN
 
-;;;; Calls from C, see call-in.lisp
-
 (defun callback-regs ()
   (append (list r11-tn r10-tn rax-tn)
           (loop for offset in *c-call-register-arg-offsets*
