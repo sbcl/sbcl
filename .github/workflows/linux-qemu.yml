@@ -1,6 +1,12 @@
 name: Linux qemu
 
-on: [push]
+# Pushes only build: the tests take too long to run for every one.
+# They run once a day, or when the workflow is started by hand.
+on:
+  push:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -78,7 +84,7 @@ jobs:
           echo "\"2.7.0-$GITHUB_SHA\"" > version.lisp-expr
           ./make.sh --xc-host='sbcl --dynamic-space-size 700MB --lose-on-corruption --disable-ldb --disable-debugger' --arch=${{ matrix.arch }} ${{ matrix.deb && '--with-sb-core-compression' || '' }}
       - name: test
-        if: contains(join(github.event.commits.*.message, ' '), '[qemu-tests]')
+        if: github.event_name != 'push'
         # The owner of the home directory that GitHub sets has no name.
         env:
           HOME: /root

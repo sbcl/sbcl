@@ -9,6 +9,9 @@ name: Notify committer on CI failure
 # determined from the committer email. The mention triggers an email
 # notification to the user with the default notification settings.
 #
+# A scheduled run tests several commits at once, so it mentions the
+# committers of all commits since the previous scheduled run.
+#
 # This is done on the master branch only. I found no way to stop
 # GitHub from sending one email per failed workflow when someone
 # pushes directly to an SBCL fork. -- MG, 2026-12-16
@@ -50,18 +53,22 @@ on:
       - completed
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
   notify:
     if: >-
       github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.event == 'push'
+      (github.event.workflow_run.event == 'push' ||
+       github.event.workflow_run.event == 'schedule')
     runs-on: ubuntu-latest
     steps:
-      - name: Notify committer once per failing commit
+      - name: Notify committers once per failing commit
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
           SHA: ${{ github.event.workflow_run.head_sha }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
@@ -87,8 +94,12 @@ jobs:
           # Skip if a failure notification comment already exists.
           # This is racy, of course. Worst thing that can happen is
           # adding multiple comments, which results in multiple
-          # notifications.
+          # notifications. A notification for a push doesn't suppress
+          # one for a scheduled run, which runs more tests.
           MARKER="<!-- ci-failure-notified -->"
+          if [ "$EVENT" = schedule ]; then
+            MARKER="<!-- ci-scheduled-failure-notified -->"
+          fi
           COMMENTS_API="repos/${GITHUB_REPOSITORY}/commits/${SHA}/comments"
           COMMENTS_JQ=".[] | select(.body | contains(\"${MARKER}\")) | .id"
           NOTIFIED=$(gh api --paginate "${COMMENTS_API}?per_page=100" \
@@ -99,34 +110,71 @@ jobs:
             exit 0
           fi
 
-          # Resolve GitHub username from committer metadata.
-          COMMIT_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}")
-          LOGIN=$(echo "$COMMIT_JSON" | jq -r '.committer.login // empty')
-          EMAIL=$(echo "$COMMIT_JSON" | jq -r '.commit.committer.email')
-          # Fallback map for committers whose Git email isn't linked
-          # to their GitHub account.
-          # if [ -z "$LOGIN" ]; then
-          #   case "$EMAIL" in
-          #     mega@retes.hu) LOGIN="melisgl" ;;
-          #   esac
-          # fi
-          if [ -z "$LOGIN" ]; then
-            echo "No GitHub user found for ${EMAIL}. Skipping."
+          # The head of the previous scheduled run, if there is one.
+          PREVIOUS=
+          if [ "$EVENT" = schedule ]; then
+            RUNS_API="repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_ID}/runs"
+            RUNS_JQ="[.workflow_runs[] | select(.id < ${RUN_ID} "
+            RUNS_JQ+='and .conclusion != "cancelled")][0].head_sha // empty'
+            PREVIOUS=$(gh api "${RUNS_API}?event=schedule&status=completed" \
+              --jq "${RUNS_JQ}")
+          fi
+
+          # Resolve GitHub usernames from committer metadata, as lines
+          # of an email and, if GitHub knows it, a login.
+          COMMITTER_JQ='.commit.committer.email + " " + (.committer.login // "")'
+          if [ -n "$PREVIOUS" ]; then
+            COMMITTERS=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${SHA}" \
+              --jq ".commits[] | ${COMMITTER_JQ}")
+          else
+            COMMITTERS=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}" \
+              --jq "${COMMITTER_JQ}")
+          fi
+
+          MENTIONS=
+          while read -r EMAIL LOGIN; do
+            # Fallback map for committers whose Git email isn't linked
+            # to their GitHub account.
+            # if [ -z "$LOGIN" ]; then
+            #   case "$EMAIL" in
+            #     mega@retes.hu) LOGIN="melisgl" ;;
+            #   esac
+            # fi
+            if [ -z "$LOGIN" ]; then
+              if [ -n "$EMAIL" ]; then
+                echo "No GitHub user found for ${EMAIL}. Skipping."
+              fi
+              continue
+            fi
+
+            # Opt-out list for committers who already monitor CI themselves.
+            case "$LOGIN" in
+              stassats)
+                echo "Committer ${LOGIN} opted out of notifications. Skipping."
+                continue
+                ;;
+            esac
+
+            case "$MENTIONS " in
+              *" @${LOGIN} "*) ;;
+              *) MENTIONS+=" @${LOGIN}" ;;
+            esac
+          done <<< "$COMMITTERS"
+
+          if [ -z "$MENTIONS" ]; then
+            echo "Nobody to notify."
             exit 0
           fi
 
-          # Opt-out list for committers who already monitor CI themselves.
-          case "$LOGIN" in
-            stassats)
-              echo "Committer ${LOGIN} opted out of notifications. Skipping."
-              exit 0
-              ;;
-          esac
-
           # Start a new paragraph so Markdown gets interpreted properly.
           BODY="${MARKER}"$'\n\n'
-          BODY+="@${LOGIN}: "
-          BODY+="Workflow **${WORKFLOW_NAME}** failed on this commit. "
+          BODY+="${MENTIONS# }: "
+          if [ -n "$PREVIOUS" ]; then
+            BODY+="Scheduled workflow **${WORKFLOW_NAME}** failed on the commits "
+            BODY+="${PREVIOUS:0:10}..${SHA:0:10}. "
+          else
+            BODY+="Workflow **${WORKFLOW_NAME}** failed on this commit. "
+          fi
           BODY+="See [${RUN_URL}](${RUN_URL}) "
           BODY+="(subsequent failures for this commit will not notify again)."
 
