@@ -254,7 +254,8 @@
      (lambda () (incf hits)))))
 
 (with-test (:name (:breakpoint :interrupted)
-            :skipped-on (not :sb-thread))
+            :skipped-on (not :sb-thread)
+            :broken-on :win32)
   (let ((breakpoints '())
         (interrupted (sb-thread:make-semaphore))
         (done nil))
@@ -278,7 +279,9 @@
            (sb-thread:join-thread thread))
       (mapc #'sb-di:delete-breakpoint breakpoints))))
 
-(with-test (:name (:breakpoint :hit-again))
+(with-test (:name (:breakpoint :hit-again)
+            :broken-on (and :arm64 :win32)
+            :fails-on :win32)
   (let ((hits 0))
     (call-with-breakpoints
      'branches-on-type

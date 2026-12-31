@@ -2053,6 +2053,8 @@ bool deferrables_blocked_p(sigset_t *sigset)
     return thread_extra_data(get_sb_vm_thread())->blocked_signal_set != 0;
 }
 
+void sigaddset_blockable (__attribute__((__unused__)) sigset_t *sigset) {}
+
 int sched_yield()
 {
   /* http://stackoverflow.com/questions/1383943/switchtothread-vs-sleep1
@@ -2062,5 +2064,3 @@ int sched_yield()
       Sleep(0);
   return 0;
 }
-
-/* EOF */
