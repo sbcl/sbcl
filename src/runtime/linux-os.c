@@ -66,9 +66,13 @@ int personality (unsigned long);
 #include <unistd.h>
 #include <errno.h>
 
+#ifdef SYS_futex
+/* The kernel reads two longs, even if time_t is wider than long */
+struct futex_timespec { long tv_sec; long tv_nsec; };
+#else
 /* riscv32 has 64-bit time_t only */
-#ifndef SYS_futex
 #define SYS_futex SYS_futex_time64
+#define futex_timespec timespec
 #endif
 
 /* values taken from the kernel's linux/futex.h.  This header file
@@ -97,7 +101,7 @@ futex_wake_op()
     return (futex_private_supported_p ? FUTEX_WAKE_PRIVATE : FUTEX_WAKE);
 }
 
-static inline int sys_futex(void *futex, int op, int val, struct timespec *rel)
+static inline int sys_futex(void *futex, int op, int val, struct futex_timespec *rel)
 {
     return syscall(SYS_futex, futex, op, val, rel);
 }
@@ -135,7 +139,7 @@ char* futex_name(int *lock_word)
 int
 futex_wait(int *lock_word, int oldval, long sec, unsigned long usec)
 {
-  struct timespec timeout;
+  struct futex_timespec timeout;
   int t;
 
   if (sec<0) {
