@@ -228,13 +228,27 @@
        (cond ((not (tn-p where))
               where)
              ((and (sc-is where immediate)
-                   (fixnump (tn-value where)))
-              (encode-immediate-error-arg (tn-value where)))
+                   (let ((value (tn-value where)))
+                     (cond ((fixnump value)
+                            (encode-immediate-error-arg value))
+                           #-x86
+                           ((null value)
+                            (make-sc+offset descriptor-reg-sc-number
+                                            #.(tn-offset null-tn)))
+                           ;; nil-relative constants
+                           ((not (tn-offset where))
+                            (let* ((constants (ir2-component-constants
+                                               (component-info *component-being-compiled*)))
+                                   (constant (sb-c::tn-leaf where))
+                                   (offset (or (position constant constants)
+                                               (vector-push-extend constant constants))))
+                              (make-sc+offset constant-sc-number
+                                              offset)))
+                           ((typep value '(or symbol layout))
+                            (make-sc+offset constant-sc-number
+                                            (tn-offset where)))))))
              (t
-              (make-sc+offset (if (and (sc-is where immediate)
-                                       (typep (tn-value where) '(or symbol layout)))
-                                  constant-sc-number
-                                  (sc-number (tn-sc where)))
+              (make-sc+offset (sc-number (tn-sc where))
                               (or (tn-offset where) 0))))
        vector))
     (loop for octet across vector do (inst byte octet))))

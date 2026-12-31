@@ -292,8 +292,7 @@
 
 (defun make-load-time-value-tn (handle type)
   (let* ((component (component-info *component-being-compiled*))
-         (sc (svref *backend-sc-numbers*
-                    sb-vm:constant-sc-number))
+         (sc (sc-or-lose 'constant))
          (res (make-tn 0 :constant (primitive-type type) sc))
          (constants (ir2-component-constants component)))
     (setf (tn-offset res) (fill-pointer constants)
