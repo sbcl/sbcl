@@ -566,3 +566,14 @@
   (with-open-file (s "zero" :element-type '(unsigned-byte 8))
     (read-sequence (make-list 10) s)
     (assert (= (file-position s) 10))))
+
+(with-test (:name (read-sequence list :bounds))
+  (let ((stream (make-string-input-stream "abcdef")))
+    (flet ((test (start end)
+             (assert-error (read-sequence (list 1 2 3) stream
+                                          :start (opaque-identity start)
+                                          :end (opaque-identity end))
+                           sb-kernel:bounding-indices-bad-error)))
+      (test 2 1)
+      (test 4 nil)
+      (test 0 4))))
