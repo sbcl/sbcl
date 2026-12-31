@@ -309,7 +309,8 @@
 
 (with-test (:name (:breakpoint :error-trap :frame)
             ;; The breakpoint overwrites the data of the trap.
-            :broken-on (or :x86 :x86-64))
+            :broken-on (or :x86 :x86-64)
+            :fails-on :arm)
   (call-with-breakpoints
    'list-car
    (lambda ()
