@@ -411,6 +411,27 @@
         first)
       more))
 
+(defun reference-tn-list-key (key tns write-p)
+  (declare (function key)
+           (dynamic-extent key))
+  (if tns
+      (let* ((first (reference-tn (funcall key (first tns)) write-p))
+             (prev first))
+        (dolist (tn (rest tns))
+          (let ((res (reference-tn (funcall key tn) write-p)))
+            (setf (tn-ref-across prev) res)
+            (setq prev res)))
+        first)))
+
+(defun reference-tns (write-p &rest tns)
+  (let* ((first (reference-tn (first tns) write-p))
+         (prev first))
+    (dolist (tn (rest tns))
+      (let ((res (reference-tn tn write-p)))
+        (setf (tn-ref-across prev) res
+              prev res)))
+    first))
+
 (defun reference-two-tn-lists (tns1 tns2 write-p)
   (declare (list tns1 tns2) (type boolean write-p))
   (if tns1

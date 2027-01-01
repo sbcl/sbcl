@@ -419,7 +419,7 @@ Floats are passed in integer registers."
                      do (emit-and-insert-vop
                          call block
                          (template-or-lose 'copy-struct-arg-to-stack)
-                         (reference-tn-list (list sap-tn nsp) nil)
+                         (sb-c::reference-tns nil sap-tn nsp)
                          nil  ; no results
                          nil  ; insert at end
                          (list src-offset dst-offset load-size)))))

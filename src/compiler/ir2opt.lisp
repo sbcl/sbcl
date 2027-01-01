@@ -167,7 +167,7 @@
             (sb-vm::computable-from-flags-p
              res (tn-value value-if) (tn-value value-else) flags)))
      (emit-template node 2block (template-or-lose 'sb-vm::compute-from-flags)
-                    (reference-tn-list (list value-if value-else) nil)
+                    (reference-tns nil value-if value-else)
                     (reference-tn res t)
                     (list flags)))
     (t
@@ -221,9 +221,9 @@
                                            before))
                     intermediate-tn))))
        (emit-template node 2block (template-or-lose cmove-vop)
-                      (reference-tn-list (list (coerce-tn value-if move-if)
-                                               (coerce-tn value-else move-else))
-                                         nil)
+                      (reference-tns nil
+                                     (coerce-tn value-if move-if)
+                                     (coerce-tn value-else move-else))
                       (reference-tn res t)
                       (list flags)))))
 
@@ -722,7 +722,7 @@
           (emit-and-insert-vop (vop-node vop)
                            (vop-block vop)
                            (template-or-lose 'sb-vm::data-vector-ref-with-offset/constant-simple-vector)
-                           (reference-tn-list (list array index) nil)
+                           (reference-tns nil array index)
                            (reference-tn (tn-ref-tn (vop-results vop)) t)
                            vop
                            (vop-codegen-info vop))
@@ -1284,7 +1284,7 @@
                                                          (vop-node vop) (vop-block vop)
                                                          (template-or-lose 'sb-vm::un/signed-byte-64-p-move-to-word)
                                                          (reference-tn-refs (vop-args vop) nil)
-                                                         (reference-tn-list (list dest-tn1 dest-tn2) t)
+                                                         (reference-tns t dest-tn1 dest-tn2)
                                                          vop
                                                          (append (vop-codegen-info vop)
                                                                  (vop-codegen-info vop2)

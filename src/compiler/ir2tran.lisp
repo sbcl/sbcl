@@ -699,10 +699,9 @@
            (let ((flags (make-conditional-flags flags)))
              (emit-template node block template args nil (append info-args (list flags)))
              (emit-template node block (template-or-lose 'sb-vm::move-if/t)
-                            (reference-tn-list
-                             (list (emit-constant t)
-                                   (emit-constant nil))
-                             nil)
+                            (reference-tns
+                             nil
+                             (emit-constant t) (emit-constant nil))
                             res-refs (list flags)))))
     (move-lvar-result node block res lvar)))
 
@@ -2381,7 +2380,7 @@
 
 ;;;; n-argument functions
 
-(defoptimizer (list ir2-convert) ((&rest args) node block)
+(defoptimizers ir2-convert (list list*) ((&rest args) node block)
   (let* ((fun (lvar-fun-name (combination-fun node)))
          (star (ecase fun (list* t) (list nil)))
          (num-conses (- (length args) (if star 1 0))))
@@ -2389,13 +2388,12 @@
     (aver (if star (cdr args) args))
     (when (> num-conses sb-vm::max-conses-per-page)
       (return-from list-ir2-convert-optimizer (ir2-convert-full-call node block)))
-    (let* ((refs (reference-tn-list (mapcar (lambda (arg) (lvar-tn node block arg))
-                                            args)
-                                    nil))
+    (let* ((refs (reference-tn-list-key (lambda (arg) (lvar-tn node block arg))
+                                        args nil))
            (lvar (node-lvar node))
            (res (lvar-result-tns lvar (load-time-value (list (specifier-type 'list))))))
-      ;;; This COND-like expression is unfortunate, but the VOP* macro chokes if the name
-      ;;; doesn't exist. This was the best workaround I found, short of using #+.
+      ;; This COND-like expression is unfortunate, but the VOP* macro chokes if the name
+      ;; doesn't exist. This was the best workaround I found, short of using #+.
       (or (when-vop-existsp (:named cons)
             (when (= num-conses 1)
               (unless star
@@ -2411,7 +2409,6 @@
               t))
           (vop* list node block (refs) ((first res) nil) star num-conses))
       (move-lvar-result node block res lvar))))
-(setf (fun-info-ir2-convert (fun-info-or-lose 'list*)) #'list-ir2-convert-optimizer)
 
 ;;; An identity to avoid complaints about constant modification
 (defoptimizer (ltv-wrapper ir2-convert) ((x) node block)

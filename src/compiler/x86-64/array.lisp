@@ -280,7 +280,7 @@
                  (let ((new (emit-and-insert-vop
                              (sb-c::vop-node vop) (vop-block vop)
                              (template-or-lose replacement)
-                             (sb-c:reference-tn-list (list array index) nil)
+                             (sb-c::reference-tns nil array index)
                              nil vop)))
                    (sb-c::delete-vop prev)
                    (sb-c::delete-vop vop)
@@ -395,11 +395,11 @@
                        (and (tn-sc comparand)
                             (imm32-p
                              (encode-value-if-immediate comparand)))))
-          (let* ((new-args (sb-c:reference-tn-list
-                            (list (tn-ref-tn (vop-args vop))
-                                  (tn-ref-tn (tn-ref-across (vop-args vop)))
-                                  comparand)
-                            nil))
+          (let* ((new-args (sb-c::reference-tns
+                            nil
+                            (tn-ref-tn (vop-args vop))
+                            (tn-ref-tn (tn-ref-across (vop-args vop)))
+                            comparand))
                  (new (emit-and-insert-vop
                        (sb-c::vop-node vop) (vop-block vop)
                        (template-or-lose 'svref-with-addend+if-eq)
