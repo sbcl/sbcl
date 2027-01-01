@@ -212,8 +212,7 @@
 ;;; running out of stack (due to repeating timers being rescheduled
 ;;; before they ran) and dying threads were open interrupts.
 (with-test (:name (:timer :parallel-unschedule)
-            :skipped-on (not :sb-thread)
-            :broken-on :ppc)
+            :skipped-on (not :sb-thread))
   (let ((timer (sb-ext:make-timer (lambda () 42) :name "parallel schedulers"))
         (other nil))
     (flet ((flop ()
@@ -265,8 +264,7 @@
   (loop repeat 10 do (test))))
 
 (with-test (:name (:timer :threaded-stress)
-            :skipped-on (not :sb-thread)
-            :broken-on :x86)
+            :skipped-on (not :sb-thread))
   (let ((barrier (sb-thread:make-semaphore))
         (goal 100))
     (flet ((wait-for-goal ()

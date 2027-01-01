@@ -274,14 +274,14 @@
     (assert (eql (second answer) t))
     (assert (eql (third answer) 3))))
 
-(with-test (:name :exited-block :fails-on :ppc64)
+(with-test (:name :exited-block)
   (handler-case (funcall (let ((x 1)) (block b (lambda () (return-from b)))))
     (condition (c)
       (assert (and (typep c 'sb-int:simple-control-error)
                    (search "exited block" (simple-condition-format-control c)))))
     (:no-error (&rest whatever) (error "Expected an error"))))
 
-(with-test (:name :exited-tagbody :fails-on :ppc64)
+(with-test (:name :exited-tagbody)
   (handler-case (funcall
                  (block zot
                    (tagbody
