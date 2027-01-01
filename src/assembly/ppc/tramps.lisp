@@ -307,3 +307,26 @@
 (define-assembly-routine do-pending-interrupt
     ((:temp zero unsigned-reg zero-offset))
   (inst tw :t zero zero))
+
+;;; Call a C function with one argument, on another stack. The arguments are that
+;;; argument, the function and the end of the stack.
+#+os-thread-stack
+(define-assembly-routine (funcall1-switching-stack (:return-style :none)) ()
+  (destructuring-bind (function stack)
+      (make-reg-tns nl1-offset nl2-offset)
+    (let ((temp (make-reg-tn zero-offset)))
+      (inst mflr temp)
+      (storew temp nsp-tn lr-save-slot)
+      (inst stnu nsp-tn stack (- frame-header-size))
+      (move nsp-tn stack)
+      #+ppc64-elfv1                     ; a function descriptor
+      (progn
+        (loadw (make-reg-tn rtoc-offset) function 1)
+        (loadw function function))
+      #+(and 64-bit (not ppc64-elfv1)) (move (make-reg-tn 12) function)
+      (inst mtctr function)
+      (inst bctrl)
+      (loadw nsp-tn nsp-tn)
+      (loadw temp nsp-tn lr-save-slot)
+      (inst mtlr temp)
+      (inst blr))))

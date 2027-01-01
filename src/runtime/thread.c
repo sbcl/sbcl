@@ -703,10 +703,17 @@ void sb_set_os_thread_name(char* name)
 }
 
 #ifdef LISP_FEATURE_OS_THREAD_STACK
-extern void* funcall1_switching_stack(void*, void *(*fun)(void *));
-
-void* new_thread_trampoline_switch_stack(void* th) {
-    return funcall1_switching_stack(th, new_thread_trampoline);
+/* Call new_thread_trampoline on the stack in the thread structure. */
+static NO_SANITIZE_KCFI void* new_thread_trampoline_switch_stack(void* arg) {
+    typedef CALL_IN void* (*switch_routine)(void*, void* (*)(void*), void*);
+    struct thread* th = arg;
+#ifdef LISP_FEATURE_C_STACK_IS_CONTROL_STACK
+    void* stack_end = th->control_stack_end;
+#else
+    void* stack_end = (char*)th->alien_stack_start + ALIEN_STACK_SIZE;
+#endif
+    return ((switch_routine)ASM_ROUTINE(FUNCALL1_SWITCHING_STACK))
+        (th, new_thread_trampoline, stack_end);
 }
 #endif
 

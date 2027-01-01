@@ -297,3 +297,18 @@
         (inst jmp :nz CHECK)
         DONE
         (inst ret)))))
+
+;;; Call a C function with one argument, on another stack. The arguments are that
+;;; argument, the function and the end of the stack.
+#+os-thread-stack
+(define-assembly-routine (funcall1-switching-stack (:return-style :none)) ()
+  (inst push ebp-tn)
+  (inst mov ebp-tn esp-tn)
+  (loadw eax-tn ebp-tn 2)
+  (loadw edx-tn ebp-tn 3)
+  (loadw esp-tn ebp-tn 4)
+  (inst sub esp-tn 12)                  ; for the alignment
+  (inst push eax-tn)
+  (inst call edx-tn)
+  (inst leave)
+  (inst ret))

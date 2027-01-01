@@ -366,3 +366,17 @@
 ;;; C calls this to run what a pseudo-atomic section has deferred.
 (define-assembly-routine do-pending-interrupt ()
   (inst #-udf-breakpoints brk #+udf-breakpoints udf pending-interrupt-trap))
+
+;;; Call a C function with one argument, on another stack. The arguments are that
+;;; argument, the function and the end of the stack.
+#+os-thread-stack
+(define-assembly-routine (funcall1-switching-stack (:return-style :none))
+    ((:temp function any-reg nl1-offset)
+     (:temp stack any-reg nl2-offset))
+  (inst stp cfp-tn lr-tn (@ nsp-tn -16 :pre-index))
+  (inst mov-sp cfp-tn nsp-tn)           ; also C's frame pointer
+  (inst mov-sp nsp-tn stack)
+  (inst blr function)
+  (inst mov-sp nsp-tn cfp-tn)
+  (inst ldp cfp-tn lr-tn (@ nsp-tn 16 :post-index))
+  (inst ret))

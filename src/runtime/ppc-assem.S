@@ -33,42 +33,6 @@ x:
 
 	.text
 
-#ifdef LISP_FEATURE_OS_THREAD_STACK
-	GFUNCDEF(funcall1_switching_stack)
-        /* The arguments are switched, funcall1_switching_stack(arg, function)
-           to avoid shuffling registers
-        */
-	/* save LR on old stack */
-	mflr	REG(0)
-	stw	REG(0),4(REG(1))
-
-	/* store old SP and switch to new stack */
-        lwz     REG(10),THREAD_ALIEN_STACK_START_OFFSET(REG(3))
-#ifdef LISP_FEATURE_DARWIN /* FIXME: is this correct? */
-        addis   REG(10),REG(10),ha16(ALIEN_STACK_SIZE)
-#if ALIEN_STACK_SIZE % 65536 != 0
-        addi    REG(10),REG(10),lo16(ALIEN_STACK_SIZE)
-#endif
-#else
-        addis   REG(10),REG(10),ALIEN_STACK_SIZE@ha
-#if ALIEN_STACK_SIZE % 65536 != 0
-        addi    REG(10),REG(10),ALIEN_STACK_SIZE@l
-#endif
-#endif
-	stwu	REG(1),-16(REG(10))
-	mr	REG(1),REG(10)
-
-	/* call function */
-	mtctr	REG(4)
-	bctrl
-
-	/* restore old SP and LR then return */
-	lwz	REG(1),0(REG(1))
-	lwz	REG(0),4(REG(1))
-	mtlr	REG(0)
-	blr
-	SET_SIZE(funcall1_switching_stack)
-#endif
 	GFUNCDEF(ppc_flush_cache_line)
 	dcbf 0,REG(3)
 	sync

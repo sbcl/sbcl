@@ -547,3 +547,14 @@
         (inst stos :qword)
         DONE
         (inst ret)))))
+
+;;; Call a C function with one argument, on another stack. The arguments are that
+;;; argument, the function and the end of the stack.
+#+os-thread-stack
+(define-assembly-routine (funcall1-switching-stack (:return-style :none)) ()
+  (inst push rbp-tn)
+  (inst mov rbp-tn rsp-tn)
+  (inst mov rsp-tn rdx-tn)
+  (inst call rsi-tn)
+  (inst leave)
+  (inst ret))

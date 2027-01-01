@@ -210,6 +210,7 @@
       #+(and c-stack-is-control-stack (not (or win32 darwin))) call-into-lisp-first-time
       #+sb-thread call-alien-callback
       do-pending-interrupt
+      #+os-thread-stack funcall1-switching-stack
       #+c-stack-is-control-stack post-signal-tramp
       #+c-stack-is-control-stack arch-scrub-control-stack
       #+(and c-stack-is-control-stack sb-safepoint (not win32)) global-safepoint-tramp

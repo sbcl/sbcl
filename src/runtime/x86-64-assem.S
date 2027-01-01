@@ -53,43 +53,3 @@
 #endif
 
 #define reg_NULL %r12
-
-#ifdef LISP_FEATURE_WIN32
-#define CARG1 %rcx
-#define CARG2 %rdx
-#else
-#define CARG1 %rdi
-#define CARG2 %rsi
-#endif
-	
-#ifdef LISP_FEATURE_OS_THREAD_STACK
-        .text
-	.globl  GNAME(funcall1_switching_stack)
-	TYPE(GNAME(funcall1_switching_stack))
-	.align	align_16byte,0x90
-GNAME(funcall1_switching_stack):
-        /* The arguments are switched, funcall1_switching_stack(arg, function)
-           to avoid shuffling registers.
-        */
-        push    %rbp
-        mov     %rsp,%rbp
-
-        mov     THREAD_CONTROL_STACK_END_OFFSET(CARG1),%rsp
-
-#ifdef LISP_FEATURE_WIN32	
-	/* _chkstk() is called at some unknown points and is
-           expecting that
-	*/
-	mov 	THREAD_CONTROL_STACK_START_OFFSET(CARG1), %rax
-	movq    %rax, %gs:16
-#endif
-        call    *CARG2
-
-        mov     %rbp, %rsp
-        pop     %rbp
-        ret
-        SIZE(GNAME(funcall1_switching_stack))
-#endif
-
-
-
