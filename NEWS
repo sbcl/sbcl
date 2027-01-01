@@ -28,6 +28,8 @@ changes relative to sbcl 2.7.0:
     allocate or free code in immobile space.
   * bug fix: redefining functions in a shrinkwrapped x86-64 image no longer
     fails while other threads compile.
+  * bug fix: the compiler no longer fails on some local functions with &REST
+    arguments that are both called and passed as arguments.
 
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and

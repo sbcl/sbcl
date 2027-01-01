@@ -751,7 +751,15 @@
                                                 (%funcall ,fun ,@vars))
                                              :debug-name (lvar-fun-debug-name
                                                           (basic-combination-fun call))))
+                                      (enclose (functional-enclose fun))
                                       (new-ref (car (leaf-refs fun))))
+                                 ;; SHIM needs a closure if it is also
+                                 ;; referenced outside of local calls.
+                                 (when enclose
+                                   (push shim (enclose-funs enclose))
+                                   (setf (functional-enclose shim) enclose))
+                                 (setf (leaf-dynamic-extent shim)
+                                       (leaf-dynamic-extent fun))
                                  (substitute-leaf-if (lambda (x)
                                                        (not (eq x new-ref)))
                                                      shim fun)
