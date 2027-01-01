@@ -14,8 +14,7 @@
 (use-package :test-util)
 
 (sb-ext:finalize (list 1) (lambda ()))
-(with-test (:name (:async-unwind :specials)
-                  :skipped-on (:and :sb-safepoint :linux)) ; hangs
+(with-test (:name (:async-unwind :specials))
   (let ((*x0* nil) (*x1* nil) (*x2* nil) (*x3* nil) (*x4* nil))
     (declare (special *x0* *x1* *x2* *x3* *x4*))
     (loop repeat 10 do
@@ -112,6 +111,38 @@
                 "--eval" "(sleep 20)"
                 "--eval" "(exit :code 3 :abort t)"))))
     (assert (eql (process-exit-code process) 0))))
+
+#+(and unix sb-thread)
+(with-test (:name (:interrupt-thread :unwind :sigmask))
+  (flet ((sigmask ()
+           (let ((mask (make-array 128 :element-type '(unsigned-byte 8)
+                                       :initial-element 0)))
+             (sb-sys:with-pinned-objects (mask)
+               (sb-alien:alien-funcall
+                (sb-alien:extern-alien "pthread_sigmask"
+                                       (function sb-alien:int sb-alien:int
+                                                 sb-sys:system-area-pointer
+                                                 sb-sys:system-area-pointer))
+                0 (sb-sys:int-sap 0) (sb-sys:vector-sap mask)))
+             mask)))
+    (let* ((before (sigmask))
+           (main sb-thread:*current-thread*)
+           (interrupt (lambda ()
+                        (sb-thread:interrupt-thread
+                         main (lambda () (throw 'unwind t)))))
+           (semaphore (sb-thread:make-semaphore))
+           (thread (sb-thread:make-thread
+                    (lambda ()
+                      (sb-thread:wait-on-semaphore semaphore)
+                      (funcall interrupt)))))
+      (assert (catch 'unwind (funcall interrupt) (sleep 5) nil))
+      (assert (equalp (sigmask) before))
+      (assert (catch 'unwind
+                (sb-thread:signal-semaphore semaphore)
+                (sleep 5)
+                nil))
+      (sb-thread:join-thread thread)
+      (assert (equalp (sigmask) before)))))
 
 (with-test (:name :bug-640516
                   :skipped-on :gc-stress)

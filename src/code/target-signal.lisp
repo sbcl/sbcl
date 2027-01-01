@@ -247,24 +247,16 @@
   (%install-handler sigpipe :ignore)
   ;; Undo the effect of block_blockable_signals() from right at the top of sbcl_main()
   ;; and (if pertinent) blocking stop-for-GC somewhere thereafter.
+  #+(and unix sb-safepoint)
+  (unblock-safepoint-signals)
+  ;; The normal thing is to start with no signals blocked
+  #-(and unix sb-safepoint)
   (dx-let ((mask (make-array sizeof-sigset_t :element-type '(unsigned-byte 8)
                                              :initial-element 0)))
     (with-pinned-objects (mask)
-      #+(and unix sb-safepoint)
-      (progn
-      ;; For safepoints we unblock SIGURG (to receive interrupt-thread),
-      ;; SIGPROF (because why not), and SIGPIPE (because it's synchronous
-      ;; and not in deferrables). Everything else stays blocked.
-        (alien-funcall sigaddset (vector-sap mask) sigurg)
-        (alien-funcall sigaddset (vector-sap mask) sigprof)
-        (alien-funcall sigaddset (vector-sap mask) sigpipe)
-        (pthread-sigmask SIG_UNBLOCK mask nil))
-      ;; The normal thing is to start with no signals blocked
-      #-(and unix sb-safepoint)
-      (progn
-        (when (member :address-sanitizer *features*)
-          (alien-funcall sigaddset (vector-sap mask) sigchld))
-        (pthread-sigmask SIG_SETMASK mask nil))))
+      (when (member :address-sanitizer *features*)
+        (alien-funcall sigaddset (vector-sap mask) sigchld))
+      (pthread-sigmask SIG_SETMASK mask nil)))
   (values)))
 
 ;;;; etc.

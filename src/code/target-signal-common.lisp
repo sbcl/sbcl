@@ -119,6 +119,21 @@
                           (old (vector-sap old))
                           (t (int-sap 0))))))
 
+;;; With safepoints, a thread receives only SIGURG (for INTERRUPT-THREAD),
+;;; SIGPROF (because why not), and SIGPIPE (because it's synchronous and not
+;;; in deferrables). Everything else stays blocked, as the handlers could
+;;; run in the middle of an allocation.
+#+(and unix sb-safepoint)
+(defun unblock-safepoint-signals ()
+  (with-alien ((sigaddset (function int system-area-pointer int) :extern "sigaddset"))
+    (dx-let ((mask (make-array sizeof-sigset_t :element-type '(unsigned-byte 8)
+                                               :initial-element 0)))
+      (with-pinned-objects (mask)
+        (alien-funcall sigaddset (vector-sap mask) sigurg)
+        (alien-funcall sigaddset (vector-sap mask) sigprof)
+        (alien-funcall sigaddset (vector-sap mask) sigpipe)
+        (pthread-sigmask SIG_UNBLOCK mask nil)))))
+
 ;;; TLDR: everything about signals and NLX is dangerous.
 ;;; Despite the abudance of caution below (notably NLX-PROTECT),
 ;;; nonlocal exit through a signal handler is potentially crash-prone due to a
@@ -178,6 +193,8 @@
                            (when *unblock-deferrables-on-enabling-interrupts-p*
                              ;; This means that storms of interrupts
                              ;; doing an nlx can still run out of stack.
+                             #+(and unix sb-safepoint) (unblock-safepoint-signals)
+                             #-(and unix sb-safepoint)
                              (pthread-sigmask SIG_UNBLOCK
                                               (foreign-symbol-sap "blockable_sigset" t)
                                               nil)))

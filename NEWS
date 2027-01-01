@@ -10,6 +10,9 @@ changes relative to sbcl 2.7.0:
     faster on 32-bit x86.
   * optimization: iterating through a &REST argument, for example with DOLIST,
     LOOP or MAPC, no longer allocates the list if nothing else needs it.
+  * bug fix: building with :SB-SAFEPOINT works again on x86-64 Unix platforms.
+  * bug fix: with :SB-SAFEPOINT on Unix, a non-local exit from an interruption
+    no longer causes memory corruption or loses later interrupts.
   * bug fix: creating and freeing alien callables is now thread-safe.
   * bug fix: lowering SB-EXT:BYTES-CONSED-BETWEEN-GCS after raising it no
     longer signals a TYPE-ERROR.
