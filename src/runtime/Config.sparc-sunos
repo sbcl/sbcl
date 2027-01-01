@@ -18,7 +18,6 @@ ASFLAGS = -g -DSVR4 -Wa,-xarch=v8plus
 # parse "-e '[^f]nopie" and so gets an error in GNUmakefile.
 DISABLE_PIE=no
 
-ASSEM_SRC = sparc-assem.S
 ARCH_SRC = sparc-arch.c
 
 OS_SRC = sunos-os.c sparc-sunos-os.c

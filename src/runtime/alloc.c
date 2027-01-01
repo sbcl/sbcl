@@ -850,8 +850,7 @@ alloc_thread_struct(void* spaces, unsigned int control_stack_size) {
     INIT_THREAD_REGIONS(th);
     /* KLUDGE: x86oids always think they're in lisp code.  See the
      * comment at the bottom of
-     * interrupt.c/fake_foreign_function_call() and the lack of any
-     * access to this slot in x86{,-64}-assem.S. */
+     * interrupt.c/fake_foreign_function_call(). */
 #if defined(LISP_FEATURE_X86) || defined(LISP_FEATURE_X86_64)
     th->ffcall_active_p = 0;
 #elif !defined(LISP_FEATURE_ARM64) // uses control_stack_pointer

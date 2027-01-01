@@ -3211,11 +3211,7 @@ Legal values for OFFSET are -4, -8, -12, ..."
   (format t "#define SBCL_VERSION_STRING ~S~%"
             (sb-xc:lisp-implementation-version))
   (format t "#define CORE_MAGIC 0x~X~%" core-magic)
-  (format t "#ifndef __ASSEMBLER__~2%")
   (format t "#define LISPOBJ(x) ((lispobj)x)~2%")
-  (format t "#else /* __ASSEMBLER__ */~2%")
-  (format t "#define LISPOBJ(thing) thing~2%")
-  (format t "#endif /* __ASSEMBLER__ */~2%")
   (terpri))
 
 (defvar +c-literal-64bit+
@@ -3605,110 +3601,83 @@ do {                                                                \\
                       ((eq slot rest-slot) 1))))))
   (format t "};~%"))
 
-(defun sub-write-primitive-object (obj lang)
+(defun sub-write-primitive-object (obj)
   (let* ((name (sb-vm:primitive-object-name obj))
          (c-name (c-name (string-downcase name)))
          (slots (sb-vm:primitive-object-slots obj))
          (lowtag (or (symbol-value (sb-vm:primitive-object-lowtag obj)) 0)))
-    (ecase lang
-      (:c
-             (when (eq name 'sb-vm::thread)
-               (write-genesis-thread-h-requisites)
-               (format t "#define INIT_THREAD_REGIONS(x) \\~%")
-               (let ((tlabs (map 'list
-                                 (lambda (x) (c-name (string-downcase (second x))))
-                                 (remove-if-not (lambda (x)
-                                                  (tailwise-equal (string (second x)) "-TLAB"))
-                                                slots))))
-                 (format t "~{ gc_init_region(&x->~A)~^,\\~%~}~2%" tlabs))
-               (when (find 'sb-vm::pseudo-atomic-bits slots :key #'sb-vm:slot-name)
-                 (format t "#define HAVE_THREAD_PSEUDO_ATOMIC_BITS_SLOT 1~2%")
-                 #+(or sparc ppc ppc64) (format t "typedef char pa_bits_t[~d];~2%" sb-vm:n-word-bytes)
-                 #-(or sparc ppc ppc64) (format t "typedef lispobj pa_bits_t;~2%"))
-               (format t "extern struct thread *all_threads;~%"))
+    (when (eq name 'sb-vm::thread)
+      (write-genesis-thread-h-requisites)
+      (format t "#define INIT_THREAD_REGIONS(x) \\~%")
+      (let ((tlabs (map 'list
+                        (lambda (x) (c-name (string-downcase (second x))))
+                        (remove-if-not (lambda (x)
+                                         (tailwise-equal (string (second x)) "-TLAB"))
+                                       slots))))
+        (format t "~{ gc_init_region(&x->~A)~^,\\~%~}~2%" tlabs))
+      (when (find 'sb-vm::pseudo-atomic-bits slots :key #'sb-vm:slot-name)
+        (format t "#define HAVE_THREAD_PSEUDO_ATOMIC_BITS_SLOT 1~2%")
+        #+(or sparc ppc ppc64) (format t "typedef char pa_bits_t[~d];~2%" sb-vm:n-word-bytes)
+        #-(or sparc ppc ppc64) (format t "typedef lispobj pa_bits_t;~2%"))
+      (format t "extern struct thread *all_threads;~%"))
 
-             (output-c-primitive-obj obj)
+    (output-c-primitive-obj obj)
 
-             (when (eq name 'sb-vm::code)
-               (format t "#define CODE_SLOTS_PER_SIMPLE_FUN ~d
+    (when (eq name 'sb-vm::code)
+      (format t "#define CODE_SLOTS_PER_SIMPLE_FUN ~d
 static inline struct code* fun_code_header(struct simple_fun* fun) {
   return (struct code*)((lispobj*)fun - ((uint32_t)fun->header >> 8));
 }~%" sb-vm:code-slots-per-simple-fun)
-               (write-cast-operator 'function "simple_fun" sb-vm:fun-pointer-lowtag
-                                    *standard-output*))
+      (write-cast-operator 'function "simple_fun" sb-vm:fun-pointer-lowtag
+                           *standard-output*))
 
-             (when (eq name 'vector)
-               (output-c-primitive-obj (get-primitive-obj 'array))
-               ;; This is 'sword_t' because we formerly would call fixnum_value() which
-               ;; is a signed int, but it isn't really; except that I made all C vars
-               ;; signed to avoid comparison mismatch, and don't want to change back.
-               (format t "static inline sword_t vector_len(struct vector* v) {")
-               #+ubsan (format t "  return v->header >> ~d; }~%"
-                                     (+ 32 sb-vm:n-fixnum-tag-bits))
-               #-ubsan (format t "  return v->length_ >> ~d; }~%"
-                                     sb-vm:n-fixnum-tag-bits))
-             (when (eq name 'weak-pointer)
-               (write-weak-pointer-manipulators))
-             (when (eq name 'sb-vm::sap)
-               (write-sap-initializer))
-             (when (member name '(cons vector symbol fdefn instance))
-               (write-cast-operator name c-name lowtag *standard-output*))
-             (when (eq name 'vector)
-               (write-vector-sap-helpers)))
-
-      (:asm
-             (dovector (slot slots)
-               (format t "#define ~A_~A_OFFSET ~D~%"
-                       (c-symbol-name name)
-                       (c-symbol-name (sb-vm:slot-name slot))
-                       (- (* (sb-vm:slot-offset slot) sb-vm:n-word-bytes) lowtag)))
-             (format t "#define ~A_SIZE ~d~%"
-                     (string-upcase c-name) (sb-vm:primitive-object-length obj)))
-
-      (:language-agnostic
-       (when (eq name 'sb-vm::thread)
-         (dovector (x sb-vm::+thread-header-slot-names+)
-           (let ((s (package-symbolicate "SB-VM" "THREAD-" x "-SLOT")))
-             (format t "#define ~a ~d~%" (c-name (string s)) (symbol-value s))))
-         (terpri))))
+    (when (eq name 'vector)
+      (output-c-primitive-obj (get-primitive-obj 'array))
+      ;; This is 'sword_t' because we formerly would call fixnum_value() which
+      ;; is a signed int, but it isn't really; except that I made all C vars
+      ;; signed to avoid comparison mismatch, and don't want to change back.
+      (format t "static inline sword_t vector_len(struct vector* v) {")
+      #+ubsan (format t "  return v->header >> ~d; }~%"
+                            (+ 32 sb-vm:n-fixnum-tag-bits))
+      #-ubsan (format t "  return v->length_ >> ~d; }~%"
+                            sb-vm:n-fixnum-tag-bits))
+    (when (eq name 'weak-pointer)
+      (write-weak-pointer-manipulators))
+    (when (eq name 'sb-vm::sap)
+      (write-sap-initializer))
+    (when (member name '(cons vector symbol fdefn instance))
+      (write-cast-operator name c-name lowtag *standard-output*))
+    (when (eq name 'vector)
+      (write-vector-sap-helpers))
     (case name
       ('symbol
-       (sub-write-primitive-object (get-primitive-obj 'fdefn) lang)
-       (sub-write-primitive-object (get-primitive-obj 'binding) lang)
-       (when (eq lang :c)
-         (format t "#define SYMBOL_HASH_MASK 0x~X~A~%"
-                 (sb-vm::symhash-xor-constant sb-ext:most-positive-word)
-                 +c-literal-64bit+)
-         (format t "#include ~S~%"
-                 (namestring (merge-pathnames "symbol-tls.inc" (lispobj-dot-h))))))
+       (sub-write-primitive-object (get-primitive-obj 'fdefn))
+       (sub-write-primitive-object (get-primitive-obj 'binding))
+       (format t "#define SYMBOL_HASH_MASK 0x~X~A~%"
+               (sb-vm::symhash-xor-constant sb-ext:most-positive-word)
+               +c-literal-64bit+)
+       (format t "#include ~S~%"
+               (namestring (merge-pathnames "symbol-tls.inc" (lispobj-dot-h)))))
       (sb-vm::unwind-block
-       (sub-write-primitive-object (get-primitive-obj 'catch-block) lang))
+       (sub-write-primitive-object (get-primitive-obj 'catch-block)))
       (sb-kernel:closure
-       (sub-write-primitive-object (get-primitive-obj 'simple-fun) lang)
-       (sub-write-primitive-object (get-primitive-obj 'code) lang))
+       (sub-write-primitive-object (get-primitive-obj 'simple-fun))
+       (sub-write-primitive-object (get-primitive-obj 'code)))
       (instance
-       (sub-write-primitive-object (get-primitive-obj 'funcallable-instance) lang)
-       (when (eq lang :c)
-         (write-wired-layout-ids *standard-output*)
-         (write-structure-type (layout-info (find-layout 'layout)) *standard-output*
-                               "layout")
-         (write-cast-operator 'layout "layout" sb-vm:instance-pointer-lowtag
-                              *standard-output*)
-         (format t "#include ~S~%"
-                 (namestring (merge-pathnames "instance.inc" (lispobj-dot-h)))))))))
+       (sub-write-primitive-object (get-primitive-obj 'funcallable-instance))
+       (write-wired-layout-ids *standard-output*)
+       (write-structure-type (layout-info (find-layout 'layout)) *standard-output*
+                             "layout")
+       (write-cast-operator 'layout "layout" sb-vm:instance-pointer-lowtag
+                            *standard-output*)
+       (format t "#include ~S~%"
+               (namestring (merge-pathnames "instance.inc" (lispobj-dot-h))))))))
 
 (defvar included-lispobj-h)
 (defun write-primitive-object (obj *standard-output*)
-  (sub-write-primitive-object obj :language-agnostic)
-  (format t "#ifdef __ASSEMBLER__~2%")
-  (format t "/* These offsets are SLOT-OFFSET * N-WORD-BYTES - LOWTAG~%")
-  (format t " * so they work directly on tagged addresses. */~2%")
-  (sub-write-primitive-object obj :asm)
-  (format t "~%#else /* __ASSEMBLER__ */~2%")
   (format t "#include ~S~%" (lispobj-dot-h))
   (setq included-lispobj-h t)
-  (sub-write-primitive-object obj :c)
-  (format t "~%#endif /* __ASSEMBLER__ */~%"))
+  (sub-write-primitive-object obj))
 
 (defun write-hash-table-flag-extractors ()
   ;; 'flags' is a packed integer.
@@ -3782,12 +3751,11 @@ static inline int hashtable_weakness(struct hash_table* ht) { return ht->uw_flag
   (aver *static*)
   #+x86-64
   (progn
-    (format stream "#ifndef __ASSEMBLER__~%#include ~S~%struct static_trailer_constants {~%"
+    (format stream "#include ~S~%struct static_trailer_constants {~%"
             (lispobj-dot-h))
     (dovector (x sb-vm::+static-space-trailer-constants+)
       (format stream "  uword_t ~A;~%" (c-name (string-downcase x))))
-    (format stream "};~%#endif~%")
-    (format stream "#define NIL_CARDTABLE_DISP $0x~x~%" sb-vm::nil-cardtable-disp))
+    (format stream "};~%"))
   (flet ((cdef (name value)
            (format stream "#define ~A LISPOBJ(~A)~%" name
                    (or #-relocatable-static-space (format nil "0x~X" value)

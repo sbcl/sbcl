@@ -9,11 +9,7 @@
  * files for more information.
  */
 
-#ifdef __ASSEMBLER__
-#define REG(num) x##num
-#else
 #define REG(num) num
-#endif
 
 #define NREGS (32)
 

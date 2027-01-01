@@ -12,7 +12,6 @@
 LINKFLAGS += -dynamic -export-dynamic
 CFLAGS += -g -Wall -O2
 
-ASSEM_SRC = ppc-assem.S
 ARCH_SRC = ppc-arch.c
 
 OS_SRC = bsd-os.c ppc-bsd-os.c

@@ -12,17 +12,13 @@
 #ifndef _INCLUDED_GLOBALS_H_
 #define _INCLUDED_GLOBALS_H_
 
-#ifndef __ASSEMBLER__
-# include <stdbool.h>
-# include <sys/types.h>
-# include <unistd.h>
-# include "runtime.h"
-# include "os.h"
-#endif
+#include <stdbool.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include "runtime.h"
+#include "os.h"
 
 #include "genesis/sbcl.h"
-
-#ifndef __ASSEMBLER__
 
 struct lisp_startup_options {
     char noinform; // read from Lisp by (at least) src/code/cold-init
@@ -148,7 +144,5 @@ extern lispobj* tlsf_mem_start; // meaningful only if immobile space
 extern lispobj lisp_package_vector;
 
 extern bool allocate_hardwired_spaces(bool);
-
-#endif /* __ASSEMBLER__ */
 
 #endif /* _INCLUDED_GLOBALS_H_ */

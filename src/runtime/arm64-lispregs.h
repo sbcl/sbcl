@@ -12,11 +12,7 @@
 
 #define NREGS (32)
 
-#ifdef __ASSEMBLER__
-#    define REG(num) x##num
-#else
-#    define REG(num) (num)
-#endif
+#define REG(num) (num)
 
 #define reg_NL0          REG(0)
 #define reg_NL1          REG(1)

@@ -30,7 +30,7 @@
                   (inst lsl ndescr words (- word-shift n-fixnum-tag-bits))
                   (inst add ndescr ndescr (* (1+ vector-data-offset) n-word-bytes))
                   (inst and ndescr ndescr (bic-mask lowtag-mask)) ; double-word align
-                  (move lra-save lr) ;; The call to alloc_tramp will overwrite LR
+                  (move lra-save lr) ;; The call to ALLOC-TRAMP will overwrite LR
                   (allocation nil ndescr other-pointer-lowtag result
                               :flag-tn pa-flag :systemp ,sys)
 

@@ -44,8 +44,7 @@ include genesis/Makefile.features
 # are appropriate for particular setups (OS, ARCH, whatever). Make a
 # Config-foo file for setup foo, then arrange for Config to be a
 # symlink to Config-foo.
-# Commonly used variables in Config are: ARCH_SRC, ASSEM_SRC, GC_SRC,
-# OS_SRC, OS_LIBS
+# Commonly used variables in Config are: ARCH_SRC, GC_SRC, OS_SRC, OS_LIBS
 DISABLE_PIE=yes
 include Config
 
@@ -88,9 +87,7 @@ endif
 
 C_SRC = $(COMMON_SRC) ${ARCH_SRC} ${OS_SRC} ${GC_SRC}
 
-SRCS = $(C_SRC) ${ASSEM_SRC}
-
-OBJS = $(C_SRC:.c=.o) $(ASSEM_SRC:.S=.o) ../../tlsf-bsd/tlsf/tlsf.o
+OBJS = $(C_SRC:.c=.o) ../../tlsf-bsd/tlsf/tlsf.o
 
 LIBS = ${OS_LIBS} $(LDLIBS) -lm
 
@@ -141,8 +138,6 @@ libsbcl.so: $(PIC_OBJS)
 # can't define it here because then it conflicts if you have it in both places.
 %.pic.o: %.c
 	$(CC) -fPIC -c $(CPPFLAGS) $(filter-out -fno-pie,$(CFLAGS)) $< -o $@
-%.pic.o: %.S # (-fPIC doesn't affect hand-written assembly source)
-	$(CC) -c $(CPPFLAGS) $(CFLAGS) $< -o $@ -DLIBSBCL
 
 SHRINKWRAP_DEPS = ../../output/sbcl.core ../../tools-for-build/elftool.lisp
 shrinkwrap-sbcl.s shrinkwrap-sbcl-core.o: $(SHRINKWRAP_DEPS)
@@ -196,8 +191,8 @@ sbcl.mk: Config
 # ...but it's still nice to have it done by default.
 HEADERS=$(wildcard *.h genesis/*.h)
 INC=$(wildcard *.inc)
-TAGS tags: $(SRCS) $(HEADERS) $(INC)
-	@etags --language=c $(SRCS) $(HEADERS) $(INC) || true
+TAGS tags: $(C_SRC) $(HEADERS) $(INC)
+	@etags --language=c $(C_SRC) $(HEADERS) $(INC) || true
 
 clean:
 	-rm -f *.[do] ../../tlsf-bsd/tlsf/tlsf.o $(TARGET) *.tmp libsbcl.a \
@@ -208,13 +203,8 @@ clean:
 	sed 's,\($*\)\.o[ :]*,\1.o $@ : ,g' < $@.tmp > $@; \
 	rm -f $@.tmp
 
-%.d: %.S
-	@$(CC) $(DEPEND_FLAGS) $(CPPFLAGS) $< > $@.tmp; \
-	sed 's,\($*\)\.o[ :]*,\1.o $@ : ,g' < $@.tmp > $@; \
-	rm -f $@.tmp
-
 # By including those files, we cause GNU make to automatically re-make
 # all dependencies of the .c file if necessary.
 ifneq ($(MAKECMDGOALS),clean)
--include $(C_SRC:.c=.d) $(ASSEM_SRC:.S=.d)
+-include $(C_SRC:.c=.d)
 endif

@@ -1,8 +1,4 @@
-#ifdef __ASSEMBLER__
-#define REG(num) $ ## num
-#else
 #define REG(num) num
-#endif
 
 #define NREGS   (32)
 

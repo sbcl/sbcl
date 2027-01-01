@@ -15,7 +15,6 @@
 #define DEFAULT_CONTROL_STACK_SIZE (2*1024*1024)
 #endif
 
-#if !defined(__ASSEMBLER__)
 #include <sys/types.h>
 #include <stdbool.h>
 #include <unistd.h>
@@ -432,6 +431,5 @@ extern void
 protect_alien_stack_guard_page(int protect_p, struct thread *thread);
 extern void
 protect_alien_stack_return_guard_page(int protect_p, struct thread *thread);
-#endif /* !__ASSEMBLER__ */
 
 #endif /* _INCLUDE_THREAD_H_ */

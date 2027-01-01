@@ -20,11 +20,7 @@
  * (excludes stuff like segment registers) */
 #define NREGS   (16)
 
-#ifdef __ASSEMBLER__
-#define REG(num) $ ## num
-#else
 #define REG(num) num
-#endif
 
 #define reg_RAX REG( 0)
 #define reg_RCX REG( 1)

@@ -12,20 +12,10 @@
 
 #define NREGS (32)
 
-#ifdef __ASSEMBLER__
-#define GREG(num) %g##num
-#define OREG(num) %o##num
-#define LREG(num) %l##num
-#define IREG(num) %i##num
-
-#else
-
 #define GREG(num) (num)
 #define OREG(num) ((num)+8)
 #define LREG(num) ((num)+16)
 #define IREG(num) ((num)+24)
-
-#endif
 
 #define reg_ZERO        GREG(0)
 #define reg_THREAD      GREG(1)

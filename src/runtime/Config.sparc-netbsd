@@ -13,7 +13,6 @@ CC = gcc
 CFLAGS += -g -Wall
 LINKFLAGS += -export-dynamic
 
-ASSEM_SRC = sparc-assem.S
 ARCH_SRC = sparc-arch.c
 
 OS_SRC = bsd-os.c sparc-bsd-os.c

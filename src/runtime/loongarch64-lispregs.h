@@ -9,11 +9,7 @@
  * files for more information.
  */
 
-#ifdef LANGUAGE_ASSEMBLY
-#define REG(num) $ ## num
-#else
 #define REG(num) num
-#endif
 
 #define NREGS (32)
 

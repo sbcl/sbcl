@@ -33,7 +33,6 @@ ifdef LISP_FEATURE_SB_CORE_COMPRESSION
   OS_LIBS += -lzstd
 endif
 
-ASSEM_SRC = ppc-assem.S
 ARCH_SRC = ppc-arch.c
 
 GC_SRC = fullcgc.c gencgc.c traceroot.c
