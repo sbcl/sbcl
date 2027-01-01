@@ -648,7 +648,7 @@ has written, having proved that it is unreachable."))
       (unless found (push res *undefined-warnings*))
       (multiple-value-bind (context old)
           (find-error-context (list name) (undefined-warning-warnings res))
-        (unless old
+        (unless (or old (and found (not context)))
           (when (or (not *undefined-warning-limit*)
                     (< (undefined-warning-count res) *undefined-warning-limit*))
             (push context (undefined-warning-warnings res)))

@@ -24,6 +24,8 @@ changes relative to sbcl 2.7.0:
     no longer crashes on ppc, ppc64, mips, sparc and loongarch.
   * bug fix: CAS on SAP references to bytes, halfwords, SAPs and Lisp objects
     no longer uses instructions that 32-bit ppc lacks.
+  * bug fix: one use of an undefined type no longer gets the compiler to warn
+    about it several times.
   * bug fix: WITH-ALIEN on ppc64 no longer allocates eight times more stack space
     than it actually needs.
   * bug fix: SB-ROTATE-BYTE:ROTATE-BYTE returns the right value for a fixnum
