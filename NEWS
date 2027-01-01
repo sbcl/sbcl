@@ -22,6 +22,8 @@ changes relative to sbcl 2.7.0:
     it.
   * bug fix: invoking the CONTINUE restart after VALUES-LIST got a dotted list
     no longer crashes on ppc, ppc64, mips, sparc and loongarch.
+  * bug fix: CAS on SAP references to bytes, halfwords, SAPs and Lisp objects
+    no longer uses instructions that 32-bit ppc lacks.
   * bug fix: WITH-ALIEN on ppc64 no longer allocates eight times more stack space
     than it actually needs.
   * bug fix: SB-ROTATE-BYTE:ROTATE-BYTE returns the right value for a fixnum

@@ -639,8 +639,7 @@
       (format t "Double-width compare-and-swap NOT TESTED~%")))
 
 (test-util:with-test (:name :cas-sap-ref-smoke-test
-                      :skipped-on (not :sb-thread)
-                      :broken-on :ppc)
+                      :skipped-on (not :sb-thread))
   (let ((data (make-array 1 :element-type 'sb-vm:word)))
     (sb-sys:with-pinned-objects (data)
       (let ((sap (sb-sys:vector-sap data)))
@@ -686,6 +685,28 @@
         (let ((old (cas (sap-ref-lispobj sap 0) nil t)))
           (assert (eq old nil))
           (assert (eq (sap-ref-lispobj sap 0) t)))))))
+
+(test-util:with-test (:name :cas-sap-ref-within-word
+                      :skipped-on (or :interpreter
+                                      (not (or :arm64 :ppc :ppc64 :x86 :x86-64))))
+  (macrolet ((test (ref bytes new)
+               `(loop for offset from 0 below 8 by ,bytes
+                      do (let ((data (make-array 8 :element-type '(unsigned-byte 8)
+                                                   :initial-contents '(1 2 3 4 5 6 7 8))))
+                           (sb-sys:with-pinned-objects (data)
+                             (let* ((sap (sb-sys:vector-sap data))
+                                    (old (,ref sap offset))
+                                    (expected (copy-seq data)))
+                               (assert (eql (cas (,ref sap offset) (1+ old) ,new) old))
+                               (assert (equalp data expected))
+                               (assert (eql (cas (,ref sap offset) old ,new) old))
+                               (assert (eql (,ref sap offset) ,new))
+                               (loop for i below 8
+                                     unless (< (1- offset) i (+ offset ,bytes))
+                                       do (assert (eql (aref data i)
+                                                       (aref expected i))))))))))
+    (test sb-sys:sap-ref-8 1 #xfb)
+    (test sb-sys:sap-ref-16 2 #xfafb)))
 
 (test-util:with-test (:name :cas-sb16
                       :skipped-on (or :interpreter

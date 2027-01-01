@@ -128,24 +128,61 @@
   (:generator 1
     (inst sub res ptr1 ptr2)))
 
+;;; 32-bit PowerPC before POWER8 has no byte or halfword load-and-reserve,
+;;; so operate on the containing word.
+#-64-bit
+(defmacro define-small-cas-sap-ref (name ref-name type bytes)
+  `(define-vop (,name)
+     (:translate (cas ,ref-name))
+     (:args (oldval :scs (unsigned-reg))
+            (newval :scs (unsigned-reg))
+            (sap :scs (sap-reg))
+            (offset :scs (signed-reg)))
+     (:arg-types ,type ,type system-area-pointer signed-num)
+     (:results (result :scs (unsigned-reg) :from :load))
+     (:result-types ,type)
+     (:temporary (:scs (non-descriptor-reg)) word)
+     (:temporary (:scs (non-descriptor-reg)) index)
+     (:temporary (:scs (non-descriptor-reg)) shift)
+     (:temporary (:scs (non-descriptor-reg)) diff)
+     (:generator 10
+       (aver (/= (tn-offset sap) 0))
+       (inst add index sap offset)
+       (inst andi. shift index 3)
+       (inst sub index offset shift)
+       (inst xori shift shift ,(- 4 bytes))
+       (inst slwi shift shift 3)
+       (inst xor diff oldval newval)
+       (inst slw diff diff shift)
+       (inst sync)
+       LOOP
+       (inst lwarx word sap index)
+       (inst srw result word shift)
+       (inst clrlwi result result ,(- 32 (* 8 bytes)))
+       (inst cmpw result oldval)
+       (inst bne EXIT)
+       (inst xor word word diff)
+       (inst stwcx. word sap index)
+       (inst bne LOOP)
+       EXIT
+       (inst isync))))
+
 ;;;; mumble-SYSTEM-REF and mumble-SYSTEM-SET
 (macrolet ((def-system-ref-and-set
                (ref-name set-name sc type size &optional signed)
              `(progn
-                ;; smaller-than-word atomics are not necessarily implemented in hardware.
-                ;; I found something about it regarding C compiler intrinsics:
-                ;; "__lqarx, __lharx, and __lbarx is valid only when -qarch is set to target POWER8 processors."
-                ;; https://www.ibm.com/docs/en/xl-c-aix/13.1.0?topic=functions-lqarx-ldarx-lwarx-lharx-lbarx
-                ;; and in fact they're not present on gcc110.fsffrance.org
-                ;; You're supposed to use lwarx, stwcx. in those cases,
-                ;; which I don't feel like doing.
+                ;; Byte and halfword load-and-reserve need POWER8.
                 ,@(when (implements-cas-sap-ref ref-name)
+                   (if (and #+64-bit nil (member size '(:byte :short)))
+                    `((define-small-cas-sap-ref ,(symbolicate "CAS-" ref-name)
+                        ,ref-name ,type ,(if (eq size :byte) 1 2)))
                     (multiple-value-bind (load store)
                         (ecase size
                           (:byte  (values 'lbarx 'stbcx.))
                           (:short (values 'lharx 'sthcx.))
                           (:word  (values 'lwarx 'stwcx.))
-                          (:long  (values 'ldarx 'stdcx.)))
+                          (:long  (values #-64-bit 'lwarx #+64-bit 'ldarx
+                                          #-64-bit 'stwcx. #+64-bit 'stdcx.)))
                       `((define-vop (,(symbolicate "CAS-" ref-name))
                           (:translate (cas ,ref-name))
                           (:args (oldval :scs (,sc))
@@ -170,7 +207,7 @@
                            (inst ,store newval sap offset)
                            (inst bne LOOP)
                            EXIT
-                           (inst isync))))))
+                           (inst isync)))))))
                 (define-vop (,ref-name)
                      (:translate ,ref-name)
                      (:args (sap :scs (sap-reg)) (offset :scs (signed-reg)))
