@@ -480,7 +480,6 @@
 (compile 'code-iterator)
 
 (with-test (:name :code-iteration-fast
-                  :broken-on :mark-region-gc
                   :skipped-on :gc-stress)
   (sb-int:binding* (((slow-n slow-bytes) (code-iterator :slow))
                     ((fast-n fast-bytes) (code-iterator :fast)))

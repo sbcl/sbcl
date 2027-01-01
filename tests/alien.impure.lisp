@@ -257,8 +257,7 @@
     (loop repeat 1024
           do (try-to-leak-alien-stack t))))
 
-(with-test (:name (define-alien-type struct :redefinition :bug-431)
-                  :fails-on :interpreter)
+(with-test (:name (define-alien-type struct :redefinition :bug-431))
   (eval '(progn
           (define-alien-type nil (struct mystruct (myshort short) (mychar char)))
           (with-alien ((myst (struct mystruct)))
@@ -292,8 +291,7 @@
   foo)
 
 (with-test (:name :bug-316325
-                  :fails-on (or (not (or :arm64 :x86 :x86-64))
-                                :interpreter))
+                  :fails-on (not (or :arm64 :x86 :x86-64)))
   ;; This test works by defining a callback function that provides an
   ;; identity transform over a full-width machine word, then calling
   ;; it as if it returned a narrower type and checking to see if any
@@ -549,8 +547,7 @@
 
 (define-alien-variable internal-errors-enabled int)
 
-(with-test (:name :direct-and-indirect-deref
-                  :fails-on :interpreter)
+(with-test (:name :direct-and-indirect-deref)
   (let ((fun (checked-compile
               `(lambda (x y b)
                  (declare (optimize speed (safety 0)))

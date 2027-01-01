@@ -4544,8 +4544,7 @@
 ;;; Another thread entering the function being stepped into, and
 ;;; stepping code of its own, leaves the stepping alone.
 (with-test (:name (:step :threads)
-            :skipped-on (or (not :sb-thread)
-                            (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64))))
+            :skipped-on (not :sb-thread))
   (let* ((main sb-thread:*current-thread*)
          (start (sb-thread:make-semaphore))
          (done (sb-thread:make-semaphore))

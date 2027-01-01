@@ -1,5 +1,4 @@
-(with-test (:name :bug-981106
-            :broken-on :freebsd)
+(with-test (:name :bug-981106)
   (gc :full t)
   (assert (eq :ok
                (handler-case

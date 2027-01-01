@@ -76,7 +76,7 @@
 ;;;
 ;;; (And I don't know much about math, but I don't think that's how percentages work)
 ;;;
-;;; I don't remember what the problem is with PPC.
+;;; On PPC the frame is too large for 16-bit offsets, and ARM runs out of heap.
 (with-test (:name :no-list-on-large-object-pages
             :skipped-on (:or :mips :ppc :ppc64 :arm))
   (let* ((fun (checked-compile
