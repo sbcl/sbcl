@@ -1452,8 +1452,7 @@
    "   source: (STEP-TEST-CALLEE X)"
    "0]"))
 
-(with-test (:name (:debugger :step-into*-enters-callee)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:debugger :step-into*-enters-callee))
   (test-debugger
    "ll #'step-test-caller
     br #.(progn (setq *ok-p* t) :start)"
@@ -1670,8 +1669,7 @@
   (step*-mv-callee)
   t)
 
-(with-test (:name (:debugger :step*-multiple-values)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:debugger :step*-multiple-values))
   (test-debugger
    "step* 1
     si
@@ -1725,8 +1723,7 @@
   (declare (optimize debug))
   (step*-stack-args-callee 1 2 3 4 5 6 7 8))
 
-(with-test (:name (:debugger :step*-stack-args)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:debugger :step*-stack-args))
   (test-debugger
    "step* 1
     si
@@ -1750,7 +1747,7 @@
     (add-one x)))
 
 (with-test (:name (:debugger :step*-local-function)
-            :skipped-on (not (or :arm64 :x86-64 :ppc64)))
+            :skipped-on (not (or :arm64 :x86 :x86-64 :ppc64)))
   (test-debugger
    "step* 1
     si
@@ -1838,8 +1835,7 @@
           (push (sb-di:code-location-kind loc) kinds))))
     (assert (member :known-return kinds))))
 
-(with-test (:name (:debugger :known-return-var)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:debugger :known-return-var))
   ;; With V live across the local call, the stop after (BUMP V)
   ;; returns must read V from its save location: the location has the
   ;; :KNOWN-RETURN kind, and evaluating V there yields the value it
@@ -1909,8 +1905,7 @@
 ;;; spoken by a *STEPPER-HOOK* consumer: one STEP-FORM-CONDITION per
 ;;; stepped form, a STEP-VALUES-CONDITION when a stepped over call
 ;;; returns, and a STEP-FINISHED-CONDITION at the end.
-(with-test (:name (:debugger :step-protocol)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:debugger :step-protocol))
   ;; The earlier tests leave their breakpoints on these functions.
   (dolist (info sb-debug::*breakpoints*)
     (sb-di:delete-breakpoint (sb-debug::breakpoint-info-breakpoint info)))
@@ -1959,8 +1954,7 @@
              (if (zerop x) nil (my-evenp (1- x)))))
     (my-evenp n)))
 
-(with-test (:name (:debugger :step*-mutual-recursion)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:debugger :step*-mutual-recursion))
   (test-debugger
    "step* 1
     si
@@ -2021,7 +2015,7 @@
     (multiple-value-call #'+ (compute x))))
 
 (with-test (:name (:debugger :step*-combined)
-            :skipped-on (not (or :arm64 :x86-64)))
+            :skipped-on (not (or :arm64 :x86 :x86-64)))
   (test-debugger
    "step* 1
     si
@@ -2173,8 +2167,7 @@
   (declare (optimize debug))
   (list (step-out-inner x) x))
 
-(with-test (:name (:debugger :step-out*)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:debugger :step-out*))
   (test-debugger
    "step* 1
     si
@@ -2314,8 +2307,7 @@
 (defun step-test-tail-calls (x)
   (step-test-tail-called x))
 
-(with-test (:name (:debugger :step-tail-calls)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:debugger :step-tail-calls))
   (test-debugger
    "ll #'step-test-tail-calls
     br #.(progn (setq *ok-p* t) :start)"
@@ -4544,8 +4536,7 @@
     (:values "(STEP-INTO-CALLER)" (((1))))))
 
 ;;; The values of a tail call are reported after stepping into it.
-(with-test (:name (:step :into-tail-call)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:step :into-tail-call))
   (assert (equal (step-into-events) *step-into-events*)))
 
 (defun step-into-other ()
@@ -4620,8 +4611,7 @@
 
 ;;; Stepping goes on where a throw out of the call stepped over lands,
 ;;; and not in the next call at the address of the frame thrown out of.
-(with-test (:name (:step :throw)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:step :throw))
   (let* ((events (list '()))
          (sb-ext:*stepper-hook*
            (step-events-hook events "(STEP-THROW-CALLER)" "(STEP-THROW-CALLEE :THROW)")))
@@ -4634,8 +4624,7 @@
                      (:values "(STEP-THROW-CALLEE NIL)" ((:leaf)))
                      (:values "(STEP-THROW-CALLER)" ((:thrown (:leaf)))))))))
 
-(with-test (:name (:step :handled-error)
-            :skipped-on (not (or :arm :arm64 :loongarch64 :mips :ppc64 :riscv :sparc :x86-64)))
+(with-test (:name (:step :handled-error))
   (let* ((events (list '()))
          (sb-ext:*stepper-hook*
            (step-events-hook events "(STEP-ERROR-CALLER)" "(STEP-THROW-CALLEE :ERROR)")))
