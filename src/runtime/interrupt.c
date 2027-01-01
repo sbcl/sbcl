@@ -1744,6 +1744,11 @@ low_level_handle_now_handler(int signal, siginfo_t *info, void *void_context)
     } else if (in_lisp_thread && ll_signal_is_for_lisp(signal, context)) {
         interrupt_low_level_handlers[signal](signal, info, context);
     }
+#ifdef LISP_FEATURE_SB_SAFEPOINT
+    else if (signal == SIGURG) { // the only asynchronous signal here
+        resignal_to_lisp_thread(signal, context);
+    }
+#endif
 #if defined LISP_FEATURE_DARWIN && defined LISP_FEATURE_SB_THREAD
     else if (signal == SIG_STOP_FOR_GC && pthread_getspecific(ignore_stop_for_gc)) {
         /* Clearing stop-for-GC on macOS seems to require that the signal
