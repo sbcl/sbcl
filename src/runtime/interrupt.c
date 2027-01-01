@@ -936,8 +936,17 @@ interrupt_internal_error(os_context_t *context, bool continuable)
              continuable ? LISP_T : NIL);
 
     undo_fake_foreign_function_call(context); /* blocks signals again */
-    if (continuable)
+    if (continuable) {
+#if defined LISP_FEATURE_X86 || defined LISP_FEATURE_X86_64 || defined LISP_FEATURE_ARM64
+        /* A restart may have moved the PC, so this looks at what is
+         * there now. */
         arch_skip_instruction(context);
+#else
+        /* Also skip the error code and arguments after the trap. */
+        set_os_context_pc(context, (uword_t)arch_internal_error_arguments(context));
+        skip_internal_error(context);
+#endif
+    }
 }
 
 bool interrupt_handler_pending_p(void)

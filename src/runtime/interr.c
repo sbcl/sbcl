@@ -256,7 +256,7 @@ void skip_internal_error (os_context_t *context) {
     int nbytes = 0;
     while (nargs--) read_var_integer(ptr, &nbytes);
     ptr += nbytes;
-#ifdef LISP_FEATURE_ARM64
+#if !defined LISP_FEATURE_X86 && !defined LISP_FEATURE_X86_64
     ptr=PTR_ALIGN_UP(ptr, 4);
 #endif
     set_os_context_pc(context, (os_context_register_t)ptr);
