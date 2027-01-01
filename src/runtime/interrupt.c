@@ -1347,36 +1347,36 @@ interrupt_handle_now_handler(int signal, siginfo_t *info, void *void_context)
 }
 #endif
 
-/* manipulate the signal context and stack such that when the handler
- * returns, it will call function instead of whatever it was doing
- * previously
- */
-
-#if (defined(LISP_FEATURE_X86) || defined(LISP_FEATURE_X86_64))
-extern os_context_register_t *os_context_flags_addr(os_context_t *context);
-#endif
-
-extern lispobj call_into_lisp(lispobj fun, lispobj *args, int nargs);
-extern void post_signal_tramp(void);
-extern void call_into_lisp_tramp(void);
-
+#ifdef LISP_FEATURE_C_STACK_IS_CONTROL_STACK
+/* Make the interrupted code continue as if it had called an assembly routine
+ * that has already made its frame. The routine finds ARG below that. */
 void
-arrange_return_to_c_function(os_context_t *context,
-                             call_into_lisp_lookalike funptr,
-                             lispobj function)
+arrange_return_to_asm_routine(os_context_t *context, uword_t routine, lispobj arg)
 {
 #if HAVE_GC_STW_SIGNAL
     check_gc_signals_unblocked_or_lose(os_context_sigmask_addr(context));
 #endif
-#if !(defined(LISP_FEATURE_X86) || defined(LISP_FEATURE_X86_64))
-    void * fun=native_pointer(function);
-    void *code = &(((struct simple_fun *) fun)->insts);
+    lispobj *sp = (lispobj*)*os_context_register_addr(context, reg_SP);
+    *--sp = os_context_pc(context);
+    *--sp = *os_context_register_addr(context, reg_FP);
+    *os_context_register_addr(context, reg_FP) = (os_context_register_t)sp;
+    *--sp = arg;
+#if defined LISP_FEATURE_X86 && defined __NetBSD__
+    *os_context_register_addr(context, reg_UESP) = (os_context_register_t)sp;
+#else
+    *os_context_register_addr(context, reg_SP) = (os_context_register_t)sp;
+#endif
+    set_os_context_pc(context, routine);
+}
 #endif
 
-    /* Build a stack frame showing `interrupted' so that the
-     * user's backtrace makes (as much) sense (as usual) */
-
-    /* fp state is saved and restored by call_into_lisp */
+/* manipulate the signal context and stack such that when the handler
+ * returns, it will call function instead of whatever it was doing
+ * previously
+ */
+void
+arrange_return_to_lisp_function(os_context_t *context, lispobj function)
+{
     /* FIXME: errno is not restored, but since current uses of this
      * function only call Lisp code that signals an error, it's not
      * much of a problem. In other words, running out of the control
@@ -1384,151 +1384,24 @@ arrange_return_to_c_function(os_context_t *context,
      * something fails during signalling or in the handler. But I
      * can't see what can go wrong as long as there is no CONTINUE
      * like restart on them. */
-#ifdef LISP_FEATURE_X86
-    /* Suppose the existence of some function that saved all
-     * registers, called call_into_lisp, then restored GP registers and
-     * returned.  It would look something like this:
-
-     push   ebp
-     mov    ebp esp
-     pushfl
-     pushal
-     push   $0
-     push   $0
-     pushl  {address of function to call}
-     call   0x8058db0 <call_into_lisp>
-     addl   $12,%esp
-     popal
-     popfl
-     leave
-     ret
-
-     * What we do here is set up the stack that call_into_lisp would
-     * expect to see if it had been called by this code, and frob the
-     * signal context so that signal return goes directly to call_into_lisp,
-     * and when that function (and the lisp function it invoked) returns,
-     * it returns to the second half of this imaginary function which
-     * restores all registers and returns to C
-
-     * For this to work, the latter part of the imaginary function
-     * must obviously exist in reality.  That would be post_signal_tramp
-     */
-
-#ifndef LISP_FEATURE_DARWIN
-    uint32_t *sp=(uint32_t *)*os_context_register_addr(context,reg_ESP);
-#endif
-
-#if defined(LISP_FEATURE_DARWIN)
-    uint32_t *register_save_area = (uint32_t *)os_allocate(0x40);
-
-    /* 1. allocate (malloc/mmap) register_save_block
-     * 2. copy register state into register_save_block
-     * 3. put a pointer to register_save_block in a register in the context
-     * 4. set the context's EIP to point to a trampoline which:
-     *    a. builds the fake stack frame from the block
-     *    b. frees the block
-     *    c. calls the function
-     */
-
-    *register_save_area = os_context_pc(context);
-    *(register_save_area + 1) = function;
-    *(register_save_area + 2) = *os_context_register_addr(context,reg_EDI);
-    *(register_save_area + 3) = *os_context_register_addr(context,reg_ESI);
-    *(register_save_area + 4) = *os_context_register_addr(context,reg_EDX);
-    *(register_save_area + 5) = *os_context_register_addr(context,reg_ECX);
-    *(register_save_area + 6) = *os_context_register_addr(context,reg_EBX);
-    *(register_save_area + 7) = *os_context_register_addr(context,reg_EAX);
-    *(register_save_area + 8) = *os_context_flags_addr(context);
-
-    set_os_context_pc(context, (os_context_register_t) funptr);
-    *os_context_register_addr(context,reg_ECX) =
-      (os_context_register_t) register_save_area;
+#ifdef LISP_FEATURE_C_STACK_IS_CONTROL_STACK
+    arrange_return_to_asm_routine(context, ASM_ROUTINE(POST_SIGNAL_TRAMP), function);
 #else
-
-    /* return address for call_into_lisp: */
-    *(sp-15) = (uint32_t)post_signal_tramp;
-    *(sp-14) = function;        /* args for call_into_lisp : function*/
-    *(sp-13) = 0;               /*                           arg array */
-    *(sp-12) = 0;               /*                           no. args */
-    /* this order matches that used in POPAD */
-    *(sp-11)=*os_context_register_addr(context,reg_EDI);
-    *(sp-10)=*os_context_register_addr(context,reg_ESI);
-
-    *(sp-9)=*os_context_register_addr(context,reg_ESP)-8;
-    /* POPAD ignores the value of ESP:  */
-    *(sp-8)=0;
-    *(sp-7)=*os_context_register_addr(context,reg_EBX);
-
-    *(sp-6)=*os_context_register_addr(context,reg_EDX);
-    *(sp-5)=*os_context_register_addr(context,reg_ECX);
-    *(sp-4)=*os_context_register_addr(context,reg_EAX);
-    *(sp-3)=*os_context_flags_addr(context);
-    *(sp-2)=*os_context_register_addr(context,reg_EBP);
-    *(sp-1)=os_context_pc(context);
-
+#if HAVE_GC_STW_SIGNAL
+    check_gc_signals_unblocked_or_lose(os_context_sigmask_addr(context));
 #endif
+    void * fun=native_pointer(function);
+    void *code = &(((struct simple_fun *) fun)->insts);
 
-#elif defined(LISP_FEATURE_X86_64)
-    uword_t *sp=(uword_t *)*os_context_register_addr(context,reg_RSP);
-
-    /* return address for call_into_lisp: */
-    *(sp-18) = (uint64_t)post_signal_tramp;
-
-    *(sp-17)=*os_context_register_addr(context,reg_R15);
-    *(sp-16)=*os_context_register_addr(context,reg_R14);
-    *(sp-15)=*os_context_register_addr(context,reg_R13);
-    *(sp-14)=*os_context_register_addr(context,reg_R12);
-    *(sp-13)=*os_context_register_addr(context,reg_R11);
-    *(sp-12)=*os_context_register_addr(context,reg_R10);
-    *(sp-11)=*os_context_register_addr(context,reg_R9);
-    *(sp-10)=*os_context_register_addr(context,reg_R8);
-    *(sp-9)=*os_context_register_addr(context,reg_RDI);
-    *(sp-8)=*os_context_register_addr(context,reg_RSI);
-    /* skip RBP and RSP */
-    *(sp-7)=*os_context_register_addr(context,reg_RBX);
-    *(sp-6)=*os_context_register_addr(context,reg_RDX);
-    *(sp-5)=*os_context_register_addr(context,reg_RCX);
-    *(sp-4)=*os_context_register_addr(context,reg_RAX);
-    *(sp-3)=*os_context_flags_addr(context);
-    *(sp-2)=*os_context_register_addr(context,reg_RBP);
-    *(sp-1)=os_context_pc(context);
-
-    *os_context_register_addr(context,reg_RDI) =
-        (os_context_register_t)function; /* function */
-    *os_context_register_addr(context,reg_RSI) = 0;        /* arg. array */
-    *os_context_register_addr(context,reg_RDX) = 0;        /* no. args */
-#else
+    /* Build a stack frame showing `interrupted' so that the
+     * user's backtrace makes (as much) sense (as usual) */
     struct thread *th = get_sb_vm_thread();
     build_fake_control_stack_frames(th,context);
-#endif
-
-#ifdef LISP_FEATURE_X86
-
-#if !defined(LISP_FEATURE_DARWIN)
-    set_os_context_pc(context, (os_context_register_t)funptr);
-    *os_context_register_addr(context,reg_ECX) = 0;
-    *os_context_register_addr(context,reg_EBP) = (os_context_register_t)(sp-2);
-#ifdef __NetBSD__
-    *os_context_register_addr(context,reg_UESP) =
-        (os_context_register_t)(sp-15);
-#else
-    *os_context_register_addr(context,reg_ESP) = (os_context_register_t)(sp-15);
-#endif /* __NETBSD__ */
-#endif /* LISP_FEATURE_DARWIN */
-
-#elif defined(LISP_FEATURE_X86_64)
-    set_os_context_pc(context, (os_context_register_t)funptr);
-    *os_context_register_addr(context,reg_RCX) = 0;
-    *os_context_register_addr(context,reg_RBP) = (os_context_register_t)(sp-2);
-    *os_context_register_addr(context,reg_RSP) = (os_context_register_t)(sp-18);
-#else
 
 #ifdef LISP_FEATURE_ARM64
     *os_context_lr_addr(context) = os_context_pc(context);
 #endif
 
-    /* this much of the calling convention is common to all
-       non-x86 ports */
     set_os_context_pc(context, (os_context_register_t)(uintptr_t)code);
     *os_context_register_addr(context,reg_NARGS) = 0;
 #ifdef reg_LIP
@@ -1537,7 +1410,6 @@ arrange_return_to_c_function(os_context_t *context,
 #endif
     *os_context_register_addr(context,reg_CFP) =
         (os_context_register_t)(uintptr_t)access_control_frame_pointer(th);
-#endif
 #if defined(LISP_FEATURE_SPARC)
     /* The function computes CODE from its tagged pointer in LIP. */
     *os_context_register_addr(context,reg_LIP) =
@@ -1546,21 +1418,10 @@ arrange_return_to_c_function(os_context_t *context,
     *os_context_register_addr(context,reg_L0) =
         (os_context_register_t)((char*)fun + FUN_POINTER_LOWTAG);
 #endif
-}
-
-void
-arrange_return_to_lisp_function(os_context_t *context, lispobj function)
-{
-#if defined(LISP_FEATURE_DARWIN) && defined(LISP_FEATURE_X86)
-    arrange_return_to_c_function(context,
-                                 (call_into_lisp_lookalike)call_into_lisp_tramp,
-                                 function);
-#else
-    arrange_return_to_c_function(context, call_into_lisp, function);
 #endif
 }
 
-// These have undefined_alien_function tramp in x-assem.S
+// These have UNDEFINED-ALIEN-TRAMP in Lisp
 #if !(defined(LISP_FEATURE_X86_64) || defined(LISP_FEATURE_ARM) || defined(LISP_FEATURE_ARM64))
 /* KLUDGE: Theoretically the approach we use for undefined alien
  * variables should work for functions as well, but on PPC/Darwin

@@ -349,7 +349,6 @@
   (progn
     (regs-pushlist rdi rsi)
     (inst sub rsp-tn 168)
-    ;; The stack isn't aligned after ARRANGE_RETURN_TO_C_FUNCTION.
     (loop for offset from 6 to 15
           for disp from 0 by 16
           do (inst movups (ea disp rsp-tn)
@@ -460,3 +459,25 @@
 ;;; C calls this to run what a pseudo-atomic section has deferred.
 (define-assembly-routine do-pending-interrupt ()
   (inst break pending-interrupt-trap))
+
+;;; Call a Lisp function.
+(define-assembly-routine (post-signal-tramp (:return-style :none)) ()
+  (inst pushf)
+  (regs-pushlist rax rcx rdx rbx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15)
+  (inst and rsp-tn -16)
+  (call-c "funcall0" (ea (- n-word-bytes) rbp-tn))
+  (inst lea rsp-tn (ea (* -16 n-word-bytes) rbp-tn))
+  (regs-poplist rax rcx rdx rbx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15)
+  (inst popf)
+  (inst leave)
+  (inst ret))
+
+;;; The handler of these traps runs on the control stack.
+#+(and sb-safepoint (not win32))
+(macrolet ((def (name trap)
+             `(define-assembly-routine (,name (:return-style :none)) ()
+                (inst break ,trap)
+                (inst leave)
+                (inst ret))))
+  (def global-safepoint-tramp global-safepoint-trap)
+  (def csp-safepoint-tramp csp-safepoint-trap))

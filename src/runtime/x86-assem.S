@@ -204,27 +204,6 @@ GNAME(fpu_restore):
 	ret
 	SIZE(GNAME(fpu_restore))
 
-	.text
-#ifdef LISP_FEATURE_SB_SAFEPOINT
-	.globl 	GNAME(handle_global_safepoint_violation)
-	TYPE(GNAME(handle_global_safepoint_violation))
-	.align	align_16byte,0x90
-GNAME(handle_global_safepoint_violation):
-	TRAP
-	.byte 	trap_GlobalSafepoint
-	ret
-	SIZE(GNAME(handle_global_safepoint_violation))
-
-	.globl 	GNAME(handle_csp_safepoint_violation)
-	TYPE(GNAME(handle_csp_safepoint_violation))
-	.align	align_16byte,0x90
-GNAME(handle_csp_safepoint_violation):
-	TRAP
-	.byte 	trap_CspSafepoint
-	ret
-	SIZE(GNAME(handle_csp_safepoint_violation))
-#endif /* SB-SAFEPOINT */
-
 #ifdef LISP_FEATURE_WIN32
 	/* The guts of the exception-handling system doesn't use
 	 * frame pointers, which manages to throw off backtraces
@@ -262,75 +241,6 @@ GNAME(exception_handler_wrapper):
 	SIZE(GNAME(exception_handler_wrapper))
 #endif
 
-#ifdef LISP_FEATURE_DARWIN
-        .align align_16byte
-        .globl GNAME(call_into_lisp_tramp)
-        TYPE(GNAME(call_into_lisp_tramp))
-GNAME(call_into_lisp_tramp):
-        /* 1. build the stack frame from the block that's pointed to by ECX
-           2. free the block
-           3. set ECX to 0
-           4. call the function via call_into_lisp
-        */
-        pushl   0(%ecx)          /* return address */
-
-        pushl   %ebp
-        movl    %esp, %ebp
-
-        pushl   32(%ecx)         /* eflags */
-        pushl   28(%ecx)         /* EAX */
-        pushl   20(%ecx)         /* ECX */
-        pushl   16(%ecx)         /* EDX */
-        pushl   24(%ecx)         /* EBX */
-        pushl   $0                /* popal is going to ignore esp */
-        pushl   %ebp              /* is this right?? */
-        pushl   12(%ecx)         /* ESI */
-        pushl   8(%ecx)          /* EDI */
-        pushl   $0                /* args for call_into_lisp */
-        pushl   $0
-        pushl   4(%ecx)          /* function to call */
-
-        /* free our save block */
-        pushl   %ecx              /* reserve sufficient space on stack for args */
-        pushl   %ecx
-        andl    $0xfffffff0, %esp  /* align stack */
-        movl    $0x40, 4(%esp)
-        movl    %ecx, (%esp)
-        call    GNAME(os_alloc_gc_space)
-
-        /* call call_into_lisp */
-        leal    -48(%ebp), %esp
-        call    GNAME(call_into_lisp)
-
-        /* Clean up our mess */
-        leal    -36(%ebp), %esp
-        popal
-        popfl
-        leave
-        ret
-
-        SIZE(call_into_lisp_tramp)
-#endif
-
-	.align	align_16byte,0x90
-	.globl	GNAME(post_signal_tramp)
-	TYPE(GNAME(post_signal_tramp))
-GNAME(post_signal_tramp):
-	/* this is notionally the second half of a function whose first half
- 	 * doesn't exist.  This is where call_into_lisp returns when called
-	 * using return_to_lisp_function */
-	addl $12,%esp  	/* clear call_into_lisp args from stack */
-	popal           /* restore registers */
-        popfl
-#ifdef LISP_FEATURE_DARWIN
-        /* skip two padding words */
-        addl $8,%esp
-#endif
-	leave
-	ret
-	SIZE(GNAME(post_signal_tramp))
-
-
 /* When LISP_FEATURE_C_STACK_IS_CONTROL_STACK, we cannot safely scrub
  * the control stack from C, largely due to not knowing where the
  * active stack frame ends.  On such platforms, we reimplement the

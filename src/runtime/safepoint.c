@@ -1030,15 +1030,6 @@ void thruption_handler(__attribute__((unused)) int signal,
     csp_around_foreign_call(self) = (intptr_t) transition_sp;
 }
 
-#ifdef LISP_FEATURE_C_STACK_IS_CONTROL_STACK
-/* Trap trampolines are in target-assem.S so that they pick up the
- * trap instruction selection features automatically. */
-extern lispobj
-handle_global_safepoint_violation(lispobj fun, lispobj *args, int nargs);
-extern lispobj
-handle_csp_safepoint_violation(lispobj fun, lispobj *args, int nargs);
-#endif
-
 int
 handle_safepoint_violation(os_context_t *ctx, os_vm_address_t fault_address)
 {
@@ -1047,7 +1038,7 @@ handle_safepoint_violation(os_context_t *ctx, os_vm_address_t fault_address)
     if (fault_address == (os_vm_address_t) GC_SAFEPOINT_TRAP_ADDR) {
 #ifdef LISP_FEATURE_C_STACK_IS_CONTROL_STACK
         /* We're on the altstack and don't want to run Lisp code. */
-        arrange_return_to_c_function(ctx, handle_global_safepoint_violation, 0);
+        arrange_return_to_asm_routine(ctx, ASM_ROUTINE(GLOBAL_SAFEPOINT_TRAMP), 0);
 #else
         if (foreign_function_call_active_p(self)) lose("GSP trap in C?");
         fake_foreign_function_call(ctx);
@@ -1059,7 +1050,7 @@ handle_safepoint_violation(os_context_t *ctx, os_vm_address_t fault_address)
 
     if (1+(lispobj*)fault_address == (lispobj*)self) {
 #ifdef LISP_FEATURE_C_STACK_IS_CONTROL_STACK
-        arrange_return_to_c_function(ctx, handle_csp_safepoint_violation, 0);
+        arrange_return_to_asm_routine(ctx, ASM_ROUTINE(CSP_SAFEPOINT_TRAMP), 0);
 #else
         if (!foreign_function_call_active_p(self)) lose("CSP trap in Lisp?");
         thread_in_safety_transition(ctx);

@@ -60,13 +60,6 @@
 #define SIZE(name)
 #endif
 
-#ifdef LISP_FEATURE_INT4_BREAKPOINTS
-// assembler won't emit the invalid instruction INTO, so use .byte to encode
-#define TRAP .byte 0xCE
-#else
-#define TRAP int3
-#endif
-
 #define reg_NULL %r12
 
 #ifdef LISP_FEATURE_WIN32
@@ -107,54 +100,6 @@ GNAME(funcall1_switching_stack):
 #endif
 
 
-
-	.text
-#ifdef LISP_FEATURE_SB_SAFEPOINT
-	.globl 	GNAME(handle_global_safepoint_violation)
-	TYPE(GNAME(handle_global_safepoint_violation))
-	.align	align_16byte,0x90
-GNAME(handle_global_safepoint_violation):
-	TRAP
-	.byte 	trap_GlobalSafepoint
-	ret
-	SIZE(GNAME(handle_global_safepoint_violation))
-
-	.globl 	GNAME(handle_csp_safepoint_violation)
-	TYPE(GNAME(handle_csp_safepoint_violation))
-	.align	align_16byte,0x90
-GNAME(handle_csp_safepoint_violation):
-	TRAP
-	.byte 	trap_CspSafepoint
-	ret
-	SIZE(GNAME(handle_csp_safepoint_violation))
-#endif /* SB-SAFEPOINT */
-
-	.globl	GNAME(post_signal_tramp)
-	TYPE(GNAME(post_signal_tramp))
-	.align	align_16byte,0x90
-GNAME(post_signal_tramp):
-	/* this is notionally the second half of a function whose first half
- 	 * doesn't exist.  This is where call_into_lisp returns when called
-	 * using return_to_lisp_function */
-	popq %r15
-	popq %r14
-	popq %r13
-	popq %r12
-	popq %r11
-	popq %r10
-	popq %r9
-	popq %r8
-	popq %rdi
-	popq %rsi
-        /* skip RBP and RSP */
-	popq %rbx
-	popq %rdx
-	popq %rcx
-	popq %rax
-        popfq
-	leave
-	ret
-	SIZE(GNAME(post_signal_tramp))
 
 /* When LISP_FEATURE_C_STACK_IS_CONTROL_STACK, we cannot safely scrub
  * the control stack from C, largely due to not knowing where the

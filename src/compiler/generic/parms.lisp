@@ -209,7 +209,10 @@
     '(call-into-lisp
       #+(and c-stack-is-control-stack (not (or win32 darwin))) call-into-lisp-first-time
       #+sb-thread call-alien-callback
-      do-pending-interrupt)))
+      do-pending-interrupt
+      #+c-stack-is-control-stack post-signal-tramp
+      #+(and c-stack-is-control-stack sb-safepoint (not win32)) global-safepoint-tramp
+      #+(and c-stack-is-control-stack sb-safepoint (not win32)) csp-safepoint-tramp)))
 
 (defconstant-eqx +common-static-symbols+
   `(t

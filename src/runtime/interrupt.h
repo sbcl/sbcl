@@ -99,16 +99,14 @@ struct interrupt_data {
 #endif
 };
 
-typedef lispobj (*call_into_lisp_lookalike)(
-    lispobj fun, lispobj *args, int nargs);
-
 extern bool interrupt_handler_pending_p(void);
 extern void interrupt_init(void);
 extern void fake_foreign_function_call(os_context_t* context);
 extern void fake_foreign_function_call_noassert(os_context_t *context);
 extern void undo_fake_foreign_function_call(os_context_t* context);
-extern void arrange_return_to_c_function(
-    os_context_t *, call_into_lisp_lookalike, lispobj);
+#ifdef LISP_FEATURE_C_STACK_IS_CONTROL_STACK
+extern void arrange_return_to_asm_routine(os_context_t *, uword_t, lispobj);
+#endif
 extern void arrange_return_to_lisp_function(os_context_t *, lispobj);
 extern void interrupt_handle_now(int, siginfo_t*, os_context_t*);
 extern void interrupt_handle_pending(os_context_t*);

@@ -242,3 +242,28 @@
 ;;; C calls this to run what a pseudo-atomic section has deferred.
 (define-assembly-routine do-pending-interrupt ()
   (inst break pending-interrupt-trap))
+
+;;; Call a Lisp function.
+(define-assembly-routine (post-signal-tramp (:return-style :none)) ()
+  (inst pushf)
+  (inst pusha)
+  (loadw eax-tn ebp-tn -1)
+  (inst sub esp-tn 4)
+  (inst and esp-tn -16)
+  (storew eax-tn esp-tn)
+  (inst call (make-fixup "funcall0" :foreign))
+  (inst lea esp-tn (make-ea :dword :base ebp-tn :disp (* -10 n-word-bytes)))
+  (inst popa)
+  (inst popf)
+  (inst leave)
+  (inst ret))
+
+;;; The handler of these traps runs on the control stack.
+#+(and sb-safepoint (not win32))
+(macrolet ((def (name trap)
+             `(define-assembly-routine (,name (:return-style :none)) ()
+                (inst break ,trap)
+                (inst leave)
+                (inst ret))))
+  (def global-safepoint-tramp global-safepoint-trap)
+  (def csp-safepoint-tramp csp-safepoint-trap))
