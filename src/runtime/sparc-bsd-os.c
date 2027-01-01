@@ -84,6 +84,5 @@ os_context_fp_control(os_context_t *context)
 
 void os_flush_icache(os_vm_address_t address, os_vm_size_t length)
 {
-   /* see sparc-assem.S */
    sparc_flush_icache(address, length);
 }

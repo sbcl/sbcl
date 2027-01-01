@@ -32,12 +32,3 @@ x:
 #endif
 
 	.text
-
-	GFUNCDEF(ppc_flush_cache_line)
-	dcbf 0,REG(3)
-	sync
-	icbi 0,REG(3)
-	sync
-	isync
-	blr
-	SET_SIZE(ppc_flush_cache_line)

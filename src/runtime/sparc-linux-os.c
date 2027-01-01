@@ -98,7 +98,5 @@ os_restore_fp_control(os_context_t *context)
 void
 os_flush_icache(os_vm_address_t address, os_vm_size_t length)
 {
-    /* This is the same for linux and solaris, so see sparc-assem.S */
-    extern void sparc_flush_icache(os_vm_address_t,os_vm_size_t);
     sparc_flush_icache(address,length);
 }

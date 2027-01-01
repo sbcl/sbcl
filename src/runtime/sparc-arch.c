@@ -49,6 +49,14 @@ void arch_clear_pseudo_atomic_interrupted(struct thread *thread) {
     clear_pseudo_atomic_interrupted(thread);
 }
 
+void sparc_flush_icache(os_vm_address_t address, os_vm_size_t length)
+{
+    os_vm_address_t end = address + length;
+
+    for ( ; address < end; address += 8)
+        asm volatile ("iflush %0" : : "r" (address) : "memory");
+}
+
 unsigned int arch_install_breakpoint(void *pc)
 {
     unsigned int *ptr = (unsigned int *)pc;

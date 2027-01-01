@@ -496,12 +496,14 @@ void
 ppc_flush_icache(os_vm_address_t address, os_vm_size_t length)
 {
   os_vm_address_t end = PTR_ALIGN_UP(address+length, 32);
-  extern void ppc_flush_cache_line(os_vm_address_t);
 
-  while (address < end) {
-    ppc_flush_cache_line(address);
-    address += 32;
-  }
+  for ( ; address < end; address += 32)
+    asm volatile ("dcbf 0,%0\n\t"
+                  "sync\n\t"
+                  "icbi 0,%0\n\t"
+                  "sync\n\t"
+                  "isync"
+                  : : "r" (address) : "memory");
 }
 
 /* Linkage tables for PowerPC

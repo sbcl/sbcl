@@ -4858,12 +4858,11 @@ count_generation_pages(generation_index_t generation, page_index_t* n_dirty)
 void gc_gen_report_to_file(int filedes, FILE *file)
 {
 #ifdef LISP_FEATURE_X86
-    extern void fpu_save(void *), fpu_restore(void *);
     int fpu_state[27];
 
-    /* Can end up here after calling alloc_tramp which doesn't prepare
+    /* Can end up here from an allocation in Lisp, which doesn't prepare
      * the x87 state, and the C ABI uses a different mode */
-    fpu_save(fpu_state);
+    asm volatile ("fnsave %0" : "=m" (fpu_state));
 #endif
 
 #define OUTPUT(str, len) \
@@ -5016,6 +5015,6 @@ void gc_gen_report_to_file(int filedes, FILE *file)
 #undef OUTPUT
 
 #ifdef LISP_FEATURE_X86
-    fpu_restore(fpu_state);
+    asm volatile ("frstor %0" : : "m" (fpu_state));
 #endif
 }

@@ -158,23 +158,3 @@
 	.text
 	.globl	GNAME(all_threads)
 
-/* support for saving and restoring the NPX state from C */
-	.text
-	.globl	GNAME(fpu_save)
-	TYPE(GNAME(fpu_save))
-	.align	2,0x90
-GNAME(fpu_save):
-	movl	4(%esp),%eax
-	fnsave	(%eax)		# Save the NPX state. (resets NPX)
-	ret
-	SIZE(GNAME(fpu_save))
-
-	.globl	GNAME(fpu_restore)
-	TYPE(GNAME(fpu_restore))
-	.align	2,0x90
-GNAME(fpu_restore):
-	movl	4(%esp),%eax
-	frstor	(%eax)		# Restore the NPX state.
-	ret
-	SIZE(GNAME(fpu_restore))
-
