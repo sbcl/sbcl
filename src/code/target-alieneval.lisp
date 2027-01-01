@@ -129,6 +129,9 @@ variable is undefined."
          (datap (not (alien-fun-type-p alien-type))))
     `(%alien-value (foreign-symbol-sap ,alien-name ,datap) 0 ',alien-type)))
 
+#-sb-thread
+(defvar sb-c:*alien-stack-pointer* 0)
+
 ;;; Allow callback struct returns to signal that inner WITH-ALIEN
 ;;; forms should defer *alien-stack-pointer* cleanup. When a callback
 ;;; returns a struct by value, the struct is typically constructed
