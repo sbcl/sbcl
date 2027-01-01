@@ -197,17 +197,13 @@
   (when (integerp size)
     (load-immediate-word alloc-tn size))
   ;; Using the native stack is OK - the register values have fixnum nature.
-  (inst word (logior #xe92d0000 ; PUSH {rN, lr}
-                     (ash 1 (if (integerp size) (tn-offset alloc-tn) (tn-offset size)))
-                     (ash 1 (tn-offset lr-tn))))
+  (inst stm (cons nsp-tn :decrement) (list (if (integerp size) alloc-tn size) lr-tn))
   ;; select the C function index as per *ALIEN-LINKAGE-TABLE-PREDEFINED-ENTRIES*
   (let ((index (if (eq type 'list) 1 0)))
     (inst ldr alloc-tn (@ null-tn (- (alien-linkage-index-to-addr index)
                                      nil-value))))
   (inst blx alloc-tn)
-  (inst word (logior #xe8bd0000 ; POP {rN, lr}
-                     (ash 1 (tn-offset alloc-tn))
-                     (ash 1 (tn-offset lr-tn))))
+  (inst ldm (cons nsp-tn :increment) (list alloc-tn lr-tn))
   (inst b back-label))
 
 (defun allocation (type size lowtag result-tn &key flag-tn stack-allocate-p)

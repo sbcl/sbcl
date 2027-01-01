@@ -1095,10 +1095,37 @@
   (define-load/store-instruction str :store :word)
   (define-load/store-instruction strb :store :byte))
 
-(define-instruction ldm (segment &rest args) ; load multiple
-  (:printer ldm/stm ((opcode-3 #b100) (opcode-l 1))))
-(define-instruction stm (segment &rest args) ; store multiple
-  (:printer ldm/stm ((opcode-3 #b100) (opcode-l 0))))
+;;; The address of a load or store multiple instruction is a register, or
+;;; (REG . :INCREMENT) or (REG . :DECREMENT) to update the register after
+;;; loading or storing upwards, or before doing it downwards.
+;;; Return the register and the P, U and W bits.
+(defun decode-multiple-address (address)
+  (if (consp address)
+      (ecase (cdr address)
+        (:increment (values (car address) 0 1 1))
+        (:decrement (values (car address) 1 0 1)))
+      (values address 0 1 0)))
+
+(define-bitfield-emitter emit-ldm/stm-instruction 32
+  (byte 4 28) (byte 3 25) (byte 1 24) (byte 1 23) (byte 1 22) (byte 1 21)
+  (byte 1 20) (byte 4 16) (byte 16 0))
+
+;;; The lowest register goes to or comes from the lowest address, whatever the
+;;; order of the list.
+(macrolet
+    ((def (name l)
+       `(define-instruction ,name (segment &rest args)
+          (:printer ldm/stm ((opcode-3 #b100) (opcode-l ,l)))
+          (:emitter
+           (with-condition-defaulted (args (condition address registers))
+             (multiple-value-bind (base p u w) (decode-multiple-address address)
+               (emit-ldm/stm-instruction
+                segment (conditional-opcode condition) #b100 p u 0 w ,l
+                (tn-offset base)
+                (reduce #'logior registers
+                        :key (lambda (tn) (ash 1 (tn-offset tn)))))))))))
+  (def ldm 1)                           ; load multiple
+  (def stm 0))                          ; store multiple
 
 ;;; Emit a miscellaneous load/store instruction.  CONDITION is a
 ;;; condition code name, OPCODE1 is the low bit of the first opcode
@@ -1537,19 +1564,7 @@
     `(define-instruction ,name (segment &rest args)
        (:emitter
         (with-condition-defaulted (args (condition address base-reg reg-count))
-          (let* ((mode (cond
-                         ((consp address)
-                          (cdr address))
-                         (t :unindexed)))
-                 (p (ecase mode
-                      ((:unindexed :increment) 0)
-                      ((:decrement) 1)))
-                 (u (ecase mode
-                      ((:unindexed :increment) 1)
-                      ((:decrement) 0)))
-                 (w (ecase mode
-                      ((:unindexed) 0)
-                      ((:increment :decrement) 1))))
+          (multiple-value-bind (base p u w) (decode-multiple-address address)
             (emit-fp-ls-instruction segment
                                     (conditional-opcode condition)
                                     #b110
@@ -1558,7 +1573,7 @@
                                     (low-bit-float-reg base-reg)
                                     w
                                     ,direction-flag
-                                    (tn-offset address)
+                                    (tn-offset base)
                                     (high-bits-float-reg base-reg)
                                     #b101
                                     ,precision-flag

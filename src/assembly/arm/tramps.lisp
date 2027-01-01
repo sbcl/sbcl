@@ -78,31 +78,20 @@
   (loadw temp lexenv closure-fun-slot fun-pointer-lowtag)
   (inst add pc-tn temp (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag)))
 
-(let* ((float-regs (loop for i from 16 to 30 by 2 ; D8 to D15
-                         collect (make-random-tn (sc-or-lose 'double-reg) i)))
-       (regs (loop for i in '(4 5 6 7 8 9 10 11 14)
+(let* ((regs (loop for i in '(4 5 6 7 8 9 10 11 12 14) ; R12 for the alignment
                    collect (make-random-tn (sc-or-lose 'any-reg) i)))
-       (regs-start (* 8 (length float-regs)))
-       (size (align-up (+ regs-start (* n-word-bytes (length regs)))
-                       (1+ +number-stack-alignment-mask+))))
+       (d8 (make-random-tn (sc-or-lose 'double-reg) 16)) ; up to D15
+       (size (+ (* n-word-bytes (length regs)) (* 8 8))))
   (defun save-c-registers ()
-    (inst sub nsp-tn nsp-tn size)
-    (loop for tn in float-regs
-          for offset from 0 by 8
-          do (inst fstd tn (@ nsp-tn offset)))
-    (loop for tn in regs
-          for offset from regs-start by n-word-bytes
-          do (inst str tn (@ nsp-tn offset)))
+    (inst stm (cons nsp-tn :decrement) regs)
+    (inst fstmd (cons nsp-tn :decrement) d8 8)
     (load-immediate-word null-tn nil-value))
 
   (defun return-to-c (&optional callback)
-    (loop for tn in float-regs
-          for offset from 0 by 8
-          do (inst fldd tn (@ nsp-tn offset)))
-    (loop for tn in regs
-          for offset from regs-start by n-word-bytes
-          do (inst ldr tn (@ nsp-tn offset)))
-    (inst add nsp-tn nsp-tn (+ size (if callback 8 0)))
+    (inst fldmd (cons nsp-tn :increment) d8 8)
+    (inst ldm (cons nsp-tn :increment) regs)
+    (when callback
+      (inst add nsp-tn nsp-tn 8))
     (inst bx lr-tn))
 
   (defun load-callback-index (index stack-args)
