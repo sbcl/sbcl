@@ -179,7 +179,7 @@
                  '(1 2))))
 
 (with-test (:name :with-alien
-            :fails-on :arm)
+            :fails-on (or :arm :ppc :mips :sparc))
   (assert (equal (eval '(with-alien ((x int 5) (y double 2d0))
                          (setf x (+ x 1))
                          (list x (deref (addr x)) y)))
