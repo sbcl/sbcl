@@ -1113,13 +1113,13 @@
         ((csubtypep x (specifier-type '(real 0)))
          ;; But a positive real to any power is well-defined.
          (merged-interval-expt x y))
-        ((csubtypep x (specifier-type 'rational))
+        ((and (csubtypep x (specifier-type 'rational))
+              (csubtypep y (specifier-type 'rational)))
          ;; A rational to the power of a rational could be a rational
          ;; or a possibly-complex single float
-         (cond ((csubtypep y (specifier-type 'ratio))
-                (specifier-type '(or single-float (complex single-float))))
-               ((csubtypep y (specifier-type 'rational))
-                (specifier-type '(or rational single-float (complex single-float))))))
+         (if (csubtypep y (specifier-type 'ratio))
+             (specifier-type '(or single-float (complex single-float)))
+             (specifier-type '(or rational single-float (complex single-float)))))
         (t
          ;; a real to some power. The result could be a real or a
          ;; complex.

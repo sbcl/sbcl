@@ -3206,6 +3206,7 @@
               ((rational 0) x))
      (expt x (/ 1 y)))
    (single-float 0.0)))
+
 (with-test (:name :/-same-arg)
   (assert-type
    (lambda (x)
@@ -3217,3 +3218,19 @@
      (declare ((float -10.0 10.0) x))
      (fceiling x x))
    (values float float &optional)))
+
+(with-test (:name (expt :rational-base :float-power))
+  (checked-compile-and-assert
+      (:optimize :default)
+      `(lambda (x y)
+         (declare (integer x)
+                  (double-float y))
+         (realp (expt x y)))
+    ((-4 0.5d0) nil)
+    ((-4 2d0) t)
+    ((4 0.5d0) t))
+  (assert-type
+   (lambda (x)
+     (declare (rational x))
+     (expt x 0.5))
+   (or single-float (complex single-float))))
