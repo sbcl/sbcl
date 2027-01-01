@@ -91,8 +91,8 @@ EXCEPTION_DISPOSITION handle_exception(EXCEPTION_RECORD *,
                                        void *);
 /* handle_exception is defined further in this file, but since SBCL
  * 1.0.1.24, it doesn't get registered as SEH handler directly anymore,
- * not even by wos_install_interrupt_handlers. Instead, x86-assem.S
- * provides exception_handler_wrapper; we install it here, and each
+ * not even by wos_install_interrupt_handlers. Instead, we install
+ * exception_handler_wrapper, and each
  * exception frame on nested funcall()s also points to it.
  */
 
@@ -760,7 +760,34 @@ os_protect(os_vm_address_t address, os_vm_size_t length, os_vm_prot_t prot)
 /* A tiny bit of interrupt.c state we want our paws on. */
 extern int internal_errors_enabled;
 
-extern void exception_handler_wrapper();
+#ifdef LISP_FEATURE_X86
+/* The guts of the exception-handling system doesn't use
+ * frame pointers, which manages to throw off backtraces
+ * rather badly.  So here we grab the (known-good) EBP
+ * and EIP from the exception context and use it to fake
+ * up a stack frame which will skip over the system SEH
+ * code.
+ * This can't be a Lisp assembly routine, because Windows only calls handlers
+ * in loaded modules if data execution prevention is on. */
+_Static_assert(offsetof(CONTEXT, Ebp) == 0xb4 && offsetof(CONTEXT, Eip) == 0xb8,
+               "exception_handler_wrapper knows these offsets");
+__attribute__((naked)) void exception_handler_wrapper()
+{
+    asm("pushl  %ebp\n\t"
+        "movl   0x10(%esp), %ebp\n\t"   /* context */
+        "pushl  0xb8(%ebp)\n\t"         /* EIP */
+        "pushl  0xb4(%ebp)\n\t"         /* EBP */
+        "movl   %esp, %ebp\n\t"
+        "pushl  0x1c(%esp)\n\t"
+        "pushl  0x1c(%esp)\n\t"
+        "pushl  0x1c(%esp)\n\t"
+        "pushl  0x1c(%esp)\n\t"
+        "call   _handle_exception\n\t"
+        "lea    8(%ebp), %esp\n\t"
+        "popl   %ebp\n\t"
+        "ret");
+}
+#endif
 
 #if defined(LISP_FEATURE_X86)
 #define voidreg(ctxptr,name) ((void*)((ctxptr)->E##name))
