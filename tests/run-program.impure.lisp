@@ -256,8 +256,7 @@
             #-sb-thread (loop repeat 10 collect (start-run))))))
 
 (with-test (:name (run-program :pty-stream)
-            :skipped-on :win32
-            :broken-on :darwin)
+            :skipped-on :win32)
   (let (process
         stream)
     (assert (search "OK"
@@ -436,7 +435,7 @@
     1))
 
 (with-test (:name (run-program :malloc-deadlock)
-            :broken-on (or :sb-safepoint (and :darwin :x86-64))
+            :broken-on :sb-safepoint
             :skipped-on (or :ubsan (not :sb-thread) :win32 :android))
   (let* (stop
          (delay-between-gc
