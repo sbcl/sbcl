@@ -235,8 +235,7 @@
 
 ;;; This used to crash on Darwin and trigger recursive lock errors on
 ;;; every platform.
-;;; ...and now it triggers recursive lock errors on safepoint + linux.
-(with-test (:name (run-program :stress) :skipped-on (:and :sb-safepoint :linux))
+(with-test (:name (run-program :stress))
   ;; Do it a hundred times in batches of 10 so that with a low limit
   ;; of the number of processes the test can have a chance to pass.
   ;;
@@ -435,7 +434,7 @@
     1))
 
 (with-test (:name (run-program :malloc-deadlock)
-            :broken-on :sb-safepoint
+            :broken-on (and :darwin :sb-safepoint)
             :skipped-on (or :ubsan (not :sb-thread) :win32 :android))
   (let* (stop
          (delay-between-gc
