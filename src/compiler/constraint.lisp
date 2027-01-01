@@ -1770,7 +1770,7 @@
                ;; TODO: mv-combinations are too hairy.
                (when (combination-p node)
                  (constraint-propagate-from-args args vars (copy-conset gen) gen)))
-              ((nil optional cleanup)
+              ((nil cleanup)
                ;; TODO: mv-combinations are too hairy.
                (when (combination-p node)
                  (let ((new (copy-conset gen))
@@ -1950,7 +1950,7 @@
             ;; LETs and ASSIGNMENTs have first order control flow
             ;; (their function heads are no longer linked to the
             ;; component head) so don't need special treatment here.
-            (functional-kind-eq (bind-lambda bind) nil optional cleanup))
+            (functional-kind-eq (bind-lambda bind) nil cleanup))
        (let ((fun (bind-lambda bind)))
          (loop for ref in (lambda-refs fun)
                for call = (node-dest ref)
@@ -2016,7 +2016,7 @@
 (defun constraint-predecessors (block)
   (let ((bind (block-start-node block)))
     (if (and (bind-p bind)
-             (functional-kind-eq (bind-lambda bind) nil optional cleanup))
+             (functional-kind-eq (bind-lambda bind) nil cleanup))
         (collect ((pred))
           (dolist (ref (lambda-refs (bind-lambda bind)))
             (let ((call (node-dest ref)))
@@ -2151,7 +2151,7 @@
     (let ((last (block-last block))
           (start (block-start-node block)))
       (when (and (bind-p start)
-                 (functional-kind-eq (bind-lambda start) nil optional cleanup))
+                 (functional-kind-eq (bind-lambda start) nil cleanup))
         (dolist (ref (lambda-refs (bind-lambda start)))
           (let ((call (node-dest ref)))
             (when (combination-p call)

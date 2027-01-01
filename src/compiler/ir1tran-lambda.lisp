@@ -69,8 +69,9 @@
                    (setf (arg-info-default info) default
                          (arg-info-default-p info) t))
                  (when suppliedp-var
-                   (setf (arg-info-supplied-p info)
-                         (varify-lambda-arg suppliedp-var)))
+                   (let ((var (varify-lambda-arg suppliedp-var)))
+                     (setf (arg-info-supplied-p info) var
+                           (leaf-defined-type var) (specifier-type 'boolean))))
                  (when key
                    (setf (arg-info-key info) key))
                  (setf (lambda-var-arg-info var) info))))
