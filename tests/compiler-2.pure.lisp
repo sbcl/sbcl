@@ -5744,3 +5744,43 @@
         `(lambda (f list) ,form)
       ((#'funcall '()) (values))
       ((#'funcall '(1 2)) (values 1 2)))))
+
+(with-test (:name (:fixed-values :exit :more-arg))
+  (dolist (form '((block b (funcall f (lambda () (return-from b (values-list list)))))
+                  (catch 'a (funcall f (lambda () (throw 'a (values-list list)))))
+                  ;; The cleanup must not disturb the values.
+                  (catch 'a
+                    (unwind-protect (throw 'a (values-list list))
+                      (multiple-value-call #'list
+                        (values-list list) (funcall f #'list))))
+                  (multiple-value-call (lambda (&rest rest) (values-list rest))
+                    (values-list list))))
+    (checked-compile-and-assert ()
+        `(lambda (f list)
+           (declare (ignorable f))
+           (multiple-value-bind (a b c d) ,form
+             (declare (ignore b))
+             (list a c d)))
+      ((#'funcall '()) '(nil nil nil))
+      ((#'funcall '(1)) '(1 nil nil))
+      ((#'funcall '(1 2 3)) '(1 3 nil))
+      ((#'funcall '(1 2 3 4 5)) '(1 3 4)))
+    (checked-compile-and-assert ()
+        `(lambda (f list)
+           (declare (ignorable f))
+           (values ,form))
+      ((#'funcall '()) nil)
+      ((#'funcall '(1 2)) 1))))
+
+(with-test (:name (:fixed-values :exit :many))
+  (let ((vars (loop repeat 200 collect (gensym))))
+    (dolist (count '(0 1 199 200 201))
+      (let ((values (loop for i below count collect i)))
+        (assert (equal (funcall (checked-compile
+                                 `(lambda (list)
+                                    (multiple-value-bind ,vars
+                                        (catch 'a (throw 'a (values-list list)))
+                                      (list ,@vars))))
+                                values)
+                       (loop for i below 200
+                             collect (and (< i count) i))))))))
