@@ -1,3 +1,5 @@
+/* -*- Mode: C -*- */
+
 os_vm_address_t
 os_alloc_gc_space(int space_id, int attributes, os_vm_address_t addr, os_vm_size_t len)
 {
