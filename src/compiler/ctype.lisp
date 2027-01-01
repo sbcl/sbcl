@@ -882,18 +882,8 @@ and no value was provided for it." name)))))))))))
                  (cond ((and (listp really-assert) ; (:NOT . ,vars)
                              (member (lambda-var-%source-name var)
                                      (cdr really-assert)))) ; do nothing
-                       ((or (basic-var-sets var)
-                            ;; optional args have to account for
-                            ;; default values and will be checked
-                            ;; elsewhere.
-                            (and arg-info
-                                 (memq (arg-info-kind arg-info) '(:keyword :optional))))
-                        (setf (leaf-defined-type var) type))
                        (t
-                        (setf (leaf-type var) type)
-                        (let ((s-type (make-single-value-type type)))
-                          (dolist (ref (leaf-refs var))
-                            (derive-node-type ref s-type))))))
+                        (setf (leaf-defined-type var) type))))
            t)
           ((and dtype
                 (not (values-types-equal-or-intersect dtype

@@ -2375,6 +2375,8 @@
                (unless (functional-kind-eq fun deleted)
                  (aver (functional-kind-eq fun optional))
                  (setf (functional-kind fun) (functional-kind-attributes nil))
+                 ;; Can get constraints again, disabled during convert-hairy-call
+                 (setf (lambda-local-call-constraints fun) t)
                  (if (leaf-refs fun)
                      (or (maybe-let-convert fun)
                          (maybe-convert-to-assignment fun)

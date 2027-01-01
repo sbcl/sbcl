@@ -40,32 +40,63 @@
       ((null args))
     (let* ((var (car vars))
            (arg (car args))
-           (arg-info (lambda-var-arg-info var))
            (name (or (and (lambda-var-arg-info var)
                           (arg-info-key (lambda-var-arg-info var)))
                      (lambda-var-%source-name var)))
            (type (leaf-type var)))
-      (block nil
-        (when (eq type *universal-type*)
-          (setf type (leaf-defined-type var))
-          ;; make-xep-lambda-expression will assert ftypes for optional
-          ;; arguments, avoding type checking default values, because
-          ;; ftypes are for calls and not definitions.
-          (case (and arg-info
-                     (arg-info-kind arg-info))
-            ((:optional :keyword)
-             (return))))
-        (assert-lvar-type arg
-                          type
-                          policy
-                          (if (functional-kind-eq fun optional)
-                              (make-local-call-context fun name)
-                              name)))
+      (assert-lvar-type arg
+                        type
+                        policy
+                        (if (functional-kind-eq fun optional)
+                            (make-local-call-context fun name)
+                            name))
       (unless (leaf-refs var)
         (flush-dest (car args))
         (setf (car args) nil))))
 
   (values))
+
+;;; Propagate FTYPE to references and to optional entries, keeping
+;;; sets in mind, ftype only affects callers, not the whole
+;;; extent of the variables.
+;;; constraint-propagate will do a more thorough job but this is
+;;; faster and earlier.
+(defun propagate-xep-arg-types (fun)
+  (unless (eq (leaf-defined-type fun) *universal-type*)
+    (flet ((to-refs (var type)
+             (unless (or (eq type *universal-type*)
+                         (basic-var-sets var))
+               (setf (leaf-type var) type)
+               (let ((s-type (make-single-value-type type)))
+                 (dolist (ref (leaf-refs var))
+                   (derive-node-type ref s-type))))))
+      (typecase fun
+        (clambda
+         (loop for var in (lambda-vars fun)
+               for type = (leaf-defined-type var)
+               do
+               (to-refs var (leaf-defined-type var))))
+        (optional-dispatch
+         ;; optional defaults might hide sets, and tracking them down is difficult
+         (unless (loop for var in (optional-dispatch-arglist fun)
+                       for info = (lambda-var-arg-info var)
+                       thereis (and info
+                                    (arg-info-default-p info)
+                                    (let ((default (arg-info-default info)))
+                                      (or (not (constantp default))
+                                          (eq default '+keyword-absent+)
+                                          (eq default '+keyword-poison+)))))
+           (loop for var in (optional-dispatch-arglist fun)
+                 for info = (lambda-var-arg-info var)
+                 for default-type = (and info
+                                         (or (eq (arg-info-kind info) :optional)
+                                             (eq (arg-info-kind info) :keyword))
+                                         (if (arg-info-default-p info)
+                                             (ctype-of (constant-form-value (arg-info-default info)))
+                                             (specifier-type 'null)))
+                 do (to-refs var (if default-type
+                                     (type-union (leaf-defined-type var) default-type)
+                                     (leaf-defined-type var))))))))))
 
 ;;; Given a local call CALL to FUN, set up the correct dynamic extent
 ;;; for the associated args of CALL corresponding to declared dynamic
@@ -197,11 +228,20 @@
                                 for temp in temps
                                 collect `(type ,(type-specifier (lambda-var-type var))
                                                ,temp))))))
-       `(lambda (,n-supplied ,@temps)
-          (declare (type index ,n-supplied)
-                   (ignore ,n-supplied)
-                   ,@types)
-          (%funcall ,fun ,@temps))))
+       (flet ((check-defined-types (temps)
+                (loop for var in (lambda-vars fun)
+                      for type = (leaf-defined-type var)
+                      for temp in temps
+                      collect (if (eq type *universal-type*)
+                                  temp
+                                  `(the* (,type
+                                          :context ,(lambda-var-%source-name var))
+                                         ,temp)))))
+         `(lambda (,n-supplied ,@temps)
+            (declare (type index ,n-supplied)
+                     (ignore ,n-supplied)
+                     ,@types)
+            (%funcall ,fun ,@ (check-defined-types temps))))))
     (optional-dispatch
      ;; Force conversion of all entries
      (optional-dispatch-entry-point-fun fun 0)
@@ -234,32 +274,42 @@
             (optional-checked 0))
        (flet ((check-types (n)
                 (let ((vars vars))
-                 (loop for i below n
-                       for temp in temps
-                       for var = (pop vars)
-                       for info = (lambda-var-arg-info var)
-                       for type = (and (>= i optional-checked)
-                                       (cond ((and info
-                                                   (eq (arg-info-kind info) :optional)
-                                                   (neq (leaf-defined-type var) *universal-type*))
-                                              ;; Don't delegate to propagate-to-args or
-                                              ;; it will check default values too, but
-                                              ;; FTYPEs are for calls and not definitions.
-                                             (leaf-defined-type var))
-                                             ((neq (leaf-type var) *universal-type*)
-                                              (leaf-type var))))
-                       when type
-                       collect
-                       `(the* (,type
-                               :context ,(lambda-var-%source-name var))
-                              ,temp)
-                       when (and info
-                                 (arg-info-supplied-p info))
-                       do (pop vars)
-                       finally (setf optional-checked n)))))
+                  (loop for i below n
+                        for temp in temps
+                        for var = (pop vars)
+                        for info = (lambda-var-arg-info var)
+                        for type = (and (>= i optional-checked)
+                                        (cond ((and info
+                                                    (eq (arg-info-kind info) :optional)
+                                                    (neq (leaf-defined-type var) *universal-type*))
+                                               ;; Don't delegate to propagate-to-args or
+                                               ;; it will check default values too, but
+                                               ;; FTYPEs are for calls and not definitions.
+                                               (leaf-defined-type var))
+                                              ((neq (leaf-type var) *universal-type*)
+                                               (leaf-type var))))
+                        when type
+                        collect
+                        `(the* (,type
+                                :context ,(lambda-var-%source-name var))
+                               ,temp)
+                        when (and info
+                                  (arg-info-supplied-p info))
+                        do (pop vars)
+                        finally (setf optional-checked n))))
+              (check-required-types ()
+                (loop repeat min
+                      for var in vars
+                      for type = (leaf-defined-type var)
+                      for temp in temps
+                      unless (eq type *universal-type*)
+                      collect `(the* (,type
+                                      :context ,(lambda-var-%source-name var))
+                                     ,temp))))
          `(lambda (,n-supplied ,@temps)
             (declare (type index ,n-supplied)
                      (ignorable ,n-supplied))
+            ,@(check-required-types)
             (cond
               ,@(loop for ((ep . n) . next) on used-eps
                       collect
@@ -355,6 +405,7 @@
            (locall-analyze-fun-1 (force ep)))
          (when (optional-dispatch-more-entry fun)
            (locall-analyze-fun-1 (optional-dispatch-more-entry fun)))))
+      (propagate-xep-arg-types fun)
       xep)))
 
 ;;; Notice a REF that is not in a local-call context. If the REF is
@@ -714,9 +765,15 @@
             :format-arguments (list call-args min-args)))
           ((<= call-args max-args)
            (convert-call ref call
-                         (let ((*current-component* (node-component ref)))
-                           (optional-dispatch-entry-point-fun
-                            fun (- call-args min-args)))))
+                         (let ((ep (let ((*current-component* (node-component ref)))
+                                     (optional-dispatch-entry-point-fun
+                                      fun (- call-args min-args)))))
+                           ;; Going directly to an entry point can
+                           ;; confuse constraint propagation, disable
+                           ;; it until optional-dispatch is removed
+                           ;; completely by delete-optional-dispatch
+                           (setf (lambda-local-call-constraints ep) nil)
+                           ep)))
           ((optional-dispatch-more-entry fun)
            ;; If there are multiple calls to a local function with &rest
            ;; and they all have the same number of arguments,

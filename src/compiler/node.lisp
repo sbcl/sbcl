@@ -1236,7 +1236,8 @@
   ;; True if any of this lambdas variables are still in the process of
   ;; having their optimistic types reach fixpoint.
   (optimistic-pending nil :type boolean)
-  (allow-instrumenting nil :type boolean))
+  (allow-instrumenting nil :type boolean)
+  (local-call-constraints t))
 
 ;;; The CLAMBDA only deals with required lexical arguments. Special,
 ;;; optional, keyword and rest arguments are handled by transforming
@@ -1529,6 +1530,7 @@
 (defprinter (lambda-var :identity t)
   %source-name
   (type :test (not (eq type *universal-type*)))
+  (defined-type :test (not (eq defined-type *universal-type*)))
   ((where-from leaf-where-from) :test (not (eq where-from :assumed)))
   #.
   (let* ((slots (getf (get-flag-info 'lambda-var) :slots))

@@ -1678,14 +1678,7 @@
          (dolist (var (lambda-vars fun))
            (when (and (lambda-var-constraints var)
                       (lambda-var-sets var))
-             (clear-var-sets var gen nil)))
-         (when (functional-kind-eq fun nil optional)
-           (dolist (var (lambda-vars fun))
-             (when (and (lambda-var-constraints var)
-                        (not (lambda-var-arg-info var)))
-               (let ((type (type-for-constraints-p (leaf-defined-type var))))
-                 (when type
-                   (conset-add-constraint gen 'typep var type nil))))))))
+             (clear-var-sets var gen nil)))))
       (ref
        (when (ok-ref-lambda-var node)
          (maybe-add-eql-var-lvar-constraint node gen)
@@ -1770,9 +1763,10 @@
                ;; TODO: mv-combinations are too hairy.
                (when (combination-p node)
                  (constraint-propagate-from-args args vars (copy-conset gen) gen)))
-              ((nil cleanup)
+              ((nil optional cleanup)
                ;; TODO: mv-combinations are too hairy.
-               (when (combination-p node)
+               (when (and (combination-p node)
+                          (lambda-local-call-constraints fun))
                  (let ((new (copy-conset gen))
                        (call-in (combination-constraints-in node)))
                    (constraint-propagate-from-args args vars gen new)
@@ -1950,7 +1944,9 @@
             ;; LETs and ASSIGNMENTs have first order control flow
             ;; (their function heads are no longer linked to the
             ;; component head) so don't need special treatment here.
-            (functional-kind-eq (bind-lambda bind) nil cleanup))
+            (let ((fun (bind-lambda bind)))
+              (and (functional-kind-eq fun nil optional cleanup)
+                   (lambda-local-call-constraints fun))))
        (let ((fun (bind-lambda bind)))
          (loop for ref in (lambda-refs fun)
                for call = (node-dest ref)
@@ -2016,7 +2012,9 @@
 (defun constraint-predecessors (block)
   (let ((bind (block-start-node block)))
     (if (and (bind-p bind)
-             (functional-kind-eq (bind-lambda bind) nil cleanup))
+             (let ((fun (bind-lambda bind)))
+               (and (functional-kind-eq fun nil optional cleanup)
+                    (lambda-local-call-constraints fun))))
         (collect ((pred))
           (dolist (ref (lambda-refs (bind-lambda bind)))
             (let ((call (node-dest ref)))
@@ -2142,7 +2140,6 @@
   (declare (type component component))
   (setf (block-out (component-head component)) (make-conset))
   (init-var-constraints component)
-
   ;; Previous results can confuse propagation and may loop forever
   (do-blocks (block component)
     (setf (block-out block) nil
@@ -2150,12 +2147,15 @@
           (block-worklist-flag block) t)
     (let ((last (block-last block))
           (start (block-start-node block)))
-      (when (and (bind-p start)
-                 (functional-kind-eq (bind-lambda start) nil cleanup))
-        (dolist (ref (lambda-refs (bind-lambda start)))
-          (let ((call (node-dest ref)))
-            (when (combination-p call)
-              (setf (combination-constraints-in call) nil)))))
+      (when (bind-p start)
+        (let ((fun (bind-lambda start)))
+          (when (and (functional-kind-eq fun nil optional cleanup)
+                     (lambda-local-call-constraints fun))
+            (dolist (ref (lambda-refs fun))
+              (let ((call (node-dest ref)))
+                (when (combination-p call)
+                  (setf (combination-constraints-in call) nil)))))))
+
       (when (if-p last)
         (setf (if-alternative-constraints last) nil)
         (setf (if-consequent-constraints last) nil))))
@@ -2168,7 +2168,6 @@
     (when (and *compiler-trace-output*
                (memq :constraints *compile-trace-targets*))
       (print-all-constraints component))
-
     (flet ((find-dead-sets (x)
              (dolist (var (lambda-vars x))
                (when (and (lambda-var-constraints var)
