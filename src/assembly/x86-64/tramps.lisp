@@ -481,3 +481,69 @@
                 (inst ret))))
   (def global-safepoint-tramp global-safepoint-trap)
   (def csp-safepoint-tramp csp-safepoint-trap))
+
+;;; Clear the unused part of the control stack down to the address in RDI, the
+;;; end of the guard page. C can't do this, since it doesn't know where its own
+;;; frame ends.
+(define-assembly-routine (arch-scrub-control-stack (:return-style :none)) ()
+  (let ((limit r9-tn)
+        (xmm0 (make-random-tn (sc-or-lose 'double-reg) 0)))
+    (flet ((c-variable-ea (name)
+             (inst mov rax-tn (rip-relative-ea (make-fixup name :foreign-dataref)))
+             (ea rax-tn)))
+      (assemble ()
+        ;; A margin of 64 bytes, so that the loads below don't touch the guard page
+        (inst lea limit (ea 64 rdi-tn))
+        (inst cmp :dword (c-variable-ea "aggressive_scrub_control_stack") 0)
+        (inst jmp :nz HIT-BOTTOM)
+        ;; Align to a cache line, so that the loads of an iteration are all in one.
+        (inst mov rdi-tn rsp-tn)
+        (inst and rdi-tn -64)
+        (inst cmp rdi-tn limit)
+        (inst jmp :be HIT-BOTTOM)
+        (inst test :dword (c-variable-ea "cpuid_fn1_ecx") (ash 1 19)) ; SSE4.1
+        (inst jmp :nz PROBE-SSE)
+        ;; First look for where to stop, then clear all of that at once.
+        ;; 1. The only possible downside is that there is a tiny chance the OS
+        ;;    could evict a certain page between looking at it and clearing it.
+        ;; 2. Looking at every byte just to write over it would waste bus cycles.
+        ;;    Sampling is good enough.
+        ;; 3. There's no reason to operate on 4k at a time. That granularity
+        ;;    has nothing to do with anything about how the stack is used.
+        PROBE
+        (inst mov rax-tn (ea -64 rdi-tn))
+        (loop for disp from -56 to -8 by 8
+              do (inst or rax-tn (ea disp rdi-tn)))
+        (inst jmp :z FOUND-CLEAR)
+        (inst sub rdi-tn 1024)
+        (inst cmp rdi-tn limit)
+        (inst jmp :a PROBE)
+        (inst jmp HIT-BOTTOM)
+        PROBE-SSE
+        (inst movdqa xmm0 (ea -64 rdi-tn))
+        (loop for disp from -48 to -16 by 16
+              do (inst por xmm0 (ea disp rdi-tn)))
+        (inst ptest xmm0 xmm0)
+        (inst jmp :z FOUND-CLEAR)
+        (inst sub rdi-tn 1024)
+        (inst cmp rdi-tn limit)
+        (inst jmp :a PROBE-SSE)
+        HIT-BOTTOM
+        (inst lea rdi-tn (ea -64 limit))
+        FOUND-CLEAR
+        (inst mov rcx-tn rsp-tn)
+        (inst sub rcx-tn rdi-tn)
+        (inst jmp :be DONE)
+        (inst shr rcx-tn word-shift)
+        (zeroize rax-tn)
+        ;; This needs no memset call:
+        ;; 1. Lisp codegen uses it in the SPLAT vops, so we've already decided
+        ;;    it's fine.
+        ;; 2. Whether or not the CPU has ERMS, this runs as fast as or faster than
+        ;;    individual stores. If present, ERMS has the added benefit of
+        ;;    effectively doing stores that are equal in bit width to the widest
+        ;;    FPR (YMM or ZMM).
+        (inst rep)
+        (inst stos :qword)
+        DONE
+        (inst ret)))))

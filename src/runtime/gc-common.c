@@ -2316,22 +2316,18 @@ scrub_control_stack()
  * it would be unkind to sig_stop_for_gc_handler. Touching the return
  * guard page is not dangerous. For this to work the guard page must
  * be zeroed when protected. */
-void
+NO_SANITIZE_KCFI void
 scrub_thread_control_stack(struct thread *th)
 {
 #ifdef LISP_FEATURE_C_STACK_IS_CONTROL_STACK
     /* On these targets scrubbing from C is a bad idea, so we punt to
-     * a routine in $ARCH-assem.S. */
-    extern void arch_scrub_control_stack(os_vm_address_t)
-#ifdef LISP_FEATURE_X86_64
-        __attribute__((sysv_abi))
-#endif
-        ;
+     * an assembly routine. */
+    typedef CALL_IN void (*scrub_routine)(os_vm_address_t);
     os_vm_address_t guard_upper_bound =
         th->state_word.control_stack_guard_page_protected
         ? CONTROL_STACK_RETURN_GUARD_PAGE(th)
         : CONTROL_STACK_RETURN_GUARD_PAGE(th) + STACK_GUARD_SIZE;
-    arch_scrub_control_stack(guard_upper_bound);
+    ((scrub_routine)ASM_ROUTINE(ARCH_SCRUB_CONTROL_STACK))(guard_upper_bound);
 #else
     os_vm_address_t guard_page_address = CONTROL_STACK_GUARD_PAGE(th);
     os_vm_address_t hard_guard_page_address = CONTROL_STACK_HARD_GUARD_PAGE(th);

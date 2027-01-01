@@ -267,3 +267,33 @@
                 (inst ret))))
   (def global-safepoint-tramp global-safepoint-trap)
   (def csp-safepoint-tramp csp-safepoint-trap))
+
+;;; Clear the unused part of the control stack down to the address that is the
+;;; argument, the end of the guard page. C can't do this, since it doesn't know
+;;; where its own frame ends.
+(define-assembly-routine (arch-scrub-control-stack (:return-style :none)) ()
+  (let ((limit edx-tn)
+        (word (make-ea :dword :base eax-tn)))
+    (flet ((next-word ()                ; :Z if that is on another page
+             (inst test eax-tn #xfff)
+             (inst lea eax-tn (make-ea :dword :base eax-tn :disp -4))))
+      (assemble ()
+        (loadw limit esp-tn 1)
+        (inst lea eax-tn (make-ea :dword :base esp-tn :disp -4))
+        (inst cmp eax-tn limit)
+        (inst jmp :b DONE)
+        ;; Clear the rest of the page.
+        CLEAR
+        (inst mov word 0)
+        (next-word)
+        (inst jmp :nz CLEAR)
+        (inst cmp eax-tn limit)
+        (inst jmp :b DONE)
+        ;; Continue if there is something on the next page.
+        CHECK
+        (inst cmp word 0)
+        (inst jmp :nz CLEAR)
+        (next-word)
+        (inst jmp :nz CHECK)
+        DONE
+        (inst ret)))))
