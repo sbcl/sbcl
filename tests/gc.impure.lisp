@@ -564,4 +564,17 @@
 (with-test (:name :time-measures
             :skipped-on (:not (:and (:or :linux :darwin) :sb-thread)))
   (assert (plusp (sb-thread::thread-sum-stw-pause sb-thread:*current-thread*)))
-  (assert (plusp (sb-thread::thread-gc-virtual-time sb-thread:*current-thread*))))
+  (assert (plusp (sb-thread::thread-gc-virtual-time sb-thread:*current-thread*)))
+  ;; A thread stopped by another one's GC was paused too
+  (let* ((running nil)
+         (stop nil)
+         (thread (sb-thread:make-thread
+                  (lambda ()
+                    ;; No foreign calls from here on, they need not be stopped
+                    (setq running t)
+                    (loop until stop)))))
+    (loop until running)
+    (gc)
+    (setq stop t)
+    (sb-thread:join-thread thread)
+    (assert (plusp (sb-thread::thread-sum-stw-pause thread)))))

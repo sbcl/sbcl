@@ -210,12 +210,20 @@ gc_state_wait(gc_phase_t phase)
              phase, gc_phase_names[phase],
              gc_state.phase_wait[gc_state.phase]);
     gc_assert(gc_state.master == self);
+#ifdef MEASURE_STOP_THE_WORLD_PAUSE
+    struct timespec begin_pause;
+    bool paused = phase == GC_NONE && gc_state.phase != GC_NONE;
+    if (paused) clock_gettime(CLOCK_MONOTONIC, &begin_pause);
+#endif
     gc_state.master = NULL;
     while(gc_state.phase != phase && !(phase == GC_QUIET && (gc_state.phase > GC_QUIET))) {
         CONDITION_VAR_WAIT(&gc_state.phase_cond[phase], &gc_state.lock);
     }
     gc_assert(gc_state.master == NULL);
     gc_state.master = self;
+#ifdef MEASURE_STOP_THE_WORLD_PAUSE
+    if (paused) thread_accrue_stw_time(self, &begin_pause, 0);
+#endif
 }
 
 int
@@ -773,9 +781,19 @@ void thread_interrupted(os_context_t *ctxptr)
 }
 #endif
 
+#ifdef MEASURE_STOP_THE_WORLD_PAUSE
+static struct timespec stw_begin_realtime, stw_begin_cputime;
+#endif
 void
 gc_stop_the_world()
 {
+#ifdef MEASURE_STOP_THE_WORLD_PAUSE
+    /* The collector never waits for the GC to end, so time it separately. */
+    clock_gettime(CLOCK_MONOTONIC, &stw_begin_realtime);
+# ifdef CLOCK_THREAD_CPUTIME_ID
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &stw_begin_cputime);
+# endif
+#endif
     struct thread* self = get_sb_vm_thread();
     odxprint(safepoints, "stop the world");
     WITH_GC_STATE_LOCK {
@@ -835,6 +853,8 @@ void gc_start_the_world()
     WITH_GC_STATE_LOCK {
         gc_state.collector = NULL;
         gc_advance(GC_NONE,GC_COLLECT);
+        thread_accrue_stw_time(get_sb_vm_thread(), &stw_begin_realtime,
+                               &stw_begin_cputime);
     }
 }
 
