@@ -59,6 +59,11 @@
   (once-only ((value value))
     `(inst mov (object-slot-ea ,ptr ,slot ,lowtag) ,value)))
 
+(defmacro routine-for-reg (prefix tn)
+  `(ecase (tn-offset ,tn)
+     ,@(loop for offset in *dword-regs*
+             collect `(,offset ',(symbolicate prefix (svref +dword-register-names+ offset))))))
+
 (defmacro pushw (ptr &optional (slot 0) (lowtag 0))
   `(inst push (object-slot-ea ,ptr ,slot ,lowtag)))
 
