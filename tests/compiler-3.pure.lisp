@@ -2058,7 +2058,8 @@
     ((0 'a) '(a 0 5) :test #'equal)
     ((3 'a) '(3 a 0) :test #'equal)))
 
-(with-test (:name (:local-calls-to-&rest :entry-point :dynamic-extent))
+(with-test (:name (:local-calls-to-&rest :entry-point :dynamic-extent)
+            :skipped-on :interpreter)
   (let ((f (checked-compile
             '(lambda (x y)
               (declare (fixnum x y))
