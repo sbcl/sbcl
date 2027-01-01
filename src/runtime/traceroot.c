@@ -240,6 +240,9 @@ static os_context_t* get_register_context(struct thread* th)
 static lispobj* get_stackptr(struct thread* th)
 {
     if (th == get_sb_vm_thread()) return (lispobj*)cur_thread_stackptr_at_entry;
+#ifdef LISP_FEATURE_SB_SAFEPOINT
+    return os_get_csp(th); // set in every stopped thread
+#endif
 #ifdef LISP_FEATURE_NONSTOP_FOREIGN_CALL
     lispobj* csp = th->control_stack_pointer;
     if (csp) return csp;
@@ -261,6 +264,7 @@ static char* NO_SANITIZE_MEMORY deduce_thread_pc(struct thread* th, void** addr)
 
     if (th != get_sb_vm_thread()) {
         int i = fixnum_value(read_TLS(FREE_INTERRUPT_CONTEXT_INDEX,th));
+        if (i == 0) return 0; // in a foreign call
         os_context_t *c = nth_interrupt_context(i-1, th);
         fp = (uword_t*)*os_context_register_addr(c,reg_FP);
     }

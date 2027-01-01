@@ -15,8 +15,7 @@
 ;;;; and I don't care too much why, since the functionality still works.
 ;;;; It's just that sometimes we get :PINNED as a root instead of
 ;;;; the expected reference to the one and only thread.
-;;;; And also sb-safepoint gets a crash in C.
-#-(and (or arm64 ppc64 x86-64) sb-thread (not sb-safepoint) (not gc-stress))
+#-(and (or arm64 ppc64 x86-64) sb-thread (not win32) (not gc-stress))
 (invoke-restart 'run-tests::skip-file)
 
 (setq sb-ext:*evaluator-mode* :compile)
@@ -79,6 +78,27 @@
 (with-test (:name (sb-ext:search-roots :stack-direct)
             :fails-on :sunos)
   (f0))
+
+;;; The stack of a thread which is blocked in a foreign call
+(with-test (:name (sb-ext:search-roots :stack-of-other-thread)
+            :fails-on :sunos)
+  (let* ((wp)
+         (ready (sb-thread:make-semaphore))
+         (done (sb-thread:make-semaphore))
+         (thread (sb-thread:make-thread
+                  (lambda ()
+                    (let ((c (cons 1 2)))
+                      (setq wp (make-weak-pointer c))
+                      (sb-thread:signal-semaphore ready)
+                      (sb-thread:wait-on-semaphore done)
+                      c))
+                  :name "holder")))
+    (sb-thread:wait-on-semaphore ready)
+    (sleep .1)
+    (let ((paths (sb-ext:search-roots wp :criterion :static :print nil)))
+      (sb-thread:signal-semaphore done)
+      (sb-thread:join-thread thread)
+      (assert (equal (car (cadar paths)) "holder")))))
 
 ;;; Employ circumlocution so the file loader doesn't hold on to a string "hi"
 (defvar *string-hi*)
