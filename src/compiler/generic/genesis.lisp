@@ -3831,7 +3831,12 @@ static inline int hashtable_weakness(struct hash_table* ht) { return ht->uw_flag
     ;; The code can move, so store the offset for ASM_ROUTINE in the runtime.
     (cold-set (cold-intern symbol :gspace *static*)
               (make-descriptor (- (lookup-assembler-reference symbol)
-                                  (descriptor-base-address *assembler-routines*))))))
+                                  (descriptor-base-address *assembler-routines*)))))
+  ;; The code can't move here.
+  #+arm
+  (dolist (symbol '(sb-vm::alloc-tramp sb-vm::list-alloc-tramp))
+    (cold-set (cold-intern symbol :gspace *static*)
+              (make-descriptor (lookup-assembler-reference symbol)))))
 
 (defun write-sc+offset-coding (stream)
   (flet ((write-array (name bytes)

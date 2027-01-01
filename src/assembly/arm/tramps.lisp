@@ -210,6 +210,43 @@
     (emit-label all-threads)
     (inst word (make-fixup "all_threads" :foreign-dataref))))
 
+;;; The caller has pushed the size, which the result replaces, and LR.
+;;; The GC doesn't need to see any registers, since this is pseudo-atomic.
+(macrolet
+    ((def (name c-name)
+       `(define-assembly-routine (,name (:return-style :none))
+            ((:temp r0 any-reg r0-offset)
+             (:temp r1 any-reg r1-offset)
+             (:temp r2 any-reg r2-offset)
+             (:temp r3 any-reg lexenv-offset))
+          (let* ((regs (list r0 r1 r2 r3 nargs-tn lr-tn))
+                 (d0 (make-random-tn (sc-or-lose 'double-reg) 0)) ; up to D7
+                 (size (+ (* n-word-bytes (length regs)) (* 8 8)))
+                 (all-threads (gen-label))
+                 (fun (gen-label)))
+            (inst stm (cons nsp-tn :decrement) regs)
+            (inst fstmd (cons nsp-tn :decrement) d0 8)
+            (load-current-thread-base r0 all-threads)
+            (save-lisp-context r0 cfp-tn)
+            (inst ldr r0 (@ nsp-tn size))
+            ;; Not a fixup for a function, as that would use NFP.
+            (inst load-from-label lr-tn lr-tn fun)
+            (loadw lr-tn lr-tn)
+            (inst blx lr-tn)
+            (inst str r0 (@ nsp-tn size))
+            (load-current-thread-base r0 all-threads)
+            (inst mov r1 0)
+            (storew r1 r0 thread-ffcall-active-p-slot)
+            (inst fldmd (cons nsp-tn :increment) d0 8)
+            (inst ldm (cons nsp-tn :increment) regs)
+            (inst bx lr-tn)
+            (emit-label all-threads)
+            (inst word (make-fixup "all_threads" :foreign-dataref))
+            (emit-label fun)
+            (inst word (make-fixup ,c-name :foreign-dataref))))))
+  (def alloc-tramp "alloc")
+  (def list-alloc-tramp "alloc_list"))
+
 ;;; PSEUDO-ATOMIC and C call this to run what was deferred.
 (define-assembly-routine do-pending-interrupt ()
   (inst debug-trap)

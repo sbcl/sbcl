@@ -79,13 +79,7 @@
 
 (defconstant alien-linkage-table-growth-direction :down)
 (defconstant alien-linkage-table-entry-size 16)
-;;; Link these as data entries so that we store only the address of the
-;;; handwritten assembly code in the alien linkage table, and not a trampoline
-;;; to the trampoline. The ALLOCATION macro just wants an address.
-(setq *alien-linkage-table-predefined-entries* '(("alloc_tramp" t)
-                                                 ("list_alloc_tramp" t)))
 
-
 ;;;; other miscellaneous constants
 
 (defenum (:start 8)
@@ -111,7 +105,11 @@
 
      ;; interrupt handling
      *pseudo-atomic-atomic*
-     *pseudo-atomic-interrupted*)
+     *pseudo-atomic-interrupted*
+
+     ;; the addresses of these assembly routines, for ALLOCATION
+     alloc-tramp
+     list-alloc-tramp)
   #'equalp)
 
 (defconstant-eqx +static-fdefns+ `#(,@common-static-fdefns) #'equalp)

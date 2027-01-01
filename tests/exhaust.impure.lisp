@@ -214,4 +214,19 @@
                                              'sb-vm::do-pending-interrupt))
                             (function void))))
 
+(defun exhaust-heap-below-frames (depth)
+  (if (plusp depth)
+      (+ depth (exhaust-heap-below-frames (1- depth)))
+      (handler-case
+          (progn
+            (opaque-identity
+             (make-array (truncate (sb-ext:dynamic-space-size) sb-vm:n-word-bytes)))
+            0)
+        (sb-kernel::heap-exhausted-error () 0))))
+
+;;; The handler must not overwrite the frames made since the last call to C.
+(with-test (:name :heap-exhaustion-keeps-frames)
+  (sb-unix:unix-getpid)
+  (assert (= (exhaust-heap-below-frames 100) 5050)))
+
 ;;; OK!

@@ -192,16 +192,14 @@
 ;;; surround a call to ALLOCATION anyway), and to indicate that the
 ;;; P-A FLAG-TN is also acceptable here.
 
-#+gencgc
 (defun allocation-tramp (type alloc-tn size back-label)
   (when (integerp size)
     (load-immediate-word alloc-tn size))
   ;; Using the native stack is OK - the register values have fixnum nature.
   (inst stm (cons nsp-tn :decrement) (list (if (integerp size) alloc-tn size) lr-tn))
-  ;; select the C function index as per *ALIEN-LINKAGE-TABLE-PREDEFINED-ENTRIES*
-  (let ((index (if (eq type 'list) 1 0)))
-    (inst ldr alloc-tn (@ null-tn (- (alien-linkage-index-to-addr index)
-                                     nil-value))))
+  (if (eq type 'list)
+      (load-symbol-value alloc-tn list-alloc-tramp)
+      (load-symbol-value alloc-tn alloc-tramp))
   (inst blx alloc-tn)
   (inst ldm (cons nsp-tn :increment) (list alloc-tn lr-tn))
   (inst b back-label))
