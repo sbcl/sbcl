@@ -49,9 +49,6 @@
 
 (defconstant alien-linkage-table-entry-size 32)
 (defconstant alien-linkage-table-growth-direction :down)
-(setq *alien-linkage-table-predefined-entries*
-      '(("alloc" nil)
-        ("alloc_list" nil)))
 
 (defenum (:start 8)
   halt-trap

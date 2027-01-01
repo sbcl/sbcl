@@ -5,116 +5,6 @@
 
 (in-package "SB-VM")
 
-(defun save-to-stack (tns sp-tn &optional (start 0) floatp)
-  (loop for tn in tns
-        for i from start by (if floatp 8 n-word-bytes)
-        do (if floatp
-               (inst fstore :double tn sp-tn i)
-               (inst #-64-bit sw #+64-bit sd tn sp-tn i))))
-
-(defun pop-from-stack (tns sp-tn &optional (start 0) floatp)
-  (loop for tn in tns
-        for i from start by (if floatp 8 n-word-bytes)
-        do (if floatp
-               (inst fload :double tn sp-tn i)
-               (inst #-64-bit lw #+64-bit ld tn sp-tn i))))
-
-#+gencgc
-(defmacro define-alloc-tramp-stub (alloc-tn-offset tramp-name)
-  `(define-assembly-routine
-       (,(alloc-tramp-stub-name alloc-tn-offset
-                                (if (eq tramp-name 'alloc-tramp-list)
-                                    'list
-                                    'generic))
-        (:return-style :none))
-       ((:temp free+size unsigned-reg ,alloc-tn-offset)
-        (:temp object-end descriptor-reg ,alloc-tn-offset))
-     (inst addi csp-tn csp-tn n-word-bytes)
-     (storew free+size csp-tn -1)
-     (move free+size lip-tn)
-     (inst jal lip-tn (make-fixup ',tramp-name :assembly-routine))
-     (move lip-tn object-end)
-     (loadw object-end csp-tn -1)
-     (inst subi csp-tn csp-tn n-word-bytes)
-     (inst jalr zero-tn lip-tn 0)))
-
-#+gencgc
-(defmacro define-alloc-tramp (tramp-name c-name)
-  `(define-assembly-routine (,tramp-name (:return-style :none))
-       ((:temp temp unsigned-reg nl0-offset)
-        (:temp ca0 any-reg ca0-offset))
-     (let* ((nl-registers
-              (loop for i in (intersection (union (list nl0-offset)
-                                                  non-descriptor-regs)
-                                           c-unsaved-registers)
-                    collect (make-reg-tn i 'unsigned-reg)))
-            (lisp-registers
-              (loop for i in (intersection
-                              (union (list ca0-offset lip-offset cfp-offset
-                                           null-offset code-offset
-                                           #+sb-thread thread-offset)
-                                     descriptor-regs)
-                              c-unsaved-registers)
-                    collect (make-reg-tn i 'descriptor-reg)))
-            (float-registers
-              (loop for i in c-unsaved-float-registers
-                    collect (make-reg-tn i 'double-reg)))
-            (float-framesize (* (length float-registers) 8))
-            (nl-framesize (* (length nl-registers) n-word-bytes))
-            (number-framesize
-              ;; New space for the number stack, making sure to respect
-              ;; number stack alignment.
-              (logandc2 (+ (+ nl-framesize float-framesize)
-                           +number-stack-alignment-mask+)
-                        +number-stack-alignment-mask+))
-            (lisp-framesize (* (length lisp-registers) n-word-bytes))
-            (nl-start (- number-framesize nl-framesize))
-            (float-start (- nl-start float-framesize)))
-       (inst subi nsp-tn nsp-tn number-framesize)
-       (save-to-stack nl-registers nsp-tn nl-start)
-       (save-lisp-context csp-tn cfp-tn temp)
-       ;; Create a new frame and save descriptor regs on the stack for GC
-       ;; to see.
-       (save-to-stack lisp-registers csp-tn)
-       (loadw ca0 csp-tn -1)
-       ;; Recover and save the size.
-       (load-alloc-free-pointer temp)
-       (inst sub ca0 ca0 temp)
-       (storew ca0 csp-tn -1)
-       (inst addi csp-tn csp-tn lisp-framesize)
-       (save-to-stack float-registers nsp-tn float-start t)
-       (inst jal ra-tn (make-fixup ,c-name :foreign))
-       (pop-from-stack float-registers nsp-tn float-start t)
-       (inst subi csp-tn csp-tn lisp-framesize)
-       (loadw temp csp-tn -1)
-       ;; Point to the end of the object, so we can fold the lowtag and
-       ;; size additions in the fast case.
-       (inst add ca0 ca0 temp)
-       (storew ca0 csp-tn -1)
-       (pop-from-stack lisp-registers csp-tn)
-       (storew zero-tn (load-current-thread-base temp) thread-ffcall-active-p-slot)
-       (pop-from-stack nl-registers nsp-tn nl-start)
-       (inst addi nsp-tn nsp-tn number-framesize)
-       (inst jalr zero-tn lip-tn 0))))
-
-(define-alloc-tramp alloc-tramp "alloc")
-(define-alloc-tramp alloc-tramp-list "alloc_list")
-
-;;; Define allocation stubs. The purpose of creating these stubs is to
-;;; reduce the number of instructions needed at the site of
-;;; allocation, offloading the call-out setup onto assembly
-;;; routines. The cost of indirection doesn't matter as this is in the
-;;; slow case.
-#+gencgc
-(macrolet ((define-alloc-tramp-stubs ()
-             `(progn
-                ,@(mapcar (lambda (tn-offset)
-                            `(progn
-                               (define-alloc-tramp-stub ,tn-offset alloc-tramp)
-                               (define-alloc-tramp-stub ,tn-offset alloc-tramp-list)))
-                          (union descriptor-regs non-descriptor-regs)))))
-  (define-alloc-tramp-stubs))
-
 (define-fun-tramp undefined-tramp
     ((:temp ra non-descriptor-reg ra-offset))
   ;; Point reg_CODE to the header and tag it as function, since
@@ -137,39 +27,51 @@
   (loadw function lexenv-tn closure-fun-slot fun-pointer-lowtag)
   (inst jalr zero-tn function (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag)))
 
-(defun make-reg-tns (offsets)
-  (mapcar #'make-reg-tn offsets))
+(defun make-reg-tns (offsets &optional float-offsets)
+  (append (mapcar #'make-reg-tn offsets)
+          (loop for offset in float-offsets
+                collect (make-reg-tn offset 'double-reg))))
 
-(defun save-regs (regs float-regs base)
-  (save-to-stack regs base)
-  (save-to-stack float-regs base (* n-word-bytes (length regs)) t))
-
-(defun restore-regs (regs float-regs base)
-  (pop-from-stack regs base)
-  (pop-from-stack float-regs base (* n-word-bytes (length regs)) t))
-
-(defun saved-regs-size (regs float-regs)
-  (align-up (+ (* n-word-bytes (length regs)) (* 8 (length float-regs)))
+(defun regs-size (regs)
+  (align-up (loop for reg in regs
+                  sum (if (sc-is reg double-reg) 8 n-word-bytes))
             (1+ +number-stack-alignment-mask+)))
 
-(defun push-regs (regs float-regs)
-  (inst subi nsp-tn nsp-tn (saved-regs-size regs float-regs))
-  (save-regs regs float-regs nsp-tn))
+(defun save-regs (regs base &aux (offset 0))
+  (dolist (reg regs)
+    (cond ((sc-is reg double-reg)
+           (inst fstore :double reg base offset)
+           (incf offset 8))
+          (t
+           (inst #-64-bit sw #+64-bit sd reg base offset)
+           (incf offset n-word-bytes)))))
 
-(defun pop-regs (regs float-regs)
-  (restore-regs regs float-regs nsp-tn)
-  (inst addi nsp-tn nsp-tn (saved-regs-size regs float-regs)))
+(defun restore-regs (regs base &aux (offset 0))
+  (dolist (reg regs)
+    (cond ((sc-is reg double-reg)
+           (inst fload :double reg base offset)
+           (incf offset 8))
+          (t
+           (inst #-64-bit lw #+64-bit ld reg base offset)
+           (incf offset n-word-bytes)))))
 
-(let ((regs (make-reg-tns c-saved-registers))
-      (float-regs (make-reg-tns c-saved-float-registers)))
+(defun push-regs (regs)
+  (inst subi nsp-tn nsp-tn (regs-size regs))
+  (save-regs regs nsp-tn))
+
+(defun pop-regs (regs)
+  (restore-regs regs nsp-tn)
+  (inst addi nsp-tn nsp-tn (regs-size regs)))
+
+(let ((regs (make-reg-tns c-saved-registers c-saved-float-registers)))
   (defun save-c-registers ()
-    (push-regs regs float-regs)
-    (inst addi nargs-tn nsp-tn (saved-regs-size regs float-regs))
+    (push-regs regs)
+    (inst addi nargs-tn nsp-tn (regs-size regs))
     (inst li null-tn nil-value))
 
   (defun return-to-c (&optional callback)
     (declare (ignore callback))
-    (pop-regs regs float-regs)
+    (pop-regs regs)
     (inst jalr zero-tn ra-tn 0)))
 
 (defun load-current-thread (label)
@@ -226,25 +128,71 @@
 
 #+sb-thread
 (let ((regs (make-reg-tns (list* lexenv-offset nargs-offset
-                                 (loop for i from ca0-offset to ca7-offset collect i))))
-      (float-regs (make-reg-tns (loop for i from fa0-offset to fa7-offset collect i))))
+                                 (loop for i from ca0-offset to ca7-offset collect i))
+                          (loop for i from fa0-offset to fa7-offset collect i))))
   (defun load-callback-registers ()
     (inst subi nsp-tn nsp-tn 16)
     (storew (make-reg-tn ca0-offset) nsp-tn)
     (move thread-base-tn (make-reg-tn ca1-offset))
     (move lip-tn (make-reg-tn ca0-offset))
-    (restore-regs regs float-regs lip-tn))
+    (restore-regs regs lip-tn))
 
   (defun store-callback-registers ()
     (loadw lip-tn nsp-tn)
     (inst addi nsp-tn nsp-tn 16)
-    (save-regs regs float-regs lip-tn))
+    (save-regs regs lip-tn))
 
   (defun call-with-callback-registers (name)
-    (push-regs regs float-regs)
+    (push-regs regs)
     (move (make-reg-tn ca0-offset) nsp-tn)
     (inst jal ra-tn (make-fixup name :foreign))
-    (pop-regs regs float-regs)))
+    (pop-regs regs)))
+
+;;; A stub has put the free pointer plus the size on the control stack, where it
+;;; gets the end of the object. This is pseudo-atomic, so the GC doesn't look at
+;;; the registers.
+(macrolet
+    ((def (name c-name)
+       `(define-assembly-routine (,name (:return-style :none))
+            ((:temp temp unsigned-reg nl0-offset)
+             (:temp ca0 any-reg ca0-offset))
+          (let ((regs (make-reg-tns c-unsaved-registers c-unsaved-float-registers)))
+            (push-regs regs)
+            (save-lisp-context csp-tn cfp-tn temp)
+            (loadw ca0 csp-tn -1)
+            (load-alloc-free-pointer temp)
+            (inst sub ca0 ca0 temp)
+            (storew ca0 csp-tn -1)      ; the size
+            (inst jal ra-tn (make-fixup ,c-name :foreign))
+            (loadw temp csp-tn -1)
+            (inst add ca0 ca0 temp)
+            (storew ca0 csp-tn -1)
+            (storew zero-tn (load-current-thread-base temp) thread-ffcall-active-p-slot)
+            (pop-regs regs)
+            (inst jalr zero-tn lip-tn 0)))))
+  (def alloc-tramp "alloc")
+  (def list-alloc-tramp "alloc_list"))
+
+;;; There is one for each register, to keep the allocation sites small. They get
+;;; the free pointer plus the size in it and return the end of the object.
+(macrolet
+    ((def (type tramp)
+       `(progn
+          ,@(loop for offset in (union descriptor-regs non-descriptor-regs)
+                  collect
+                  `(define-assembly-routine
+                       (,(alloc-tramp-stub-name offset type) (:return-style :none))
+                       ((:temp reg unsigned-reg ,offset))
+                     (inst addi csp-tn csp-tn n-word-bytes)
+                     (storew reg csp-tn -1)
+                     (move reg lip-tn)
+                     (inst jal lip-tn (make-fixup ',tramp :assembly-routine))
+                     (move lip-tn reg)
+                     (loadw reg csp-tn -1)
+                     (inst subi csp-tn csp-tn n-word-bytes)
+                     (inst jalr zero-tn lip-tn 0))))))
+  (def nil alloc-tramp)
+  (def list list-alloc-tramp))
 
 ;;; C calls this to run what a pseudo-atomic section has deferred.
 (define-assembly-routine do-pending-interrupt ()
