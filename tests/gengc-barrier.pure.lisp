@@ -82,3 +82,10 @@
                       (let ((vector (make-array 10)))
                         (declare (dynamic-extent vector))
                         (setf (aref vector 0) *)))))
+
+(with-test (:name :&rest)
+  (assert-barriers 1 0
+                   `(lambda (&rest x)
+                      (let ((l (list 10)))
+                        (setf (car l) (car x))
+                        l))))

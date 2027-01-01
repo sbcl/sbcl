@@ -1224,6 +1224,8 @@
                                                           (let ((enclose (xep-enclose leaf)))
                                                             (and enclose
                                                                  (node-dominates-p enclose node)))))))))
+                                     ;; &rest lists are not modified
+                                     ((combination-is use '(%more-arg)))
                                      ((not (node-dominates-p use node))
                                       (return))))
                              value-lvar)
