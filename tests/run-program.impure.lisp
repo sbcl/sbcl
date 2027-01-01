@@ -281,8 +281,8 @@
 ;; We can't check for the signal itself since run-program.c resets the
 ;; forked process' signal mask to defaults. But the default is `stop'
 ;; of which we can be notified asynchronously by providing a status hook.
-(with-test (:name (run-program :inherit-stdin) :fails-on :win32
-                  :skipped-on :no-bin-ed-installed)
+(with-test (:name (run-program :inherit-stdin)
+                  :skipped-on (or :win32 :no-bin-ed-installed))
   (let (stopped)
     (flet ((status-hook (proc)
              (case (process-status proc)

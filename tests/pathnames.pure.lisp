@@ -838,8 +838,7 @@
          (native-namestring (user-homedir-pathname))))
 
 ;;; lp#673625
-(with-test (:name :pathname-escape-first-directory-component
-            :fails-on :win32)
+(with-test (:name :pathname-escape-first-directory-component)
   ;; ~ / :HOME
   (assert (equal (pathname-directory #-win32 #p"\\~/foo/"
                                      #+win32 #p"^~/foo/")
@@ -851,7 +850,9 @@
   (assert (equal (namestring (make-pathname :directory '(:absolute "~zot")))
                  "/~zot/"))
   ;; * / :WILD
-  (assert (equal (pathname-directory #p"\\*/") '(:relative "*"))))
+  (assert (equal (pathname-directory #-win32 #p"\\*/"
+                                     #+win32 #p"^*/")
+                 '(:relative "*"))))
 
 ;;; E stands for the escape character.
 (with-test (:name (namestring :tilde :read-back))

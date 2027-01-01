@@ -279,9 +279,7 @@
            (sb-thread:join-thread thread))
       (mapc #'sb-di:delete-breakpoint breakpoints))))
 
-(with-test (:name (:breakpoint :hit-again)
-            :broken-on (and :arm64 :win32)
-            :fails-on :win32)
+(with-test (:name (:breakpoint :hit-again))
   (let ((hits 0))
     (call-with-breakpoints
      'branches-on-type

@@ -121,16 +121,14 @@
         (sb-thread:wait-on-semaphore sem)))))
 
 (with-test (:name (:deadline sb-thread:join-thread)
-            :skipped-on (not :sb-thread)
-            :broken-on :win32)
+            :skipped-on (not :sb-thread))
   (assert-timeout ("A deadline was reached after 1 second.")
     (sb-sys:with-deadline (:seconds 1)
       (sb-thread:join-thread
        (make-kill-thread (lambda () (loop (sleep 1))))))))
 
 (with-test (:name (:deadline :futex-wait-eintr)
-            :skipped-on (or (not :sb-thread) :gc-stress)
-            :broken-on (or :win32 (and :darwin :gc-stress)))
+            :skipped-on (or (not :sb-thread) :gc-stress))
   (let ((lock (sb-thread:make-mutex))
         (waitp t))
     (make-join-thread (lambda ()

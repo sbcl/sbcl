@@ -16,7 +16,7 @@
 (defvar *weak-vect* (sb-int:make-weak-vector 8))
 (defmacro wvref (v i) `(sb-int:weak-vector-ref ,v ,i))
 (with-test (:name :weak-vector
-            :fails-on (and :c-stack-is-control-stack :win32))
+            :fails-on (and :win32 :x86))
   (let ((a *weak-vect*)
         (random-symbol (make-symbol "FRED")))
     (flet ((x ()

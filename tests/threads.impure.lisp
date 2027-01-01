@@ -21,7 +21,7 @@
 (setf sb-unix::*on-dangerous-wait* :error)
 
 (with-test (:name :custom-stack-size :skipped-on (:not :sb-thread)
-            :fails-on :win32)
+            :fails-on (and :win32 :c-stack-is-control-stack))
   (let ((old-size (extern-alien "thread_control_stack_size" unsigned-int))
         (new-size 131072))
     (setf (extern-alien "thread_control_stack_size" unsigned-int) new-size)

@@ -51,11 +51,6 @@
 (defun split-at-slashes-and-backslashes (namestr start end)
   (declare (type simple-string namestr)
            (type index start end))
-  ;; FIXME: There is a fundamental brokenness in using the same
-  ;; character as escape character and directory separator in
-  ;; non-native pathnames. (PATHNAME-DIRECTORY #P"\\*/") should
-  ;; probably be (:RELATIVE "*") everywhere, but on Windows it's
-  ;; (:ABSOLUTE :WILD)! See lp#673625.
   (let ((absolute (and (/= start end)
                        (or (char= (schar namestr start) #\/)
                            (char= (schar namestr start) #\\)))))
