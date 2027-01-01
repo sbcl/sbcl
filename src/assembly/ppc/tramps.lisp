@@ -5,22 +5,10 @@
 
 (in-package "SB-VM")
 
-(define-assembly-routine
-    (xundefined-tramp (:return-style :none)
-                      (:align n-lowtag-bits)
-                      (:export undefined-tramp
-                               (undefined-tramp-tagged ; can this junk go away?
-                                (+ xundefined-tramp
-                                   fun-pointer-lowtag))))
+(define-fun-tramp (undefined-tramp-tagged undefined-tramp) ; can this junk go away?
     ;; I very much suspect this doesn't have to be wired to fdefn-tn any more.
     ;; (Same goes for funcallable-instance-tramp)
     ((:temp fdefn-tn descriptor-reg fdefn-offset))
-  (inst nword simple-fun-widetag) ;; header
-  (inst nword (make-fixup 'undefined-tramp-tagged :assembly-routine)) ;; self
-  (dotimes (i (- simple-fun-insts-offset 2))
-    (inst nword nil-value))
-
-  UNDEFINED-TRAMP
   ;; I see no purpose to computing CODE-TN here. Normally we need it in order
   ;; to load header constants since there is no PC-relative load form,
   ;; but there are no constants, and this routine can't be GC'ed so it's
@@ -59,11 +47,7 @@
                                             fun-pointer-lowtag))
                                #+64-bit funcallable-instance-tramp))
     (#-64-bit (:temp fdefn-tn descriptor-reg fdefn-offset))
-  (inst nword simple-fun-widetag)
-  (inst nword (make-fixup 'funcallable-instance-tramp :assembly-routine))
-  (dotimes (i (- simple-fun-insts-offset 2))
-    (inst nword nil-value))
-
+  (emit-fun-header 'funcallable-instance-tramp)
   #+64-bit FUNCALLABLE-INSTANCE-TRAMP
   (loadw lexenv-tn lexenv-tn funcallable-instance-function-slot fun-pointer-lowtag)
   #-64-bit

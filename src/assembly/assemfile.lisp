@@ -281,3 +281,23 @@
            ,@(mapcar (lambda (res)
                        `(move ,(reg-spec-name res) ,(reg-spec-temp res)))
                      results))))))
+
+(defun sb-vm::emit-fun-header (self)
+  (inst* '.lispwords
+         (list* sb-vm:simple-fun-widetag
+                (make-fixup self :assembly-routine)
+                (make-list (- sb-vm:simple-fun-insts-offset 2)
+                           :initial-element sb-vm:nil-value))))
+
+(defmacro sb-vm::define-fun-tramp (name-and-entry vars &body body)
+  (destructuring-bind (name &optional entry) (ensure-list name-and-entry)
+    (let ((start (symbolicate "X" (or entry name)))
+          (entry (ensure-list entry)))
+      `(sb-vm::define-assembly-routine
+           (,start (:return-style :none)
+                   (:align sb-vm:n-lowtag-bits)
+                   (:export ,@entry (,name (+ ,start sb-vm:fun-pointer-lowtag))))
+           ,vars
+         (sb-vm::emit-fun-header ',name)
+         ,@entry
+         ,@body))))

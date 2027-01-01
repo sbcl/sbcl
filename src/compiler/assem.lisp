@@ -2063,8 +2063,11 @@
                                        (- (segment-header-skew segment))
                                        (- sb-vm:other-pointer-lowtag)
                                        (label-position val)))))))
+                  ((integerp val)
+                   (emit-bytes segment val))
                   (t
-                   (emit-bytes segment val))))
+                   (sb-c:note-fixup segment :absolute val)
+                   (emit-bytes segment 0))))
           vals))))
 
 ;;;; Peephole pass

@@ -115,17 +115,8 @@
                           (union descriptor-regs non-descriptor-regs)))))
   (define-alloc-tramp-stubs))
 
-(define-assembly-routine
-    (xundefined-tramp (:return-style :none)
-                      (:align n-lowtag-bits)
-                      (:export (undefined-tramp
-                                (+ xundefined-tramp fun-pointer-lowtag))))
+(define-fun-tramp undefined-tramp
     ((:temp ra non-descriptor-reg ra-offset))
-  (inst machine-word simple-fun-widetag)
-  (inst machine-word (make-fixup 'undefined-tramp :assembly-routine))
-  (dotimes (i (- simple-fun-insts-offset 2))
-    (inst machine-word nil-value))
-
   ;; Point reg_CODE to the header and tag it as function, since
   ;; the debugger regards a function pointer in reg_CODE which
   ;; doesn't point to a code object as undefined function.
@@ -134,32 +125,14 @@
   (storew ra cfp-tn ra-save-offset)
   (error-call nil 'undefined-fun-error lexenv-tn))
 
-(define-assembly-routine
-    (xclosure-tramp (:return-style :none)
-                      (:align n-lowtag-bits)
-                      (:export (closure-tramp
-                                (+ xclosure-tramp fun-pointer-lowtag))))
+(define-fun-tramp closure-tramp
     ((:temp function descriptor-reg l0-offset))
-  (inst machine-word simple-fun-widetag)
-  (inst machine-word (make-fixup 'closure-tramp :assembly-routine))
-  (dotimes (i (- simple-fun-insts-offset 2))
-    (inst machine-word nil-value))
-
   (loadw lexenv-tn lexenv-tn fdefn-fun-slot other-pointer-lowtag)
   (loadw function lexenv-tn closure-fun-slot fun-pointer-lowtag)
   (inst jalr zero-tn function (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag)))
 
-(define-assembly-routine
-    (xfuncallable-instance-tramp (:return-style :none)
-                      (:align n-lowtag-bits)
-                      (:export (funcallable-instance-tramp
-                                (+ xfuncallable-instance-tramp fun-pointer-lowtag))))
+(define-fun-tramp funcallable-instance-tramp
     ((:temp function descriptor-reg l0-offset))
-  (inst machine-word simple-fun-widetag)
-  (inst machine-word (make-fixup 'funcallable-instance-tramp :assembly-routine))
-  (dotimes (i (- simple-fun-insts-offset 2))
-    (inst machine-word nil-value))
-
   (loadw lexenv-tn lexenv-tn funcallable-instance-function-slot fun-pointer-lowtag)
   (loadw function lexenv-tn closure-fun-slot fun-pointer-lowtag)
   (inst jalr zero-tn function (- (* simple-fun-insts-offset n-word-bytes) fun-pointer-lowtag)))
