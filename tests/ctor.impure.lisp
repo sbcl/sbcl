@@ -465,8 +465,7 @@
     ((x obsolete-1) added discarded plist &key)
   (declare (ignore added discarded plist))
   (error "~S is new" x))
-(with-test (:name (make-instance :after-invalidation)
-            :fails-on :sb-fasteval)
+(with-test (:name (make-instance :after-invalidation))
   (flet ((test ()
            (dolist (x (list (make-instance 'obsolete-1)
                             (make-instance 'obsolete-2 :b (first '(2)))
@@ -481,3 +480,21 @@
     (eval '(defclass obsolete-1 () ((c :initform 3) (a :initform 1 :accessor obsolete-a))))
     (test)
     (assert (eql (slot-value (make-instance 'obsolete-2 :b 1) 'c) 3))))
+
+;;; Also when the methods are called rather than a constructor.
+(defclass obsolete-fin-1 (sb-mop:funcallable-standard-object) ()
+  (:metaclass sb-mop:funcallable-standard-class))
+(defclass obsolete-fin-2 (obsolete-fin-1) ()
+  (:metaclass sb-mop:funcallable-standard-class))
+(with-test (:name (allocate-instance :after-superclass-invalidation))
+  (loop for (super sub) in '((obsolete-1 obsolete-2)
+                             (obsolete-fin-1 obsolete-fin-2))
+        do (funcall (opaque-identity #'allocate-instance) (find-class sub))
+           (make-instances-obsolete super)
+           (let ((x (funcall (opaque-identity #'allocate-instance)
+                             (find-class sub))))
+             (assert (not (sb-kernel:layout-invalid
+                           (sb-kernel:layout-of x)))))
+           (make-instances-obsolete super)
+           ;; This used to call UPDATE-INSTANCE-FOR-REDEFINED-CLASS.
+           (make-instance (opaque-identity (find-class sub)))))

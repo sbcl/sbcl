@@ -471,14 +471,23 @@
       (cons
        (car position))))))
 
+;;; The wrapper of CLASS may have been invalidated along with that of a
+;;; superclass.
+(defun allocation-wrapper (class)
+  (declare (inline ensure-class-finalized))
+  (let ((wrapper (class-wrapper (ensure-class-finalized class))))
+    (cond ((eq (layout-invalid wrapper) t)
+           (%force-cache-flushes class)
+           (class-wrapper class))
+          (t
+           wrapper))))
+
 ;;; FIXME: AMOP says that allocate-instance implies finalize-inheritance
 ;;; if the class is not yet finalized, but we don't seem to be taking
 ;;; care of this for non-standard-classes.
 (defmethod allocate-instance ((class standard-class) &rest initargs)
-  (declare (ignore initargs)
-           (inline ensure-class-finalized))
-  (allocate-standard-instance
-   (class-wrapper (ensure-class-finalized class))))
+  (declare (ignore initargs))
+  (allocate-standard-instance (allocation-wrapper class)))
 
 (defmethod allocate-instance ((class structure-class) &rest initargs)
   (declare (ignore initargs))
