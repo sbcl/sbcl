@@ -274,14 +274,14 @@
 
         ;; LISTIFY-REST-ARG computes a tagged pointer to the _last_ cons in the memory block,
         ;; not the first cons.
-        (list (lea :qword ?end (ea 0 ?nbytes ?free))
+        (list (lea :qword ?end (ea 0 ?free ?nbytes))
               (cmp :qword ?end :tlab-limit)
               (jmp :a ?_)
               (mov :qword :tlab-freeptr ?end)
               (lea :qword ?free (ea ,(- sb-vm:list-pointer-lowtag
                                         (* sb-vm:cons-size sb-vm:n-word-bytes))
                                     ?free ?nbytes))
-              (shr ?nbytes 4))
+              (shr ?nbytes ,sb-vm:n-fixnum-tag-bits))
 
         (acons (lea :qword ?end (ea 32 ?free))
                (cmp :qword ?end :tlab-limit)
@@ -525,6 +525,9 @@
                        (null (machine-ea-index ea))
                        (eql (machine-ea-disp ea) (+ profiler-index sb-vm:n-word-bytes)))
               (incf (car iterator)))))))
+
+    ;; LISTIFY-REST-ARG undoes its computation of the byte count
+    (matchp iterator (load-time-value `((shr ?_ ,sb-vm:word-shift)) t) nil)
 
     ;; Expect a store to the pseudo-atomic flag
     #-sb-safepoint

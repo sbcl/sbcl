@@ -130,9 +130,12 @@ sb-vm::
 (compile 'my-list)
 
 (with-test (:name :listify-rest-arg)
-  (let ((nbytes (let ((*standard-output* (make-broadcast-stream)))
-                  (sb-aprof:aprof-run #'my-list :arguments '(a b c)))))
-    (assert (= nbytes (* sb-vm:n-word-bytes 6)))))
+  (let* ((nbytes)
+         (report (with-output-to-string (s)
+                   (setq nbytes (sb-aprof:aprof-run #'my-list :arguments '(a b c)
+                                                              :stream s)))))
+    (assert (= nbytes (* sb-vm:n-word-bytes 6)))
+    (assert (search "MY-LIST - LIST" report))))
 
 (defun make-new-code (n)
   (let ((f
