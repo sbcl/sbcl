@@ -209,6 +209,7 @@ void save_gc_crashdump(char *pathname,
     checked_write("text", &writer, (char*)TEXT_SPACE_START, usage+3*N_WORD_BYTES);
     total_npages = text_space_size / IMMOBILE_CARD_BYTES;
     int n_bitmap_elts = ALIGN_UP(total_npages, 32) / 32;
+    mark_loaded_text_pages(); // in case there has been no GC yet
     checked_write("text_gen", &writer, text_page_genmask, total_npages); // 1 byte per page
     checked_write("text_WP", &writer, text_page_touched_bits, n_bitmap_elts * sizeof (int));
     checked_write("TLSF_control", &writer, tlsf_control, preamble.tlsf_control_size);

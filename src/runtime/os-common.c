@@ -213,8 +213,31 @@ os_dlsym_default(char *name)
 }
 #endif
 
+// How many entries are linked before Lisp starts, so it need not look them up.
 int alien_linkage_table_n_prelinked;
+// How many of those the runtime itself can't do without. Saved in the core.
+int alien_linkage_table_n_required;
 extern lispobj* get_alien_linkage_table_initializer();
+
+/* Look up the symbols after the required ones, such as those which loaded code
+ * refers to, because that is much faster here than in Lisp. Stop at the first
+ * one that isn't found. Lisp looks up the rest once it has reopened the shared
+ * objects, and points the missing ones at the undefined-alien trampoline. */
+static void link_other_symbols(struct vector* name_table, int first)
+{
+    int i, total = fixnum_value(name_table->data[0]);
+    for (i = first; i < total; ++i) {
+        lispobj item = name_table->data[2+2*i];
+        bool is_data = listp(item);
+        lispobj name = is_data ? CONS(item)->car : item;
+        if (!simple_base_string_p(name)) break;
+        void* address = os_dlsym_default(vector_sap(name));
+        if (!address) break;
+        arch_write_linkage_table_entry(i, address, is_data);
+    }
+    alien_linkage_table_n_prelinked = i;
+}
+
 void os_link_runtime(lispobj vector, lispobj count)
 {
     // name_table is the vector that backs the SB-SYS:*LINKAGE-INFO* hash-table.
@@ -225,7 +248,8 @@ void os_link_runtime(lispobj vector, lispobj count)
     lispobj* table = get_alien_linkage_table_initializer();
     if (table) {
         // Every entry in sb-sys:*linkage-info* is considered pre-linked
-        int n = alien_linkage_table_n_prelinked = fixnum_value(name_table->data[0]);
+        int n = alien_linkage_table_n_prelinked =
+            alien_linkage_table_n_required = fixnum_value(name_table->data[0]);
         for ( ; n-- ; linkage_index++, name_index += 2, table++ ) {
             lispobj name = name_table->data[name_index];
             gc_assert(fixnum_value(name_table->data[1+name_index]) == linkage_index);
@@ -236,7 +260,7 @@ void os_link_runtime(lispobj vector, lispobj count)
             arch_write_linkage_table_entry(linkage_index, (void*)*table, is_data);
         }
     } else { // Process only 'count' entries by looking them up
-        int n = alien_linkage_table_n_prelinked = count;
+        int n = alien_linkage_table_n_required = count;
         for ( ; n-- ; linkage_index++, name_index += 2 ) {
             lispobj item = name_table->data[name_index];
             bool is_data = listp(item);
@@ -249,6 +273,7 @@ void os_link_runtime(lispobj vector, lispobj count)
                 fprintf(stderr, "Missing required foreign symbol '%s'\n", namechars);
             }
         }
+        link_other_symbols(name_table, count);
     }
 }
 

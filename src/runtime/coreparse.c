@@ -42,6 +42,7 @@
 #include "graphvisit.h"
 #include "genesis/instance.h"
 #include "genesis/symbol.h"
+#include "genesis/vector.h"
 
 #include <errno.h>
 
@@ -1086,13 +1087,15 @@ void gc_allocate_ptes()
     gc_assert(page_table);
     page_table[0].gen = 9; // an arbitrary never-used value
     ++page_table;
-    gc_page_pins = calloc(page_table_pages, 1);
+    /* Fresh pages are zero already, so calloc() would only clear them again
+     * and make the kernel supply all of them at startup. */
+    gc_page_pins = (void*)os_allocate(page_table_pages);
     gc_assert(gc_page_pins);
 #ifdef LISP_FEATURE_DARWIN_JIT
     page_execp = calloc(page_table_pages, 1);
 #endif
 
-    long num_gc_cards = 1 + gc_card_table_mask;
+    __attribute__((unused)) long num_gc_cards = 1 + gc_card_table_mask;
 #ifdef LISP_FEATURE_X86_64
 # ifdef LISP_FEATURE_SB_SAFEPOINT
     gc_card_mark = (void*)(STATIC_SPACE_END + BACKEND_PAGE_BYTES);
@@ -1113,11 +1116,14 @@ void gc_allocate_ptes()
     gc_card_mark = checked_malloc(num_gc_cards);
 #endif
 
-    /* The mark array used to work "by accident" if the numeric value of CARD_MARKED
-     * is 0 - or equivalently the "WP'ed" state - which is the value that calloc()
-     * fills with. If using malloc() we have to fill with CARD_MARKED,
-     * as I discovered when I changed that to a nonzero value */
+    /* All cards start out as CARD_MARKED. Memory from malloc() can contain
+     * anything, so it has to be filled. On x86-64 with soft card marks the
+     * table is above static space, in memory which was just mapped. It is all
+     * zero, which is CARD_MARKED already, and filling it would only make the
+     * kernel supply every page of the table at startup. */
+#if !(defined LISP_FEATURE_X86_64 && defined LISP_FEATURE_SOFT_CARD_MARKS)
     memset(gc_card_mark, CARD_MARKED, num_gc_cards);
+#endif
 
     gc_common_init();
 
@@ -1390,29 +1396,29 @@ init_coreparse_spaces(int n, struct coreparse_space* input)
 
 lispobj* tlsindex_to_symbol_map;
 int tls_map_starting_offset;
-static void __attribute__((unused)) construct_tls_map(int starting_tlsoffset)
-{
-    int map_nbytes = N_WORD_BYTES * (dynamic_values_bytes / bytes_per_tls_symbol);
-    tlsindex_to_symbol_map = checked_malloc(map_nbytes);
-    memset(tlsindex_to_symbol_map, 0xff, map_nbytes);
-    // A static Lisp symbol is slightly easier to access than a C symbol from Lisp
-    SYMBOL(TLS_SYMBOL_MAP)->value = (uword_t)tlsindex_to_symbol_map;
 
+// Shift a symbol's TLS index right by this much to get its slot in the map.
 #ifdef LISP_FEATURE_TLS_LOAD_INDIRECT
-    const int shift = 1+WORD_SHIFT;
+# define TLS_MAP_SHIFT (1+WORD_SHIFT)
 #else
-    const int shift = WORD_SHIFT;
+# define TLS_MAP_SHIFT WORD_SHIFT
 #endif
+
+/* Store each symbol whose TLS index is 'starting_tlsoffset' or higher into
+ * 'table', in the symbol's slot. This looks at every symbol in the heap. */
+static void __attribute__((unused))
+find_tls_symbols(int starting_tlsoffset, lispobj* table)
+{
     int offset;
 #define EXAMINE_OBJECT() if (widetag_of(where) == SYMBOL_WIDETAG && \
     (offset = tls_index_of((struct symbol*)where)) >= starting_tlsoffset) \
-        tlsindex_to_symbol_map[offset>>shift] = make_lispobj(where, OTHER_POINTER_LOWTAG)
+        table[offset>>TLS_MAP_SHIFT] = make_lispobj(where, OTHER_POINTER_LOWTAG)
 #ifdef LISP_FEATURE_MARK_REGION_GC
 # define SYMBOL_PAGE_TYPE PAGE_TYPE_MIXED
 #else
 # define SYMBOL_PAGE_TYPE PAGE_TYPE_SMALL_MIXED
 #endif
-    for (page_index_t p = 0; p < page_table_pages; p++) {
+    for (page_index_t p = 0; p < next_free_page; p++) {
         if ((page_table[p].type & PAGE_TYPE_MASK) != SYMBOL_PAGE_TYPE) continue;
         lispobj* end = (lispobj*)page_address(p+1);
         lispobj* where = next_object((lispobj*)page_address(p), 0, end);
@@ -1427,8 +1433,74 @@ static void __attribute__((unused)) construct_tls_map(int starting_tlsoffset)
 #endif
     for ( ; where < end ; where += object_size(where) ) EXAMINE_OBJECT();
 #undef EXAMINE_OBJECT
-    tls_map_starting_offset = starting_tlsoffset; // for later save_to_filehandle()
 }
+
+static void __attribute__((unused)) construct_tls_map(int starting_tlsoffset)
+{
+    // record_tls_symbols() leaves a vector here when the core is saved.
+    lispobj recorded = SYMBOL(TLS_SYMBOL_MAP)->value;
+    int map_nbytes = N_WORD_BYTES * (dynamic_values_bytes / bytes_per_tls_symbol);
+    tlsindex_to_symbol_map = checked_malloc(map_nbytes);
+    memset(tlsindex_to_symbol_map, 0xff, map_nbytes);
+    // A static Lisp symbol is slightly easier to access than a C symbol from Lisp
+    SYMBOL(TLS_SYMBOL_MAP)->value = (uword_t)tlsindex_to_symbol_map;
+    tls_map_starting_offset = starting_tlsoffset; // for later save_to_filehandle()
+
+    // A core made by genesis has no vector, so look for the symbols.
+    if (lowtag_of(recorded) != OTHER_POINTER_LOWTAG
+        || widetag_of(native_pointer(recorded)) != SIMPLE_VECTOR_WIDETAG) {
+        find_tls_symbols(starting_tlsoffset, tlsindex_to_symbol_map);
+        return;
+    }
+    struct vector* v = VECTOR(recorded);
+    int i, nslots = map_nbytes / N_WORD_BYTES;
+    for (i = 0; i < vector_len(v) && i < nslots; ++i)
+        if (v->data[i]) tlsindex_to_symbol_map[i] = v->data[i];
+}
+
+#if defined LISP_FEATURE_SB_THREAD && !defined LISP_FEATURE_MARK_REGION_GC
+/* Record the symbols which have a TLS index in a vector, so that loading the
+ * core can fill the map from it instead of looking at every symbol. The vector
+ * goes in *TLS-SYMBOL-MAP*, whose value is not otherwise saved. Call this after
+ * the last GC, when the symbols won't move again. */
+void record_tls_symbols()
+{
+    // The high half of *FREE-TLS-INDEX* holds a semaphore bit.
+    int n = (unsigned int)SYMBOL(FREE_TLS_INDEX)->value >> TLS_MAP_SHIFT;
+    // A header and a length come before the elements.
+    sword_t nbytes = ALIGN_UP(2 + n, 2) * N_WORD_BYTES;
+    struct vector* v = gc_general_alloc(mixed_region, nbytes, PAGE_TYPE_MIXED);
+    ensure_region_closed(mixed_region, PAGE_TYPE_MIXED);
+    memset(v, 0, nbytes);
+    v->header = SIMPLE_VECTOR_WIDETAG;
+    v->length_ = make_fixnum(n);
+    find_tls_symbols(tls_map_starting_offset, v->data);
+    SYMBOL(TLS_SYMBOL_MAP)->value = make_lispobj(v, OTHER_POINTER_LOWTAG);
+    // gc_and_save() has already cleared the free space, but the page which the
+    // vector is on may have been free then, so clear it again.
+    extern void zero_all_free_ranges(void);
+    zero_all_free_ranges();
+}
+#endif
+
+#if defined LISP_FEATURE_X86_64 && defined LISP_FEATURE_IMMOBILE_SPACE \
+    && defined MADV_NOHUGEPAGE
+/* Startup writes only a few bytes into the 2 MB around the alien linkage
+ * table and into the last 2 MB of text space. With transparent huge pages
+ * each of those writes makes the kernel zero a whole huge page, so turn
+ * huge pages off for just those two ranges. Failure is harmless. */
+static void no_huge_pages_for_startup_writes(void)
+{
+    const uword_t huge = 2*1024*1024;
+    uword_t start = ALIGN_DOWN(ALIEN_LINKAGE_SPACE_START, huge);
+    uword_t end = ALIGN_UP(ALIEN_LINKAGE_SPACE_END, huge);
+    ignore_value(madvise((void*)start, end - start, MADV_NOHUGEPAGE));
+    end = TEXT_SPACE_START + text_space_size;
+    ignore_value(madvise((void*)(end - huge), huge, MADV_NOHUGEPAGE));
+}
+#else
+static void no_huge_pages_for_startup_writes(void) {}
+#endif
 
 /* 'merge_core_pages': Tri-state flag to determine whether we attempt to mark
  * pages as targets for virtual memory deduplication via MADV_MERGEABLE.
@@ -1576,6 +1648,8 @@ load_core_file(char *file, os_vm_offset_t file_offset, int merge_core_pages)
             break;
         case PAGE_TABLE_CORE_ENTRY_TYPE_CODE:
             // elements = n-ptes, nbytes, data-page
+            // The spaces are mapped now, and nothing has written to them.
+            no_huge_pages_for_startup_writes();
             gc_load_corefile_ptes(ptr[0], ptr[1],
                                   file_offset + (ptr[2] + 1) * os_vm_page_size, fd,
                                   spaces, &adj, patch_card_marking_instructions);

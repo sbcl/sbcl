@@ -433,7 +433,7 @@ void save_to_filehandle(FILE *file, char *filename, lispobj init_function,
     write_lispobj(INITIAL_FUN_CORE_ENTRY_TYPE_CODE, file);
     write_lispobj(6, file); // length in lispobjs (including this field)
     // a 'struct initfunctions' from core.h. (Consider a struct-writing function perhaps)
-    write_lispobj(alien_linkage_table_n_prelinked, file);
+    write_lispobj(alien_linkage_table_n_required, file);
     write_lispobj(required_foreign_symbols(), file);
     write_lispobj(tls_map_starting_offset, file);
     write_lispobj(init_function, file);
@@ -882,6 +882,10 @@ gc_and_save(char *filename, int core_format, char *runtime, bool purify,
     gc_assert(!immobile_space_p(lisp_init_function));
     // Defragment and set all objects' generations to pseudo-static
     prepare_immobile_space_for_save(verbose);
+#if defined LISP_FEATURE_SB_THREAD && !defined LISP_FEATURE_MARK_REGION_GC
+    extern void record_tls_symbols(void);
+    record_tls_symbols();
+#endif
 
 #ifdef LISP_FEATURE_PPC64
     NIL_SYMBOL_SLOTS_START[-1] = 0;

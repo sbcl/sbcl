@@ -2915,6 +2915,6 @@ benefit of the function GET-OUTPUT-STREAM-STRING."
                                     :serve-events t
                                     :dual-channel-p t
                                     :auto-close t)
-                (make-two-way-stream *stdin* *stdout*))))
+                (%make-two-way-stream *stdin* *stdout*))))
     (princ (get-output-stream-string *error-output*) *stderr*))
   (values))

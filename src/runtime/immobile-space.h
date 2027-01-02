@@ -23,6 +23,7 @@ extern void prepare_immobile_space_for_save(bool verbose);
 extern bool immobile_space_preserve_pointer(void*);
 extern void scavenge_immobile_roots(generation_index_t,generation_index_t);
 extern void drain_immobile_space_worklist(void);
+extern void mark_loaded_text_pages(void);
 extern void sweep_immobile_space(int raise);
 extern void write_protect_immobile_space(void);
 extern int immobile_worklist_is_empty();
@@ -130,6 +131,7 @@ static inline bool immobile_space_p(lispobj __attribute__((unused)) obj) { retur
 static inline int immobile_space_preserve_pointer(__attribute__((unused)) void* p) { return  0; }
 #define scavenge_immobile_roots(dummy1,dummy2)
 #define drain_immobile_space_worklist(dummy)
+#define mark_loaded_text_pages()
 #define sweep_immobile_space(dummy)
 #define write_protect_immobile_space()
 #define immobile_worklist_is_empty(x) 1

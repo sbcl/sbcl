@@ -127,7 +127,14 @@ unsigned char* text_page_genmask;
 // one per page *excluding* all pseudostatic pages.
 // Unlike with dynamic-space, the scan start for a text page
 // is an address not lower than the base page.
+// An entry holds USHRT_MAX minus the offset, so 0 means that nothing starts
+// on the page. Fresh memory is then already right, and the table doesn't have
+// to be filled at startup.
 unsigned short int* tlsf_page_sso;
+// Turn an offset into a tlsf_page_sso entry, or an entry back into an offset.
+static inline unsigned short flip_sso(unsigned int value) {
+    return USHRT_MAX - value;
+}
 // Array of inverted write-protect flags, 1 bit per page.
 unsigned int* text_page_touched_bits;
 static int n_bitmap_elts; // length of array measured in 'int's
@@ -180,7 +187,9 @@ void *tlsf_alloc_codeblob(tlsf_t tlsf, int requested_nwords, unsigned boxed)
     // Adjust the scan start if this became the lowest addressable in-use block on its page
     low_page_index_t tlsf_page = ((char*)c - (char*)tlsf_mem_start) / IMMOBILE_CARD_BYTES;
     unsigned int offset = (uword_t)c & (IMMOBILE_CARD_BYTES-1);
-    if (offset < tlsf_page_sso[tlsf_page]) tlsf_page_sso[tlsf_page] = offset;
+    // A lower offset makes a higher entry.
+    if (flip_sso(offset) > tlsf_page_sso[tlsf_page])
+        tlsf_page_sso[tlsf_page] = flip_sso(offset);
     text_page_genmask[find_text_page_index(c)] |= 1;
 #if 0
     if (code_total_nwords(c) > requested_nwords)
@@ -218,7 +227,7 @@ void tlsf_unalloc_codeblob(tlsf_t tlsf, struct code* code)
     // See if the page scan start needs to change
     low_page_index_t tlsf_page = ((char*)code - (char*)tlsf_mem_start) / IMMOBILE_CARD_BYTES;
     unsigned int offset = (uword_t)code & (IMMOBILE_CARD_BYTES-1);
-    if (offset == tlsf_page_sso[tlsf_page]) {
+    if (flip_sso(offset) == tlsf_page_sso[tlsf_page]) {
         lispobj* next = end;
         if (*next & block_header_free_bit) {
             next += code_total_nwords((struct code*)next);
@@ -227,9 +236,10 @@ void tlsf_unalloc_codeblob(tlsf_t tlsf, struct code* code)
         // If the next used block is on the same page, then it becomes the page scan start
         // even if it the ending sentinel block (which counts as "used").
         if ((((uword_t)next ^ (uword_t)code) / IMMOBILE_CARD_BYTES) == 0) {
-            tlsf_page_sso[tlsf_page] = (uword_t)next & (IMMOBILE_CARD_BYTES-1);
+            tlsf_page_sso[tlsf_page] =
+                flip_sso((uword_t)next & (IMMOBILE_CARD_BYTES-1));
         } else {
-            tlsf_page_sso[tlsf_page] = USHRT_MAX;
+            tlsf_page_sso[tlsf_page] = 0;
             // the tlsf_page index is based on tlsf_mem_start, but gemmask[] is based on TEXT_SPACE_START
             int text_page = find_text_page_index(code);
             text_page_genmask[text_page] = 0;
@@ -497,7 +507,7 @@ lispobj* text_page_scan_start(low_page_index_t page) {
     }
     if (pagebase > (char*)text_space_highwatermark) return 0;
     int tlsf_page = (pagebase - (char*)tlsf_mem_start) / IMMOBILE_CARD_BYTES;
-    unsigned short sso = tlsf_page_sso[tlsf_page];
+    unsigned short sso = flip_sso(tlsf_page_sso[tlsf_page]);
     return (sso < IMMOBILE_CARD_BYTES) ? (lispobj*)(pagebase + sso) : 0;
 }
 
@@ -1030,7 +1040,11 @@ void gc_init_immobile()
     gc_assert(text_page_touched_bits);
     // The conservative value for 'touched' is 1.
     memset(text_page_touched_bits, 0xff, n_bitmap_elts * sizeof (int));
-    text_page_genmask = calloc(n_text_pages, 1);
+    // This table has to start out all zero. os_allocate() gives fresh pages,
+    // which the kernel only supplies when something touches them, while
+    // calloc() may spend startup time clearing the memory itself.
+    text_page_genmask = (unsigned char*)os_allocate(n_text_pages);
+    gc_assert(text_page_genmask);
     tlsf_control = checked_malloc(tlsf_size());
     tlsf_create(tlsf_control);
     gc_queue_init(&worklist);
@@ -1038,6 +1052,24 @@ void gc_init_immobile()
 
 // Signify that scan_start is initially not reliable
 static int page_attributes_valid;
+
+// The generation bits that the pages of the loaded code still have to get in
+// text_page_genmask, or 0 if there is nothing left to mark.
+static int unmarked_genmask;
+
+/* Set the generation mask of each page that holds the start of a loaded code
+ * object. Only the collector and the crash dump read the mask, so this waits
+ * until one of them needs it, and a program that never collects skips it.
+ * Calling it again does nothing. */
+void mark_loaded_text_pages(void)
+{
+    if (!unmarked_genmask) return;
+    for (int i = 0; i < loaded_codeblob_offsets_len; ++i) {
+        int page = loaded_codeblob_offsets[i] / IMMOBILE_CARD_BYTES;
+        text_page_genmask[page] |= unmarked_genmask;
+    }
+    unmarked_genmask = 0;
+}
 
 // Set the characteristics of each used page at image startup time.
 void immobile_space_coreparse(uword_t fixedobj_len,
@@ -1113,25 +1145,26 @@ void immobile_space_coreparse(uword_t fixedobj_len,
     // Don't use text_len to compute n_pages because that measures backend pages (32k),
     // but we're trying to compute _allocator_ pages.
     n_pages = ((uword_t)text_space_highwatermark-TEXT_SPACE_START) / IMMOBILE_CARD_BYTES;
-    // Set the generation mask only on pages that contain some object header
-    // (not merely the interior of an object)
-    for (page = 0; page < n_pages ; ++page)
-        if (text_page_scan_start(page)) text_page_genmask[page] |= 1<<gen;
+    // mark_loaded_text_pages() sets the generation mask when it is needed.
+    unmarked_genmask = 1<<gen;
 
     // Create a TLSF pool
     char *tlsf_memory_end = (char*)TEXT_SPACE_START + text_space_size;
     int tlsf_memory_size = tlsf_memory_end - (char*)tlsf_mem_start;
     tlsf_add_pool(tlsf_control, tlsf_mem_start, tlsf_memory_size);
     int n_tlsf_pages = tlsf_memory_size / IMMOBILE_CARD_BYTES;
-    tlsf_page_sso = checked_malloc(n_tlsf_pages * sizeof *tlsf_page_sso);
-    memset(tlsf_page_sso, 0xff, n_tlsf_pages * sizeof *tlsf_page_sso);
+    // All zero, which means that nothing starts on any page yet.
+    tlsf_page_sso = (unsigned short*)
+        os_allocate(n_tlsf_pages * sizeof *tlsf_page_sso);
+    gc_assert(tlsf_page_sso);
 
     // Set the WP bits for pages occupied by the core file.
     // (There can be no inter-generation pointers.)
     if (gen != 0) {
-        low_page_index_t page;
-        for (page = 0 ; page <= n_pages ; ++page)
-            text_page_touched_bits[page/32] &= ~(1U<<(page & 31));
+        int n_bits = n_pages + 1;
+        memset(text_page_touched_bits, 0, n_bits / 32 * sizeof (int));
+        if (n_bits % 32)
+            text_page_touched_bits[n_bits / 32] &= ~0U << (n_bits % 32);
     }
     page_attributes_valid = 1;
 }
@@ -1179,6 +1212,7 @@ void prepare_immobile_space_for_final_gc()
     int npages = (ALIGN_UP((uword_t)limit, IMMOBILE_CARD_BYTES) - TEXT_SPACE_START)
                  / IMMOBILE_CARD_BYTES;
     memset(text_page_genmask, 0, npages);
+    unmarked_genmask = 0; // the loop below marks every page
     for ( ; obj < limit ; obj += headerobj_size(obj) ) {
         if (widetag_of(obj) != FILLER_WIDETAG) {
             assign_generation(obj, 0);
