@@ -1157,6 +1157,11 @@ handle_exception_ex(EXCEPTION_RECORD *exception_record,
     if (self)
         thread_extra_data(self)->blocked_signal_set = context.sigmask;
 
+    /* Breakpoints are handled with signals blocked, so an interruption may
+     * have had to wait. */
+    if (!rc && (code == SBCL_EXCEPTION_BREAKPOINT || code == EXCEPTION_SINGLE_STEP))
+        while (check_pending_thruptions(ctx));
+
     errno = lastErrno;
     SetLastError(lastError);
     return disp;
@@ -2081,7 +2086,7 @@ bool deferrables_blocked_p(sigset_t *sigset)
     return thread_extra_data(get_sb_vm_thread())->blocked_signal_set != 0;
 }
 
-void sigaddset_blockable (__attribute__((__unused__)) sigset_t *sigset) {}
+void sigaddset_blockable (sigset_t *sigset) { *sigset |= blockable_sigset; }
 
 int sched_yield()
 {

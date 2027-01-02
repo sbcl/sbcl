@@ -27,7 +27,7 @@ changes relative to sbcl 2.7.0:
   * bug fix: on Windows for arm64, a GC or INTERRUPT-THREAD no longer hangs when
     another thread hits a breakpoint or signals an error at the same time.
   * bug fix: on Windows, INTERRUPT-THREAD works for threads that have just been
-    created.
+    created or are handling a breakpoint.
   * bug fix: creating and freeing alien callables is now thread-safe.
   * bug fix: lowering SB-EXT:BYTES-CONSED-BETWEEN-GCS after raising it no
     longer signals a TYPE-ERROR.

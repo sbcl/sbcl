@@ -254,8 +254,7 @@
      (lambda () (incf hits)))))
 
 (with-test (:name (:breakpoint :interrupted)
-            :skipped-on (not :sb-thread)
-            :broken-on :win32)
+            :skipped-on (not :sb-thread))
   (let ((breakpoints '())
         (interrupted (sb-thread:make-semaphore))
         (done nil))
