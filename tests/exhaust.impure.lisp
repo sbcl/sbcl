@@ -63,8 +63,7 @@
 ;;; Check that non-local control transfers restore the stack
 ;;; exhaustion checking after unwinding -- and that previous test
 ;;; didn't break it.
-(with-test (:name (:exhaust :non-local-control)
-            :broken-on (and :win32 :arm64))
+(with-test (:name (:exhaust :non-local-control))
   (let ((exhaust-count 0)
         (recurse-count 0))
     (tagbody
@@ -81,8 +80,7 @@
 
 ;;; Check that we can safely use user-provided restarts to
 ;;; unwind.
-(with-test (:name (:exhaust :restarts)
-            :broken-on (and :win32 :arm64))
+(with-test (:name (:exhaust :restarts))
   (let ((exhaust-count 0)
         (recurse-count 0))
     (block nil
@@ -140,8 +138,6 @@
   (let ((ok nil)
         (symbols (loop repeat 1024 collect (gensym)))
         (values (loop repeat 1024 collect nil)))
-    ;; FIXME
-    #-(and sb-safepoint (not c-stack-is-control-stack))
     (gc :full t)
     (labels ((exhaust-binding-stack (i)
                (progv symbols values
@@ -169,8 +165,7 @@
 ;;; words on CONTROL_STACK_RETURN_GUARD_PAGE to pin_exact_root() on
 ;;; conservative-stack targets (e.g. x86-64 with #+nonstop-foreign-call).
 (with-test (:name (:exhaust :gc-after-unboxed-stack-words)
-            :skipped-on (not :generational)
-            :broken-on (and :win32 :arm64))
+            :skipped-on (not :generational))
   (let ((run
          (compile
           nil

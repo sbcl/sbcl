@@ -1451,7 +1451,7 @@ void lower_thread_control_stack_guard_page(__attribute__((unused)) struct thread
 
 void reset_thread_control_stack_guard_page(__attribute__((unused)) struct thread *th)
 {
-#ifndef LISP_FEATURE_WIN32
+#if !(defined LISP_FEATURE_WIN32 && defined LISP_FEATURE_C_STACK_IS_CONTROL_STACK)
     memset(CONTROL_STACK_GUARD_PAGE(th), 0, os_vm_page_size);
     protect_control_stack_guard_page(1, th);
     protect_control_stack_return_guard_page(0, th);
