@@ -2,17 +2,8 @@
 
 . ./subr.sh
 
-run_sbcl <<EOF
- ;; The desired output differs by many factors, but an arbitrary slop allowance
- ;; could let the old bug creep back in.
- #+(and linux sb-thread) (exit :code #+(or x86 x86-64) (+ 90 #+mark-region-gc 30)
-                                     #-(or x86 x86-64) 100)
- ;; can't run the test
- (exit :code 0)
-EOF
-expect_test_outcome=$?
-if [ $expect_test_outcome -eq 0 ] ; then # test can't be executed
-    # we don't have a way to exit shell tests with "inapplicable" as the result
+# We don't have a way to exit shell tests with "inapplicable" as the result.
+if run_sbcl --eval '(exit :code (or #+(and linux sb-thread) 1 0))' ; then
     exit $EXIT_TEST_WIN
 fi
 
@@ -27,7 +18,7 @@ set -e
 tracelog=`mktemp ${TMPDIR:-/tmp}/$TEST_FILESTEM.XXXXXX`
 
 strace -f -e futex -e signal=\!sigsegv -o $tracelog \
-  $SBCL_RUNTIME --core "$SBCL_CORE" $SBCL_ARGS <<EOF
+  $SBCL_RUNTIME --core "$SBCL_CORE" $SBCL_ARGS > $tracelog.out <<EOF
 (defvar *m* (sb-thread:make-mutex :name "stupid"))
 (defvar *thr*)
 
@@ -60,7 +51,14 @@ strace -f -e futex -e signal=\!sigsegv -o $tracelog \
 ;;; Our bug turned the futex algorithm into the world's most expensive spinlock.
 ;;; Each "spin" on the lock bit would require a system call and return.
 
-(defun test ()
+(defun test (&aux (address
+                   (+ (sb-kernel:get-lisp-obj-address *m*)
+                      (- (* (+ sb-vm:instance-slots-offset
+                               (sb-kernel:get-dsd-index sb-thread::mutex sb-thread::%state))
+                            sb-vm:n-word-bytes)
+                         sb-vm:instance-pointer-lowtag)
+                      #+(and 64-bit big-endian) 4)))
+(format t "~&futex is 0x~(~x~)~%" address)
 (setf (our-state *m*) 2) ; contended state
 (setq *thr*
       (sb-thread:make-thread
@@ -75,38 +73,36 @@ strace -f -e futex -e signal=\!sigsegv -o $tracelog \
 ;; to set it to contended. And due to the bug, it was treating the state as *always*
 ;; contended even when it was not. And the optimization to avoid changing the state
 ;; to contended therefore caused every futex_wait call to return immediately.
+(sb-ext:wait-for (sb-thread::thread-waiting-for *thr*))
 (sleep .025)
 ;; Now pretend this thread grabbed/notified/re-grabbed sooner than the other thread
 ;; could execute enough of its retry loop to win the grab. i.e. it's going to sleep
 ;; again on the futex word, but where it would incorrectly think the mutex is already
 ;; in state 2 and would not change it, thus failing the match condition in futex_wait.
 (setf (our-state *m*) 1)
-(sb-sys:with-pinned-objects (*m*)
-  (let ((disp
-         (- (* (+ sb-vm:instance-slots-offset
-                  (sb-kernel:get-dsd-index sb-thread::mutex sb-thread::%state))
-               sb-vm:n-word-bytes)
-            sb-vm:instance-pointer-lowtag)))
-    (sb-thread::futex-wake (+ (sb-kernel:get-lisp-obj-address *m*) disp
-                              #+(and 64-bit big-endian) 4)
-                           1)))
+(sb-thread::futex-wake address 1)
 
 (format t "~&looks like mutex state is ~d~%" (our-state *m*))
 (sleep .05) ; let that thread lose for a while
 (sb-thread:release-mutex *m*)
 (sb-thread:join-thread *thr*))
 (compile 'test)
-(test)
+(sb-sys:with-pinned-objects (*m*) (test))
 EOF
 
-n=`awk 'END{print NR}' < $tracelog`
-rm $tracelog
+cat $tracelog.out
+# Count only the calls on the mutex. Other parts of the system use futexes too,
+# and so does an emulator.
+futex=`sed -n 's/^futex is //p' $tracelog.out`
+n=`grep -c "futex($futex," $tracelog || true`
+rm $tracelog $tracelog.out
 
-if [ $n -le $expect_test_outcome ]
+# There are 4, one of them in TEST itself. The bug caused >1500, or about 100
+# under qemu.
+if [ $n -ge 1 -a $n -le 10 ]
 then
   exit $EXIT_TEST_WIN
 fi
-# This test was seeing >1500 calls to futex_wait due to the bug
 echo N was $n
 exit 0
 
