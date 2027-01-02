@@ -283,6 +283,8 @@ arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
     unsigned int *pc = (unsigned int *)(unsigned)OS_CONTEXT_PC(context);
     unsigned int *next_pc;
 
+    /* No handler may run into the second breakpoint. */
+    block_blockable_signals(0);
     orig_sigmask = *os_context_sigmask_addr(context);
     sigaddset_blockable(os_context_sigmask_addr(context));
 
