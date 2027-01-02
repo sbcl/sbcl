@@ -190,6 +190,32 @@
     (terminate-thread child)
     (wait-for-threads (list child))))
 
+;;; With only one CPU, MAKE-THREAD returns before the new thread runs
+#+linux
+(with-test (:name (interrupt-thread :before-start))
+  (macrolet ((affinity (function mask)
+               `(sb-sys:with-pinned-objects (,mask)
+                  (alien-funcall
+                   (extern-alien ,function (function int int unsigned
+                                                     sb-sys:system-area-pointer))
+                   0 (length ,mask) (sb-sys:vector-sap ,mask)))))
+    (let* ((cpus (make-array 1024 :element-type '(unsigned-byte 8)
+                                  :initial-element 0))
+           (one (copy-seq cpus)))
+      (assert (zerop (affinity "sched_getaffinity" cpus)))
+      (let ((i (position 0 cpus :test #'/=)))
+        (setf (aref one i) (logand (aref cpus i) (- (aref cpus i)))))
+      (affinity "sched_setaffinity" one)
+      (unwind-protect
+           (loop repeat 10
+                 do ;; Reusing a thread structure would hide the bug
+                    (sb-thread::%dispose-thread-structs)
+                    (let ((thread (make-thread (lambda () (sleep 5)))))
+                      (terminate-thread thread)
+                      (assert (eq (nth-value 1 (join-thread thread :default nil))
+                                  :abort))))
+        (affinity "sched_setaffinity" cpus)))))
+
 (defvar *runningp* nil)
 
 (with-test (:name (interrupt-thread :no-nesting))

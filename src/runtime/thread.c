@@ -938,6 +938,11 @@ uword_t create_lisp_thread(struct thread* th)
 uword_t create_lisp_thread(struct thread* arg)
 {
     pthread_t tid;
+#ifdef LISP_FEATURE_SB_SAFEPOINT
+    /* The thread isn't in Lisp yet. If this said otherwise, wake_thread wouldn't
+     * signal it before init_new_thread sets this. */
+    csp_around_foreign_call(arg) = (lispobj)arg->control_stack_end;
+#endif
     /* All pthread implementations SBCL runs on have a non-zero scalar pthread_t with
      * sizeof (pthread_t) <= sizeof (uword_t), which is not a POSIX requirement. Supporting
      * a struct-typed or multi-word pthread_t would take >1 raw slot in 'struct thread_instance'
