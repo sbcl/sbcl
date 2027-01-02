@@ -48,6 +48,9 @@ changes relative to sbcl 2.7.0:
     arguments that are both called and passed as arguments.
   * bug fix: exhausting a small control stack no longer crashes the runtime. A
     --control-stack-size with too little room for the guard pages is increased.
+  * bug fix: variables of a local function no longer get wrong values after a
+    call of the function to itself when SPEED isn't greater than
+    COMPILATION-SPEED.
 
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and

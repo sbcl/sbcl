@@ -1811,14 +1811,14 @@
 
          ;; Do load TN packing and emit saves.
          (let ((*repack-blocks* nil))
-           (cond ((and optimize *pack-optimize-saves*)
-                  (optimized-emit-saves component)
-                  (do-ir2-blocks (block component)
-                    (pack-load-tns block)))
-                 (t
-                  (do-ir2-blocks (block component)
-                    (emit-saves block)
-                    (pack-load-tns block))))
+           ;; A save may go into an earlier block than its call, so emit
+           ;; all of them before looking for free registers.
+           (if (and optimize *pack-optimize-saves*)
+               (optimized-emit-saves component)
+               (do-ir2-blocks (block component)
+                 (emit-saves block)))
+           (do-ir2-blocks (block component)
+             (pack-load-tns block))
            (loop
               (unless *repack-blocks* (return))
               (let ((orpb *repack-blocks*))

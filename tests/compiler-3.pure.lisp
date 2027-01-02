@@ -2111,3 +2111,25 @@
                    (values m a n)))
             n))
    (values (or float (integer 30 30)) (or null vector) t &optional)))
+
+(with-test (:name :self-call-save-in-split-block)
+  (dotimes (pad 24)
+    (let ((f (checked-compile
+              `(lambda (n x)
+                 (declare (optimize (speed 0)))
+                 (let (sink)
+                   (declare (special sink))
+                   (labels ((f (n a b c d e g)
+                              (declare (type (mod 100) n))
+                              (if (= n 0)
+                                  0
+                                  (let ((r (f (1- n) (list n) (car x) (cdr x)
+                                              (list n) (list n) (list n))))
+                                    (setq sink (lambda () (setq b 0)))
+                                    ,@(loop for i below pad
+                                            collect `(setq sink (+ n ,i)))
+                                    (setq sink (list a b c d e g))
+                                    (list r n a b c d e g)))))
+                     (f n 1 2 3 4 5 6)))))))
+      (assert (equal (funcall f 2 '(7 8))
+                     '((0 1 (2) 7 (8) (2) (2) (2)) 2 1 2 3 4 5 6))))))
