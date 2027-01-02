@@ -20,10 +20,20 @@
     `(unless (location= ,n-dst ,n-src)
        (inst move ,n-dst ,n-src))))
 
+;;; VALUE as an operand, loaded into LIP-TN if it doesn't fit an immediate.
+;;; Since that takes instructions, don't use this in a branch's delay slot.
+(defun immediate-or-lip (value)
+  (cond ((typep value '(signed-byte 13))
+         value)
+        (t
+         (inst li lip-tn value)
+         lip-tn)))
+
 (macrolet
     ((def (op inst shift)
        `(defmacro ,op (object base &optional (offset 0) (lowtag 0))
-          `(inst ,',inst ,object ,base (- (ash ,offset ,,shift) ,lowtag)))))
+          `(inst ,',inst ,object ,base
+                 (immediate-or-lip (- (ash ,offset ,,shift) ,lowtag))))))
   (def loadw ld word-shift)
   (def storew st word-shift))
 

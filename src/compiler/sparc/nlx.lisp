@@ -50,7 +50,7 @@
   (:temporary (:scs (non-descriptor-reg)) ndescr)
   (:vop-var vop)
   (:generator 22
-    (inst add block cfp-tn (tn-byte-offset tn))
+    (inst add block cfp-tn (immediate-or-lip (tn-byte-offset tn)))
     (load-symbol-value temp *current-unwind-protect-block*)
     (storew temp block unwind-block-uwp-slot)
     (storew cfp-tn block unwind-block-cfp-slot)
@@ -77,7 +77,7 @@
   (:temporary (:scs (non-descriptor-reg)) ndescr)
   (:vop-var vop)
   (:generator 44
-    (inst add block cfp-tn (tn-byte-offset tn))
+    (inst add block cfp-tn (immediate-or-lip (tn-byte-offset tn)))
     (load-symbol-value temp *current-unwind-protect-block*)
     (storew temp block catch-block-uwp-slot)
     (storew cfp-tn block catch-block-cfp-slot)

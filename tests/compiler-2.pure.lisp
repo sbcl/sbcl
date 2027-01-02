@@ -5646,8 +5646,7 @@
     (loop repeat 1000 do (funcall fun v (lambda () (fill v 7))))
     (assert (every (lambda (x) (= x 2000)) v))))
 
-(with-test (:name (:large-number-stack-frame :floats)
-            :fails-on :sparc)
+(with-test (:name (:large-number-stack-frame :floats))
   (dolist (type '(single-float double-float
                   (complex single-float) (complex double-float)))
     (let* ((n 600)
@@ -5668,8 +5667,7 @@
                     always (= x (1+ i)))))))
 
 ;;; Parts of numbers that stay in a big frame.
-(with-test (:name (:large-number-stack-frame :complex)
-            :fails-on :sparc)
+(with-test (:name (:large-number-stack-frame :complex))
   (dolist (part '(single-float double-float))
     (let* ((n 270)
            (xs (loop repeat n collect (gensym)))
@@ -5695,7 +5693,7 @@
 ;;; The same for the control stack.
 (with-test (:name :large-control-stack-frame
             :skipped-on :tls-based-mv-return ; fewer values
-            :fails-on (or :loongarch64 :riscv :sparc))
+            :fails-on (or :loongarch64 :riscv))
   (let* ((n 1100)
          (xs (loop repeat n collect (gensym)))
          (all (loop for i below n collect i))

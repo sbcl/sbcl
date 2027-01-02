@@ -39,7 +39,7 @@ changes relative to sbcl 2.7.0:
   * bug fix: functions with many complex float variables no longer fail to compile
     on arm64.
   * bug fix: functions with many variables, arguments or values no longer fail to
-    compile on 32-bit arm.
+    compile on 32-bit arm and sparc.
   * bug fix: WITH-ALIEN on ppc64 no longer allocates eight times more stack space
     than it actually needs.
   * bug fix: SB-ROTATE-BYTE:ROTATE-BYTE returns the right value for a fixnum

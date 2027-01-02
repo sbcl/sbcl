@@ -15,24 +15,24 @@
 
 (define-move-fun (load-single 1) (vop x y)
   ((single-stack) (single-reg))
-  (inst ldf y (current-nfp-tn vop) (tn-byte-offset x)))
+  (inst ldf y (current-nfp-tn vop) (immediate-or-lip (tn-byte-offset x))))
 
 (define-move-fun (store-single 1) (vop x y)
   ((single-reg) (single-stack))
-  (inst stf x (current-nfp-tn vop) (tn-byte-offset y)))
+  (inst stf x (current-nfp-tn vop) (immediate-or-lip (tn-byte-offset y))))
 
 
 (define-move-fun (load-double 2) (vop x y)
   ((double-stack) (double-reg))
   (let ((nfp (current-nfp-tn vop))
         (offset (tn-byte-offset x)))
-    (inst lddf y nfp offset)))
+    (inst lddf y nfp (immediate-or-lip offset))))
 
 (define-move-fun (store-double 2) (vop x y)
   ((double-reg) (double-stack))
   (let ((nfp (current-nfp-tn vop))
         (offset (tn-byte-offset y)))
-    (inst stdf x nfp offset)))
+    (inst stdf x nfp (immediate-or-lip offset))))
 
 ;;; The offset may be an integer or a TN in which case it will be
 ;;; temporarily modified but is restored if restore-offset is true.
@@ -273,18 +273,18 @@
   (let ((nfp (current-nfp-tn vop))
         (offset (tn-byte-offset x)))
     (let ((real-tn (complex-single-reg-real-tn y)))
-      (inst ldf real-tn nfp offset))
+      (inst ldf real-tn nfp (immediate-or-lip offset)))
     (let ((imag-tn (complex-single-reg-imag-tn y)))
-      (inst ldf imag-tn nfp (+ offset n-word-bytes)))))
+      (inst ldf imag-tn nfp (immediate-or-lip (+ offset n-word-bytes))))))
 
 (define-move-fun (store-complex-single 2) (vop x y)
   ((complex-single-reg) (complex-single-stack))
   (let ((nfp (current-nfp-tn vop))
         (offset (tn-byte-offset y)))
     (let ((real-tn (complex-single-reg-real-tn x)))
-      (inst stf real-tn nfp offset))
+      (inst stf real-tn nfp (immediate-or-lip offset)))
     (let ((imag-tn (complex-single-reg-imag-tn x)))
-      (inst stf imag-tn nfp (+ offset n-word-bytes)))))
+      (inst stf imag-tn nfp (immediate-or-lip (+ offset n-word-bytes))))))
 
 
 (define-move-fun (load-complex-double 4) (vop x y)
@@ -292,18 +292,18 @@
   (let ((nfp (current-nfp-tn vop))
         (offset (tn-byte-offset x)))
     (let ((real-tn (complex-double-reg-real-tn y)))
-      (inst lddf real-tn nfp offset))
+      (inst lddf real-tn nfp (immediate-or-lip offset)))
     (let ((imag-tn (complex-double-reg-imag-tn y)))
-      (inst lddf imag-tn nfp (+ offset (* 2 n-word-bytes))))))
+      (inst lddf imag-tn nfp (immediate-or-lip (+ offset (* 2 n-word-bytes)))))))
 
 (define-move-fun (store-complex-double 4) (vop x y)
   ((complex-double-reg) (complex-double-stack))
   (let ((nfp (current-nfp-tn vop))
         (offset (tn-byte-offset y)))
     (let ((real-tn (complex-double-reg-real-tn x)))
-      (inst stdf real-tn nfp offset))
+      (inst stdf real-tn nfp (immediate-or-lip offset)))
     (let ((imag-tn (complex-double-reg-imag-tn x)))
-      (inst stdf imag-tn nfp (+ offset (* 2 n-word-bytes))))))
+      (inst stdf imag-tn nfp (immediate-or-lip (+ offset (* 2 n-word-bytes)))))))
 
 
 #+long-float
@@ -522,9 +522,9 @@
       (complex-single-stack
        (let ((offset (tn-byte-offset y)))
          (let ((real-tn (complex-single-reg-real-tn x)))
-           (inst stf real-tn nfp offset))
+           (inst stf real-tn nfp (immediate-or-lip offset)))
          (let ((imag-tn (complex-single-reg-imag-tn x)))
-           (inst stf imag-tn nfp (+ offset n-word-bytes))))))))
+           (inst stf imag-tn nfp (immediate-or-lip (+ offset n-word-bytes)))))))))
 (define-move-vop move-complex-single-float-arg :move-arg
   (complex-single-reg descriptor-reg) (complex-single-reg))
 
@@ -546,9 +546,9 @@
       (complex-double-stack
        (let ((offset (tn-byte-offset y)))
          (let ((real-tn (complex-double-reg-real-tn x)))
-           (inst stdf real-tn nfp offset))
+           (inst stdf real-tn nfp (immediate-or-lip offset)))
          (let ((imag-tn (complex-double-reg-imag-tn x)))
-           (inst stdf imag-tn nfp (+ offset (* 2 n-word-bytes)))))))))
+           (inst stdf imag-tn nfp (immediate-or-lip (+ offset (* 2 n-word-bytes))))))))))
 (define-move-vop move-complex-double-float-arg :move-arg
   (complex-double-reg descriptor-reg) (complex-double-reg))
 
@@ -830,13 +830,13 @@
                            (signed-reg
                             (inst st x
                                   (current-nfp-tn vop)
-                                  (tn-byte-offset stack-temp))
+                                  (immediate-or-lip (tn-byte-offset stack-temp)))
                             stack-temp)
                            (signed-stack
                             x))))
                     (inst ldf temp
                           (current-nfp-tn vop)
-                          (tn-byte-offset stack-tn))
+                          (immediate-or-lip (tn-byte-offset stack-tn)))
                     (note-this-location vop :internal-error)
                     (inst ,inst y temp))))))
   (frob %single-float/signed %single-float fitos single-reg single-float)
@@ -893,12 +893,12 @@
                   (sc-case y
                     (signed-stack
                      (inst stf temp (current-nfp-tn vop)
-                           (tn-byte-offset y)))
+                           (immediate-or-lip (tn-byte-offset y))))
                     (signed-reg
                      (inst stf temp (current-nfp-tn vop)
-                           (tn-byte-offset stack-temp))
+                           (immediate-or-lip (tn-byte-offset stack-temp)))
                      (inst ld y (current-nfp-tn vop)
-                           (tn-byte-offset stack-temp))))))))
+                           (immediate-or-lip (tn-byte-offset stack-temp)))))))))
   (frob %unary-truncate/single-float single-reg single-float fstoi)
   (frob %unary-truncate/double-float double-reg double-float fdtoi)
   #+long-float
@@ -936,23 +936,23 @@
        (sc-case res
          (single-reg
           (inst st bits (current-nfp-tn vop)
-                (tn-byte-offset stack-temp))
+                (immediate-or-lip (tn-byte-offset stack-temp)))
           (inst ldf res (current-nfp-tn vop)
-                (tn-byte-offset stack-temp)))
+                (immediate-or-lip (tn-byte-offset stack-temp))))
          (single-stack
           (inst st bits (current-nfp-tn vop)
-                (tn-byte-offset res)))))
+                (immediate-or-lip (tn-byte-offset res))))))
       (signed-stack
        (sc-case res
          (single-reg
           (inst ldf res (current-nfp-tn vop)
-                (tn-byte-offset bits)))
+                (immediate-or-lip (tn-byte-offset bits))))
          (single-stack
           (unless (location= bits res)
             (inst ld temp (current-nfp-tn vop)
-                  (tn-byte-offset bits))
+                  (immediate-or-lip (tn-byte-offset bits)))
             (inst st temp (current-nfp-tn vop)
-                  (tn-byte-offset res)))))))))
+                  (immediate-or-lip (tn-byte-offset res))))))))))
 
 (define-vop (make-double-float)
   (:args (hi-bits :scs (signed-reg))
@@ -969,12 +969,12 @@
                       (double-stack res)
                       (double-reg temp))))
       (inst st hi-bits (current-nfp-tn vop)
-            (tn-byte-offset stack-tn))
+            (immediate-or-lip (tn-byte-offset stack-tn)))
       (inst st lo-bits (current-nfp-tn vop)
-            (* (1+ (tn-offset stack-tn)) n-word-bytes)))
+            (immediate-or-lip (* (1+ (tn-offset stack-tn)) n-word-bytes))))
     (when (sc-is res double-reg)
       (inst lddf res (current-nfp-tn vop)
-            (tn-byte-offset temp)))))
+            (immediate-or-lip (tn-byte-offset temp))))))
 
 #+long-float
 (define-vop (make-long-float)
@@ -994,13 +994,13 @@
                       (long-stack res)
                       (long-reg temp))))
       (inst st hi-bits (current-nfp-tn vop)
-            (tn-byte-offset stack-tn))
+            (immediate-or-lip (tn-byte-offset stack-tn)))
       (inst st lo1-bits (current-nfp-tn vop)
-            (* (1+ (tn-offset stack-tn)) n-word-bytes))
+            (immediate-or-lip (* (1+ (tn-offset stack-tn)) n-word-bytes)))
       (inst st lo2-bits (current-nfp-tn vop)
-            (* (+ 2 (tn-offset stack-tn)) n-word-bytes))
+            (immediate-or-lip (* (+ 2 (tn-offset stack-tn)) n-word-bytes)))
       (inst st lo3-bits (current-nfp-tn vop)
-            (* (+ 3 (tn-offset stack-tn)) n-word-bytes)))
+            (immediate-or-lip (* (+ 3 (tn-offset stack-tn)) n-word-bytes))))
     (when (sc-is res long-reg)
       (load-long-reg res (current-nfp-tn vop)
                      (tn-byte-offset temp)))))
@@ -1022,12 +1022,12 @@
        (sc-case float
          (single-reg
           (inst stf float (current-nfp-tn vop)
-                (tn-byte-offset stack-temp))
+                (immediate-or-lip (tn-byte-offset stack-temp)))
           (inst ld bits (current-nfp-tn vop)
-                (tn-byte-offset stack-temp)))
+                (immediate-or-lip (tn-byte-offset stack-temp))))
          (single-stack
           (inst ld bits (current-nfp-tn vop)
-                (tn-byte-offset float)))
+                (immediate-or-lip (tn-byte-offset float))))
          (descriptor-reg
           (loadw bits float single-float-value-slot
                  other-pointer-lowtag))))
@@ -1035,7 +1035,7 @@
        (sc-case float
          (single-reg
           (inst stf float (current-nfp-tn vop)
-                (tn-byte-offset bits))))))))
+                (immediate-or-lip (tn-byte-offset bits)))))))))
 
 (define-vop (double-float-high-bits)
   (:args (float :scs (double-reg descriptor-reg)
@@ -1050,12 +1050,12 @@
     (sc-case float
       (double-reg
        (inst stdf float (current-nfp-tn vop)
-             (tn-byte-offset stack-temp))
+             (immediate-or-lip (tn-byte-offset stack-temp)))
        (inst ld hi-bits (current-nfp-tn vop)
-             (tn-byte-offset stack-temp)))
+             (immediate-or-lip (tn-byte-offset stack-temp))))
       (double-stack
        (inst ld hi-bits (current-nfp-tn vop)
-             (tn-byte-offset float)))
+             (immediate-or-lip (tn-byte-offset float))))
       (descriptor-reg
        (loadw hi-bits float double-float-value-slot
               other-pointer-lowtag)))))
@@ -1073,12 +1073,12 @@
     (sc-case float
       (double-reg
        (inst stdf float (current-nfp-tn vop)
-             (tn-byte-offset stack-temp))
+             (immediate-or-lip (tn-byte-offset stack-temp)))
        (inst ld lo-bits (current-nfp-tn vop)
-             (* (1+ (tn-offset stack-temp)) n-word-bytes)))
+             (immediate-or-lip (* (1+ (tn-offset stack-temp)) n-word-bytes))))
       (double-stack
        (inst ld lo-bits (current-nfp-tn vop)
-             (* (1+ (tn-offset float)) n-word-bytes)))
+             (immediate-or-lip (* (1+ (tn-offset float)) n-word-bytes))))
       (descriptor-reg
        (loadw lo-bits float (1+ double-float-value-slot)
               other-pointer-lowtag)))))
@@ -1098,12 +1098,12 @@
       (long-reg
        (let ((float (make-random-tn (sc-or-lose 'double-reg) (tn-offset float))))
          (inst stdf float (current-nfp-tn vop)
-               (tn-byte-offset stack-temp)))
+               (immediate-or-lip (tn-byte-offset stack-temp))))
        (inst ld exp-bits (current-nfp-tn vop)
-             (tn-byte-offset stack-temp)))
+             (immediate-or-lip (tn-byte-offset stack-temp))))
       (long-stack
        (inst ld exp-bits (current-nfp-tn vop)
-             (tn-byte-offset float)))
+             (immediate-or-lip (tn-byte-offset float))))
       (descriptor-reg
        (loadw exp-bits float long-float-value-slot
               other-pointer-lowtag)))))
@@ -1123,12 +1123,12 @@
       (long-reg
        (let ((float (make-random-tn (sc-or-lose 'double-reg) (tn-offset float))))
          (inst stdf float (current-nfp-tn vop)
-               (tn-byte-offset stack-temp)))
+               (immediate-or-lip (tn-byte-offset stack-temp))))
        (inst ld high-bits (current-nfp-tn vop)
-             (* (1+ (tn-offset stack-temp)) n-word-bytes)))
+             (immediate-or-lip (* (1+ (tn-offset stack-temp)) n-word-bytes))))
       (long-stack
        (inst ld high-bits (current-nfp-tn vop)
-             (* (1+ (tn-offset float)) n-word-bytes)))
+             (immediate-or-lip (* (1+ (tn-offset float)) n-word-bytes))))
       (descriptor-reg
        (loadw high-bits float (1+ long-float-value-slot)
               other-pointer-lowtag)))))
@@ -1148,12 +1148,12 @@
       (long-reg
        (let ((float (make-random-tn (sc-or-lose 'double-reg) (+ 2 (tn-offset float)))))
          (inst stdf float (current-nfp-tn vop)
-               (tn-byte-offset stack-temp)))
+               (immediate-or-lip (tn-byte-offset stack-temp))))
        (inst ld mid-bits (current-nfp-tn vop)
-             (tn-byte-offset stack-temp)))
+             (immediate-or-lip (tn-byte-offset stack-temp))))
       (long-stack
        (inst ld mid-bits (current-nfp-tn vop)
-             (* (+ 2 (tn-offset float)) n-word-bytes)))
+             (immediate-or-lip (* (+ 2 (tn-offset float)) n-word-bytes))))
       (descriptor-reg
        (loadw mid-bits float (+ 2 long-float-value-slot)
               other-pointer-lowtag)))))
@@ -1173,12 +1173,12 @@
       (long-reg
        (let ((float (make-random-tn (sc-or-lose 'double-reg) (+ 2 (tn-offset float)))))
          (inst stdf float (current-nfp-tn vop)
-               (tn-byte-offset stack-temp)))
+               (immediate-or-lip (tn-byte-offset stack-temp))))
        (inst ld lo-bits (current-nfp-tn vop)
-             (* (1+ (tn-offset stack-temp)) n-word-bytes)))
+             (immediate-or-lip (* (1+ (tn-offset stack-temp)) n-word-bytes))))
       (long-stack
        (inst ld lo-bits (current-nfp-tn vop)
-             (* (+ 3 (tn-offset float)) n-word-bytes)))
+             (immediate-or-lip (* (+ 3 (tn-offset float)) n-word-bytes))))
       (descriptor-reg
        (loadw lo-bits float (+ 3 long-float-value-slot)
               other-pointer-lowtag)))))
@@ -1344,8 +1344,8 @@
        (let ((nfp (current-nfp-tn vop))
              (offset (tn-byte-offset r)))
          (unless (location= real r)
-           (inst stf real nfp offset))
-         (inst stf imag nfp (+ offset n-word-bytes)))))))
+           (inst stf real nfp (immediate-or-lip offset)))
+         (inst stf imag nfp (immediate-or-lip (+ offset n-word-bytes))))))))
 
 (define-vop (make-complex-double-float)
   (:translate complex)
@@ -1371,8 +1371,8 @@
        (let ((nfp (current-nfp-tn vop))
              (offset (tn-byte-offset r)))
          (unless (location= real r)
-           (inst stdf real nfp offset))
-         (inst stdf imag nfp (+ offset (* 2 n-word-bytes))))))))
+           (inst stdf real nfp (immediate-or-lip offset)))
+         (inst stdf imag nfp (immediate-or-lip (+ offset (* 2 n-word-bytes)))))))))
 
 #+long-float
 (define-vop (make-complex-long-float)
@@ -1419,9 +1419,10 @@
          (unless (location= value-tn r)
            (inst fmovs r value-tn))))
       (complex-single-stack
-       (inst ldf r (current-nfp-tn vop) (* (+ (ecase slot (:real 0) (:imag 1))
-                                              (tn-offset x))
-                                           n-word-bytes))))))
+       (inst ldf r (current-nfp-tn vop)
+             (immediate-or-lip (* (+ (ecase slot (:real 0) (:imag 1))
+                                     (tn-offset x))
+                                  n-word-bytes)))))))
 
 (define-vop (realpart/complex-single-float complex-single-float-value)
   (:translate realpart)
@@ -1450,9 +1451,10 @@
          (unless (location= value-tn r)
            (move-double-reg r value-tn))))
       (complex-double-stack
-       (inst lddf r (current-nfp-tn vop) (* (+ (ecase slot (:real 0) (:imag 2))
-                                               (tn-offset x))
-                                            n-word-bytes))))))
+       (inst lddf r (current-nfp-tn vop)
+             (immediate-or-lip (* (+ (ecase slot (:real 0) (:imag 2))
+                                     (tn-offset x))
+                                  n-word-bytes)))))))
 
 (define-vop (realpart/complex-double-float complex-double-float-value)
   (:translate realpart)

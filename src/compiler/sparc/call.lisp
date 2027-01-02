@@ -109,10 +109,12 @@
   (:vop-var vop)
   (:generator 1
     (inst add csp-tn cfp-tn
-          (* n-word-bytes (sb-allocated-size 'control-stack)))
+          (immediate-or-lip
+           (* n-word-bytes (sb-allocated-size 'control-stack))))
     (let ((nfp-tn (current-nfp-tn vop)))
       (when nfp-tn
-        (inst sub nsp-tn (bytes-needed-for-non-descriptor-stack-frame))
+        (inst sub nsp-tn
+              (immediate-or-lip (bytes-needed-for-non-descriptor-stack-frame)))
         (inst add nfp-tn nsp-tn number-stack-displacement)))))
 
 (define-vop (allocate-frame)
@@ -122,9 +124,11 @@
   (:generator 2
     (move res csp-tn)
     (inst add csp-tn csp-tn
-          (* n-word-bytes (sb-allocated-size 'control-stack)))
+          (immediate-or-lip
+           (* n-word-bytes (sb-allocated-size 'control-stack))))
     (when (ir2-environment-number-stack-p callee)
-      (inst sub nsp-tn (bytes-needed-for-non-descriptor-stack-frame))
+      (inst sub nsp-tn
+            (immediate-or-lip (bytes-needed-for-non-descriptor-stack-frame)))
       (inst add nfp nsp-tn number-stack-displacement))))
 
 ;;; Allocate a partial frame for passing stack arguments in a full call.  Nargs
@@ -137,7 +141,7 @@
   (:generator 2
     (when (> nargs register-arg-count)
       (move res csp-tn)
-      (inst add csp-tn csp-tn (* nargs n-word-bytes)))))
+      (inst add csp-tn csp-tn (immediate-or-lip (* nargs n-word-bytes))))))
 
 
 
@@ -255,8 +259,9 @@ default-value-8
                     (tn (tn-ref-tn val)))
                 (defaults (cons default-lab tn))
 
-                (inst b :le default-lab)
-                (inst ld move-temp ocfp-tn (* i n-word-bytes))
+                (let ((offset (immediate-or-lip (* i n-word-bytes))))
+                  (inst b :le default-lab)
+                  (inst ld move-temp ocfp-tn offset))
                 (inst subcc temp (fixnumize 1))
                 (store-stack-tn tn move-temp)))
 
@@ -269,11 +274,12 @@ default-value-8
                   (emit-label default-stack-vals)
                   (do ((remaining defaults (cdr remaining)))
                       ((null remaining))
-                    (let ((def (car remaining)))
-                      (emit-label (car def))
-                      (when (null (cdr remaining))
-                        (inst b defaulting-done))
-                      (store-stack-tn (cdr def) null-tn))))))))))
+                    (destructuring-bind (label . tn) (car remaining)
+                      (emit-label label)
+                      (let ((offset (immediate-or-lip (tn-byte-offset tn))))
+                        (when (null (cdr remaining))
+                          (inst b defaulting-done))
+                        (inst st null-tn cfp-tn offset)))))))))))
   (values))
 
 
@@ -500,8 +506,9 @@ default-value-8
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
         (inst add nsp-tn cur-nfp
-              (- (bytes-needed-for-non-descriptor-stack-frame)
-                 number-stack-displacement))))
+              (immediate-or-lip
+               (- (bytes-needed-for-non-descriptor-stack-frame)
+                  number-stack-displacement)))))
     (inst j lra 8)
     (move cfp-tn old-fp-temp)))
 
@@ -681,8 +688,9 @@ default-value-8
                                          (tn-offset return-pc)))))
                               (:frob-nfp
                                (inst add nsp-tn cur-nfp
-                                     (- (bytes-needed-for-non-descriptor-stack-frame)
-                                        number-stack-displacement))))
+                                     (immediate-or-lip
+                                      (- (bytes-needed-for-non-descriptor-stack-frame)
+                                         number-stack-displacement)))))
                             `((:frob-nfp
                                (store-stack-tn nfp-save cur-nfp))
                               (:save-fp
@@ -797,8 +805,9 @@ default-value-8
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
         (inst add nsp-tn cur-nfp
-              (- (bytes-needed-for-non-descriptor-stack-frame)
-                 number-stack-displacement))))
+              (immediate-or-lip
+               (- (bytes-needed-for-non-descriptor-stack-frame)
+                  number-stack-displacement)))))
 
     ;; And jump to the assembly-routine that does the bliting.
     (inst ji temp (make-fixup 'tail-call-variable :assembly-routine))
@@ -822,8 +831,9 @@ default-value-8
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
         (inst add nsp-tn cur-nfp
-              (- (bytes-needed-for-non-descriptor-stack-frame)
-                 number-stack-displacement))))
+              (immediate-or-lip
+               (- (bytes-needed-for-non-descriptor-stack-frame)
+                  number-stack-displacement)))))
     ;; Clear the control stack, and restore the frame pointer.
     (move csp-tn cfp-tn)
     (move cfp-tn old-fp)
@@ -865,8 +875,9 @@ default-value-8
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
         (inst add nsp-tn cur-nfp
-              (- (bytes-needed-for-non-descriptor-stack-frame)
-                 number-stack-displacement))))
+              (immediate-or-lip
+               (- (bytes-needed-for-non-descriptor-stack-frame)
+                  number-stack-displacement)))))
     (cond ((= nvals 1)
            ;; Clear the control stack, and restore the frame pointer.
            (move csp-tn cfp-tn)
@@ -880,7 +891,7 @@ default-value-8
            ;; restore the frame pointer and clear as much of the control
            ;; stack as possible.
            (move cfp-tn old-fp)
-           (inst add csp-tn val-ptr (* nvals n-word-bytes))
+           (inst add csp-tn val-ptr (immediate-or-lip (* nvals n-word-bytes)))
            ;; pre-default any argument register that need it.
            (when (< nvals register-arg-count)
              (dolist (reg (subseq (list a0 a1 a2 a3 a4 a5) nvals))
@@ -916,8 +927,9 @@ default-value-8
       (let ((cur-nfp (current-nfp-tn vop)))
         (when cur-nfp
           (inst add nsp-tn cur-nfp
-                (- (bytes-needed-for-non-descriptor-stack-frame)
-                   number-stack-displacement))))
+                (immediate-or-lip
+                 (- (bytes-needed-for-non-descriptor-stack-frame)
+                    number-stack-displacement)))))
 
       ;; Check for the single case.
       (inst cmp nvals-arg (fixnumize 1))
@@ -971,11 +983,13 @@ default-value-8
           (delta (- (sb-allocated-size 'control-stack) fixed)))
       (let ((nfp-tn (current-nfp-tn vop)))
         (when nfp-tn
-          (inst sub nsp-tn (bytes-needed-for-non-descriptor-stack-frame))
+          (inst sub nsp-tn
+                (immediate-or-lip (bytes-needed-for-non-descriptor-stack-frame)))
           (inst add nfp-tn nsp-tn number-stack-displacement)))
       ;; The more args go to the end of the fixed frame.
       (inst add result cfp-tn
-            (* n-word-bytes (sb-allocated-size 'control-stack)))
+            (immediate-or-lip
+             (* n-word-bytes (sb-allocated-size 'control-stack))))
       ;; Allocate the space on the stack. CSP must not go below the args
       ;; before they are copied, or a signal handler overwrites them.
       (cond ((zerop fixed)
@@ -983,7 +997,7 @@ default-value-8
              (inst b :eq done)
              (inst add csp-tn result nargs-tn))
             (t
-             (inst subcc count nargs-tn (fixnumize fixed))
+             (inst subcc count nargs-tn (immediate-or-lip (fixnumize fixed)))
              (inst b :le (assemble (:elsewhere)
                            NO-MORE
                            (inst b done)
@@ -1015,7 +1029,7 @@ default-value-8
              (storew temp dst))
             ((minusp delta)
              ;; The args move down, so copy from the start.
-             (inst add src cfp-tn (* fixed n-word-bytes))
+             (inst add src cfp-tn (immediate-or-lip (* fixed n-word-bytes)))
 
              (emit-label loop)
              ;; *result++ = *src++, --count
@@ -1030,7 +1044,7 @@ default-value-8
       (emit-label do-regs)
       (when (< fixed register-arg-count)
         ;; Now we have to deposit any more args that showed up in registers.
-        (inst subcc count nargs-tn (fixnumize fixed))
+        (inst subcc count nargs-tn (immediate-or-lip (fixnumize fixed)))
         (do ((i fixed (1+ i)))
             ((>= i register-arg-count))
           ;; Don't deposit any more than there are.
@@ -1054,7 +1068,7 @@ default-value-8
   (:results (value :scs (descriptor-reg any-reg)))
   (:result-types *)
   (:generator 3
-    (inst cmp count (fixnumize index))
+    (inst cmp count (immediate-or-lip (fixnumize index)))
     (inst b :le done)
     (move value null-tn)
     (loadw value object index)
@@ -1136,7 +1150,7 @@ default-value-8
   (:result-types t tagged-num)
   (:note "more-arg-context")
   (:generator 5
-    (inst sub count supplied (fixnumize fixed))
+    (inst sub count supplied (immediate-or-lip (fixnumize fixed)))
     (inst sub context csp-tn count)))
 
 (define-vop (verify-arg-count)
@@ -1154,14 +1168,14 @@ default-value-8
      (let ((err-lab
              (generate-error-code nil 'invalid-arg-count-error nargs)))
        (cond ((not min)
-              (inst cmp nargs (fixnumize max))
+              (inst cmp nargs (immediate-or-lip (fixnumize max)))
               (b :ne))
              (max
               (when (plusp min)
-                (inst cmp nargs (fixnumize min))
+                (inst cmp nargs (immediate-or-lip (fixnumize min)))
                 (b :ltu))
-              (inst cmp nargs (fixnumize max))
+              (inst cmp nargs (immediate-or-lip (fixnumize max)))
               (b :gtu))
              ((plusp min)
-              (inst cmp nargs (fixnumize min))
+              (inst cmp nargs (immediate-or-lip (fixnumize min)))
               (b :ltu)))))))

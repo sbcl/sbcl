@@ -69,7 +69,7 @@
   (:temporary (:scs (descriptor-reg)) temp)
   (:generator 20
     (inst move start csp-tn)
-    (inst add csp-tn csp-tn (* nvals n-word-bytes))
+    (inst add csp-tn csp-tn (immediate-or-lip (* nvals n-word-bytes)))
     (do ((val vals (tn-ref-across val))
          (i 0 (1+ i)))
         ((null val))
