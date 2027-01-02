@@ -49,12 +49,29 @@
   (def single fcpys)
   (def double fcpyd))
 
+;;; VALUE as an operand, loaded into TEMP if it doesn't fit an immediate.
+(defun immediate-or-temp (value temp)
+  (cond ((encodable-immediate value)
+         value)
+        (t
+         (load-immediate-word temp value)
+         temp)))
+
+;;; A memory operand for OFFSET from BASE, using LR-TN if the offset doesn't
+;;; fit an immediate.
+(defun offset-ea (base offset)
+  (cond ((typep offset '(integer -4095 4095))
+         (@ base offset))
+        (t
+         (load-immediate-word lr-tn offset)
+         (@ base lr-tn))))
+
 (macrolet
     ((def (op inst shift)
        `(defmacro ,op (object base
                        &optional (offset 0) (lowtag 0) (predicate :al))
           `(inst ,',inst ,predicate ,object
-                 (@ ,base (- (ash ,offset ,,shift) ,lowtag))))))
+                 (offset-ea ,base (- (ash ,offset ,,shift) ,lowtag))))))
   (def loadw ldr word-shift)
   (def storew str word-shift))
 
@@ -117,13 +134,7 @@
 
 ;;; Move a stack TN to a register and vice-versa.
 (defun load-stack-offset (reg stack stack-tn &optional (predicate :al))
-  (let ((offset (tn-byte-offset stack-tn)))
-    (cond ((or (tn-p offset)
-               (typep offset '(unsigned-byte 12)))
-           (inst ldr predicate reg (@ stack offset)))
-          (t
-           (load-immediate-word reg offset)
-           (inst ldr predicate reg (@ stack reg))))))
+  (loadw reg stack (tn-offset stack-tn) 0 predicate))
 
 (defmacro load-stack-tn (reg stack &optional (predicate :al))
   `(let ((reg ,reg)
@@ -133,20 +144,7 @@
         (load-stack-offset reg cfp-tn stack ,predicate)))))
 
 (defun store-stack-offset (reg stack stack-tn &optional (predicate :al))
-  (let ((offset (tn-byte-offset stack-tn)))
-    (cond ((or (typep offset '(unsigned-byte 12))
-               (tn-p offset))
-           (inst str predicate reg (@ stack offset)))
-          (t
-           (let ((low (ldb (byte 12 0) offset))
-                 (high (mask-field (byte 20 12) offset)))
-             ;; KLUDGE:
-             ;; Have to do this because it is used in move vops
-             ;; which do not have temporary registers.
-             ;; The debugger will be not happy.
-             (composite-immediate-instruction add stack stack high)
-             (inst str predicate reg (@ stack low))
-             (composite-immediate-instruction sub stack stack high))))))
+  (storew reg stack (tn-offset stack-tn) 0 predicate))
 
 (defmacro store-stack-tn (stack reg &optional (predicate :al))
   `(let ((stack ,stack)

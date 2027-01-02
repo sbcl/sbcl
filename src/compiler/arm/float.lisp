@@ -13,25 +13,36 @@
 
 ;;;; Move functions:
 
+;;; Put the address of the number stack TN in the frame NFP into REG.
+(defun load-number-stack-address (reg nfp tn)
+  (composite-immediate-instruction add reg nfp (tn-byte-offset tn)
+                                   :single-op-op add))
+
+;;; A memory operand for the part of TN that starts at WORD in the
+;;; number stack frame NFP, using LR-TN when the offset doesn't fit.
+(defun float-stack-ea (nfp tn &optional (word 0))
+  (let ((offset (+ (tn-byte-offset tn) (* word n-word-bytes))))
+    (cond ((<= offset 1020)
+           (@ nfp offset))
+          (t
+           (load-number-stack-address lr-tn nfp tn)
+           (@ lr-tn (* word n-word-bytes))))))
+
 (define-move-fun (load-single 1) (vop x y)
   ((single-stack) (single-reg))
-  (inst flds y (@ (current-nfp-tn vop) (tn-byte-offset x))))
+  (inst flds y (float-stack-ea (current-nfp-tn vop) x)))
 
 (define-move-fun (store-single 1) (vop x y)
   ((single-reg) (single-stack))
-  (inst fsts x (@ (current-nfp-tn vop) (tn-byte-offset y))))
+  (inst fsts x (float-stack-ea (current-nfp-tn vop) y)))
 
 (define-move-fun (load-double 2) (vop x y)
   ((double-stack) (double-reg))
-  (let ((nfp (current-nfp-tn vop))
-        (offset (tn-byte-offset x)))
-    (inst fldd y (@ nfp offset))))
+  (inst fldd y (float-stack-ea (current-nfp-tn vop) x)))
 
 (define-move-fun (store-double 2) (vop x y)
   ((double-reg) (double-stack))
-  (let ((nfp (current-nfp-tn vop))
-        (offset (tn-byte-offset y)))
-    (inst fstd x (@ nfp offset))))
+  (inst fstd x (float-stack-ea (current-nfp-tn vop) y)))
 
 ;;;; Move VOPs:
 
@@ -104,8 +115,7 @@
                       (,sc
                        (,(if double-p 'move-double 'move-single) y x))
                       (,stack-sc
-                       (let ((offset (tn-byte-offset y)))
-                         (inst ,(if double-p 'fstd 'fsts) x (@ nfp offset)))))))
+                       (inst ,(if double-p 'fstd 'fsts) x (float-stack-ea nfp y))))))
                 (define-move-vop ,name :move-arg
                   (,sc descriptor-reg) (,sc)))))
   (frob move-single-float-arg single-reg single-stack nil)
@@ -126,31 +136,23 @@
 
 (define-move-fun (load-complex-single 2) (vop x y)
   ((complex-single-stack) (complex-single-reg))
-  (let ((nfp (current-nfp-tn vop))
-        (offset (tn-byte-offset x)))
-    (inst add lr-tn nfp offset)
-    (inst load-complex-single y (@ lr-tn))))
+  (load-number-stack-address lr-tn (current-nfp-tn vop) x)
+  (inst load-complex-single y (@ lr-tn)))
 
 (define-move-fun (store-complex-single 2) (vop x y)
   ((complex-single-reg) (complex-single-stack))
-  (let ((nfp (current-nfp-tn vop))
-        (offset (tn-byte-offset y)))
-    (inst add lr-tn nfp offset)
-    (inst store-complex-single x (@ lr-tn))))
+  (load-number-stack-address lr-tn (current-nfp-tn vop) y)
+  (inst store-complex-single x (@ lr-tn)))
 
 (define-move-fun (load-complex-double 4) (vop x y)
   ((complex-double-stack) (complex-double-reg))
-  (let ((nfp (current-nfp-tn vop))
-        (offset (tn-byte-offset x)))
-    (inst add lr-tn nfp offset)
-    (inst load-complex-double y (@ lr-tn))))
+  (load-number-stack-address lr-tn (current-nfp-tn vop) x)
+  (inst load-complex-double y (@ lr-tn)))
 
 (define-move-fun (store-complex-double 4) (vop x y)
   ((complex-double-reg) (complex-double-stack))
-  (let ((nfp (current-nfp-tn vop))
-        (offset (tn-byte-offset y)))
-    (inst add lr-tn nfp offset)
-    (inst store-complex-double x (@ lr-tn))))
+  (load-number-stack-address lr-tn (current-nfp-tn vop) y)
+  (inst store-complex-double x (@ lr-tn)))
 
 ;;;
 ;;; Complex float register to register moves.
@@ -256,9 +258,8 @@
       (complex-single-reg
        (move-complex-single y x))
       (complex-single-stack
-       (let ((offset (tn-byte-offset y)))
-         (inst add lip nfp offset)
-         (inst store-complex-single x (@ lip)))))))
+       (load-number-stack-address lip nfp y)
+       (inst store-complex-single x (@ lip))))))
 (define-move-vop move-complex-single-float-arg :move-arg
   (complex-single-reg descriptor-reg) (complex-single-reg))
 
@@ -273,9 +274,8 @@
       (complex-double-reg
        (move-complex-double y x))
       (complex-double-stack
-       (let ((offset (tn-byte-offset y)))
-         (inst add lip nfp offset)
-         (inst store-complex-double x (@ lip)))))))
+       (load-number-stack-address lip nfp y)
+       (inst store-complex-double x (@ lip))))))
 (define-move-vop move-complex-double-float-arg :move-arg
   (complex-double-reg descriptor-reg) (complex-double-reg))
 
@@ -538,9 +538,7 @@
       (signed-stack
        (sc-case res
          (single-reg
-          (inst flds res
-                (@ (current-nfp-tn vop)
-                   (tn-byte-offset bits))))
+          (inst flds res (float-stack-ea (current-nfp-tn vop) bits)))
          (single-stack
           (unless (location= bits res)
             (loadw temp (current-nfp-tn vop) (tn-offset bits))
@@ -591,8 +589,7 @@
       (signed-stack
        (sc-case float
          (single-reg
-          (inst fsts float (@ (current-nfp-tn vop)
-                              (tn-byte-offset bits))))
+          (inst fsts float (float-stack-ea (current-nfp-tn vop) bits)))
          ((single-stack descriptor-reg)
           ;; Fun and games: This also affects PPC, silently.
           ;; Hopefully it's a non-issue, but I'd rather have the
@@ -690,11 +687,10 @@
        (let ((r-imag (complex-single-reg-imag-tn r)))
          (move-single r-imag imag)))
       (complex-single-stack
-       (let ((nfp (current-nfp-tn vop))
-             (offset (tn-byte-offset r)))
+       (let ((nfp (current-nfp-tn vop)))
          (unless (location= real r)
-           (inst fsts real (@ nfp offset)))
-         (inst fsts imag (@ nfp (+ offset n-word-bytes))))))))
+           (inst fsts real (float-stack-ea nfp r)))
+         (inst fsts imag (float-stack-ea nfp r 1)))))))
 
 (define-vop (make-complex-double-float)
   (:translate complex)
@@ -715,11 +711,10 @@
        (let ((r-imag (complex-double-reg-imag-tn r)))
          (move-double r-imag imag)))
       (complex-double-stack
-       (let ((nfp (current-nfp-tn vop))
-             (offset (tn-byte-offset r)))
+       (let ((nfp (current-nfp-tn vop)))
          (unless (location= real r)
-           (inst fstd real (@ nfp offset)))
-         (inst fstd imag (@ nfp (+ offset (* 2 n-word-bytes)))))))))
+           (inst fstd real (float-stack-ea nfp r)))
+         (inst fstd imag (float-stack-ea nfp r 2)))))))
 
 
 (define-vop (complex-single-float-value)
@@ -738,10 +733,8 @@
                          (:imag (complex-single-reg-imag-tn x)))))
          (move-single r value-tn)))
       (complex-single-stack
-       (inst flds r (@ (current-nfp-tn vop)
-                       (* (+ (ecase slot (:real 0) (:imag 1))
-                             (tn-offset x))
-                          n-word-bytes)))))))
+       (inst flds r (float-stack-ea (current-nfp-tn vop) x
+                                    (ecase slot (:real 0) (:imag 1))))))))
 
 (define-vop (realpart/complex-single-float complex-single-float-value)
   (:translate realpart)
@@ -769,10 +762,8 @@
                          (:imag (complex-double-reg-imag-tn x)))))
          (move-double r value-tn)))
       (complex-double-stack
-       (inst fldd r (@ (current-nfp-tn vop)
-                       (* (+ (ecase slot (:real 0) (:imag 2))
-                             (tn-offset x))
-                          n-word-bytes)))))))
+       (inst fldd r (float-stack-ea (current-nfp-tn vop) x
+                                    (ecase slot (:real 0) (:imag 2))))))))
 
 (define-vop (realpart/complex-double-float complex-double-float-value)
   (:translate realpart)

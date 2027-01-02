@@ -66,7 +66,8 @@
   (:temporary (:scs (descriptor-reg)) temp)
   (:generator 20
     (move start csp-tn)
-    (inst add csp-tn csp-tn (* nvals n-word-bytes))
+    (composite-immediate-instruction
+     add csp-tn csp-tn (* nvals n-word-bytes))
     (do ((val vals (tn-ref-across val))
          (i 0 (1+ i)))
         ((null val))
@@ -77,7 +78,7 @@
           (control-stack
            (load-stack-tn temp tn)
            (storew temp start i)))))
-    (inst mov count (fixnumize nvals))))
+    (load-immediate-word count (fixnumize nvals))))
 
 ;;; Push a list of values on the stack, returning Start and Count as used in
 ;;; unknown values continuations.

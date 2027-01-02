@@ -100,7 +100,7 @@
     (let ((nfp-tn (current-nfp-tn vop)))
       (when nfp-tn
         (let ((nbytes (bytes-needed-for-non-descriptor-stack-frame)))
-          (inst sub nfp-tn nsp-tn nbytes)
+          (composite-immediate-instruction sub nfp-tn nsp-tn nbytes)
           (move nsp-tn nfp-tn))))))
 
 (define-vop (allocate-frame)
@@ -115,7 +115,7 @@
         n-word-bytes))
     (when (ir2-environment-number-stack-p callee)
       (let ((nbytes (bytes-needed-for-non-descriptor-stack-frame)))
-        (inst sub nfp nsp-tn nbytes)
+        (composite-immediate-instruction sub nfp nsp-tn nbytes)
         (inst mov nsp-tn nfp)))))
 
 ;;; Allocate a partial frame for passing stack arguments in a full call.  Nargs
@@ -342,7 +342,8 @@
                (move csp-tn dest)
                (inst b :eq DONE))
               (t
-               (inst subs count nargs-tn (fixnumize fixed))
+               (inst subs count nargs-tn
+                     (immediate-or-temp (fixnumize fixed) count))
                (move csp-tn result :le)
                (inst b :le DONE)
                (inst add dest result count)
@@ -369,12 +370,12 @@
           (cond ((zerop delta)) ;; nothing to move
                 ((plusp delta)  ;; copy backward
                  (inst cmp dest result)
-                 (inst ldr :gt temp (@ dest (- (* (1+ delta) n-word-bytes))))
+                 (loadw temp dest (- (1+ delta)) 0 :gt)
                  (inst str :gt temp (@ dest (- n-word-bytes) :pre-index))
                  (inst b :gt LOOP))
                 (t ;; copy forward
                  (inst cmp dest result)
-                 (inst ldr :gt temp (@ result (- (* delta n-word-bytes))))
+                 (loadw temp result (- delta) 0 :gt)
                  (inst str :gt temp (@ result n-word-bytes :post-index))
                  (inst b :gt LOOP))))
 
@@ -426,18 +427,11 @@
   (:results (value :scs (descriptor-reg any-reg)))
   (:result-types *)
   (:generator 3
-    (flet ((maybe-load-immediate (x)
-             (cond ((encodable-immediate x)
-                    x)
-                   (t
-                    (load-immediate-word temp x)
-                    temp))))
-      (inst mov value null-tn)
-      (inst cmp count (maybe-load-immediate (fixnumize index)))
-      (inst b :le done)
-      (inst ldr value
-            (@ object
-               (maybe-load-immediate (ash index word-shift)))))
+    (inst mov value null-tn)
+    (inst cmp count (immediate-or-temp (fixnumize index) temp))
+    (inst b :le done)
+    (inst ldr value
+          (@ object (immediate-or-temp (ash index word-shift) temp)))
     done))
 
 ;;; Turn more arg (context, count) into a list.
@@ -518,7 +512,7 @@
   (:result-types t tagged-num)
   (:note "more-arg-context")
   (:generator 5
-    (inst sub count supplied (fixnumize fixed))
+    (composite-immediate-instruction sub count supplied (fixnumize fixed))
     (inst sub context csp-tn count)))
 
 (define-vop (verify-arg-count)
@@ -529,25 +523,17 @@
   (:generator 3
     (let ((err-lab
            (generate-error-code nil 'invalid-arg-count-error nargs)))
-      (flet ((maybe-load-immediate (x)
-               (let ((x (fixnumize x)))
-                (cond ((encodable-immediate x)
-                       x)
-                      (t
-                       (load-immediate-word temp x)
-                       temp)))))
-       (cond ((not min)
-              (inst cmp nargs (maybe-load-immediate max))
-              (inst b :ne err-lab))
-             (max
-              (when (plusp min)
-                (inst cmp nargs (maybe-load-immediate min))
-                (inst b :lo err-lab))
-              (inst cmp nargs (maybe-load-immediate max))
-              (inst b :hi err-lab))
-             ((plusp min)
-              (inst cmp nargs (maybe-load-immediate min))
-              (inst b :lo err-lab)))))))
+      (flet ((check (count condition)
+               (inst cmp nargs (immediate-or-temp (fixnumize count) temp))
+               (inst b condition err-lab)))
+        (cond ((not min)
+               (check max :ne))
+              (max
+               (when (plusp min)
+                 (check min :lo))
+               (check max :hi))
+              ((plusp min)
+               (check min :lo)))))))
 
 ;;;; Local call with unknown values convention return:
 
@@ -684,7 +670,8 @@
     (move csp-tn cfp-tn)
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
-        (inst add cur-nfp cur-nfp (bytes-needed-for-non-descriptor-stack-frame))
+        (composite-immediate-instruction
+         add cur-nfp cur-nfp (bytes-needed-for-non-descriptor-stack-frame))
         (move nsp-tn cur-nfp)))
     (loadw lra cfp-tn lra-save-offset)
     (move cfp-tn old-fp-temp)
@@ -838,7 +825,8 @@
                             '((:load-return-pc
                                (error "RETURN-PC not in its passing location"))
                               (:frob-nfp
-                               (inst add cur-nfp cur-nfp (bytes-needed-for-non-descriptor-stack-frame))
+                               (composite-immediate-instruction
+                                add cur-nfp cur-nfp (bytes-needed-for-non-descriptor-stack-frame))
                                (move nsp-tn cur-nfp)))
                             `((:frob-nfp
                                (store-stack-tn nfp-save cur-nfp))
@@ -933,7 +921,8 @@
     ;; Clear the number stack if anything is there.
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
-        (inst add cur-nfp cur-nfp (bytes-needed-for-non-descriptor-stack-frame))
+        (composite-immediate-instruction
+         add cur-nfp cur-nfp (bytes-needed-for-non-descriptor-stack-frame))
         (move nsp-tn cur-nfp)))
     (let ((fixup-lab (gen-label)))
       (assemble (:elsewhere)
@@ -955,7 +944,8 @@
     ;; Clear the number stack.
     (let ((cur-nfp (current-nfp-tn vop)))
       (when cur-nfp
-        (inst add cur-nfp cur-nfp (bytes-needed-for-non-descriptor-stack-frame))
+        (composite-immediate-instruction
+         add cur-nfp cur-nfp (bytes-needed-for-non-descriptor-stack-frame))
         (move nsp-tn cur-nfp)))
     ;; Clear the control stack, and restore the frame pointer.
     (move csp-tn cfp-tn)

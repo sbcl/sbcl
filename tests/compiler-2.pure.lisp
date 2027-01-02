@@ -5629,7 +5629,7 @@
 ;;; A number stack frame too big for an immediate operand, set up by
 ;;; the XEP and by a local call.
 (with-test (:name :large-number-stack-frame)
-  (let* ((n 600)
+  (let* ((n 602) ; an immediate on arm can encode the size for 600
          (xs (loop repeat n collect (gensym)))
          (fun (checked-compile
                `(lambda (v f)
@@ -5647,7 +5647,7 @@
     (assert (every (lambda (x) (= x 2000)) v))))
 
 (with-test (:name (:large-number-stack-frame :floats)
-            :fails-on (or :sparc :arm))
+            :fails-on :sparc)
   (dolist (type '(single-float double-float
                   (complex single-float) (complex double-float)))
     (let* ((n 600)
@@ -5669,7 +5669,7 @@
 
 ;;; Parts of numbers that stay in a big frame.
 (with-test (:name (:large-number-stack-frame :complex)
-            :fails-on (or :arm :sparc))
+            :fails-on :sparc)
   (dolist (part '(single-float double-float))
     (let* ((n 270)
            (xs (loop repeat n collect (gensym)))
@@ -5691,6 +5691,35 @@
       (funcall fun v w (lambda () (fill v (coerce 7 part)) (fill w (coerce 7 part))))
       (assert (loop for x across v for y across w for i from 0
                     always (and (= x (- i)) (= y i)))))))
+
+;;; The same for the control stack.
+(with-test (:name :large-control-stack-frame
+            :skipped-on :tls-based-mv-return ; fewer values
+            :fails-on (or :loongarch64 :riscv :sparc))
+  (let* ((n 1100)
+         (xs (loop repeat n collect (gensym)))
+         (all (loop for i below n collect i))
+         (receive (checked-compile
+                   `(lambda (f g &rest more)
+                      (declare (function f g))
+                      (multiple-value-bind ,xs (catch 'tag (funcall f))
+                        (values (funcall g ,@xs)
+                                (multiple-value-call #'list
+                                  (values ,@xs) (values-list more)))))))
+         (return (checked-compile
+                  `(lambda (,@xs &rest more)
+                     (values ,@(reverse xs) more)))))
+    (dolist (more '(() (a) (a b c)))
+      (dolist (values (list all '(1 2 3 4 5 6 7)))
+        (let ((expected (append values (make-list (- n (length values))))))
+          (dolist (f (list (lambda () (values-list values))
+                           (lambda () (throw 'tag (values-list values)))))
+            (multiple-value-bind (args pushed) (apply receive f #'list more)
+              (assert (equal args expected))
+              (assert (equal pushed (append expected more)))))))
+      (assert (equal (multiple-value-list (apply return (append all more)))
+                     (append (reverse all) (list more)))))
+    (assert-error (apply return (butlast all)) program-error)))
 
 ;;; The first binding of each symbol allocates its TLS index.
 (with-test (:name :first-binding-keeps-values)
