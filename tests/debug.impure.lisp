@@ -279,6 +279,21 @@
            (sb-thread:join-thread thread))
       (mapc #'sb-di:delete-breakpoint breakpoints))))
 
+(with-test (:name (:breakpoint :interrupted :timer)
+            :skipped-on :sb-thread)
+  (call-with-breakpoints
+   'branches-on-type
+   (lambda ()
+     (let* ((interrupts 0)
+            (timer (make-timer (lambda ()
+                                 (assert (eq (branches-on-type '(1)) :cons))
+                                 (incf interrupts)))))
+       (schedule-timer timer 0.001 :repeat-interval 0.001)
+       (unwind-protect
+            (loop while (< interrupts 200)
+                  do (assert (eq (branches-on-type 1) :fixnum)))
+         (unschedule-timer timer))))))
+
 (with-test (:name (:breakpoint :hit-again))
   (let ((hits 0))
     (call-with-breakpoints
@@ -307,8 +322,7 @@
 
 (with-test (:name (:breakpoint :error-trap :frame)
             ;; The breakpoint overwrites the data of the trap.
-            :broken-on (or :x86 :x86-64)
-            :fails-on :arm)
+            :broken-on (or :x86 :x86-64))
   (call-with-breakpoints
    'list-car
    (lambda ()

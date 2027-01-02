@@ -46,12 +46,15 @@ void arch_clear_pseudo_atomic_interrupted(struct thread __attribute__((unused)) 
     SYMBOL(PSEUDO_ATOMIC_INTERRUPTED)->value = 0;
 }
 
+#define BREAKPOINT_INST       0xE1200070 /* BKPT #0 */
+#define AFTER_BREAKPOINT_INST 0xE1200071 /* BKPT #1 */
+
 unsigned int arch_install_breakpoint(void *pc)
 {
     unsigned int *ptr = (unsigned int *)pc;
     unsigned int result = *ptr;
 
-    *ptr = 0xE1200070; /* BKPT #0 */
+    *ptr = BREAKPOINT_INST;
 
     os_flush_icache((os_vm_address_t) pc, sizeof(unsigned int));
 
@@ -118,10 +121,21 @@ condition_holds(os_context_t *context, unsigned int cond)
     return cond & 1 ? !result : result;
 }
 
+/* The value an instruction reads from a register. */
+static uword_t
+operand(os_context_t *context, int reg)
+{
+    return reg == 15 ? OS_CONTEXT_PC(context) + 8
+        : (uword_t)*os_context_register_addr(context, reg);
+}
+
+#include "displaced-inst.inc"
+
 void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
 {
     unsigned int *pc = (unsigned int *)OS_CONTEXT_PC(context);
     uword_t next_pc = (uword_t)(pc + 1);
+    int rn = (orig_inst >> 16) & 0xF, rd = (orig_inst >> 12) & 0xF;
 
     if ((orig_inst & 0x0F000000) == 0x0A000000) {
         /* Branch and branch with link. */
@@ -145,17 +159,13 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
             next_pc = target;
         }
     }
-    else if ((orig_inst & 0x0C000000) == 0x04000000
-             && ((orig_inst >> 16) & 0xF) == 15
-             && (orig_inst & 0x01100000) == 0x01100000
+    else if ((orig_inst & 0x0F100000) == 0x05100000     /* LDR Rd, [Rn, #imm] */
+             && (rn == 15 || rd == 15)
              && condition_holds(context, orig_inst >> 28)) {
-        /* LDR Rd, [PC, #imm]: a literal pool load.  LDR PC, [PC,
-         * #imm] is a branch through the word.  One whose condition
-         * does not hold leaves the pc at the next instruction. */
-        unsigned int rd = (orig_inst >> 12) & 0xF;
-        uword_t addr = (uword_t)pc + 8
-            + (uword_t)(orig_inst & 0x00800000 ? orig_inst & 0xFFF
-                                               : -(sword_t)(orig_inst & 0xFFF));
+        /* One whose condition does not hold leaves the pc at the next
+         * instruction. */
+        uword_t imm = orig_inst & 0xFFF;
+        uword_t addr = operand(context, rn) + (orig_inst & 0x00800000 ? imm : -imm);
         uword_t value = orig_inst & 0x00400000
             ? *(unsigned char *)addr : *(uword_t *)addr;
         if (rd == 15)
@@ -163,52 +173,24 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
         else
             *os_context_register_addr(context, rd) = value;
     }
-    else if (((orig_inst & 0x0FFF0000) == 0x028F0000      /* ADD Rd, PC, #imm */
-              || (orig_inst & 0x0FFF0000) == 0x024F0000)  /* SUB Rd, PC, #imm */
+    else if (((orig_inst & 0x0FF00000) == 0x02800000     /* ADD Rd, Rn, #imm */
+              || (orig_inst & 0x0FF00000) == 0x02400000) /* SUB Rd, Rn, #imm */
+             && (rn == 15 || rd == 15)
              && condition_holds(context, orig_inst >> 28)) {
-        /* Functions read the pc in data processing instructions only
-         * to compute addresses. */
-        unsigned int rd = (orig_inst >> 12) & 0xF;
+        /* Functions use the pc in data processing instructions only
+         * to compute addresses and to jump to functions. */
         unsigned int rotate = (orig_inst >> 7) & 0x1E;
         uword_t imm = orig_inst & 0xFF;
         if (rotate)
             imm = imm >> rotate | imm << (32 - rotate);
-        uword_t value = (uword_t)pc + 8 + (orig_inst & 0x00800000 ? imm : -imm);
+        uword_t value = operand(context, rn) + (orig_inst & 0x00800000 ? imm : -imm);
         if (rd == 15)
             next_pc = value & ~1u;
         else
             *os_context_register_addr(context, rd) = value;
     }
     else {
-        /* The instruction does not depend on its own position:
-         * execute it in a trampoline, and continue at the
-         * instruction after it.  LDR PC, [PC, #imm] branches back
-         * without using a register. */
-        size_t size = getpagesize();
-        struct thread *th = get_sb_vm_thread();
-        unsigned int *trampoline = (unsigned int*)th->breakpoint_misc;
-
-        if (!trampoline) {
-            trampoline = mmap(NULL, size,
-                              PROT_READ | PROT_WRITE,
-                              MAP_PRIVATE | MAP_ANONYMOUS,
-                              -1, 0);
-            th->breakpoint_misc = trampoline;
-        }
-        else
-            os_protect((os_vm_address_t)trampoline, size,
-                       OS_VM_PROT_READ | OS_VM_PROT_WRITE);
-
-        unsigned int *inst_ptr = trampoline;
-        *inst_ptr++ = orig_inst;
-        *inst_ptr++ = 0xE59FF000; /* ldr pc, [pc, #0] */
-        inst_ptr++;               /* the literal at +12 */
-        *(uword_t *)inst_ptr++ = next_pc;
-        OS_CONTEXT_PC(context) = (uword_t)trampoline;
-        os_flush_icache((os_vm_address_t) trampoline,
-                        (char*) inst_ptr - (char*)trampoline);
-        os_protect((os_vm_address_t)trampoline, size,
-                   OS_VM_PROT_READ | OS_VM_PROT_EXECUTE);
+        execute_copy(context, orig_inst, AFTER_BREAKPOINT_INST);
         return;
     }
 
@@ -219,7 +201,10 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
 void
 arch_handle_breakpoint(os_context_t *context)
 {
-    handle_breakpoint(context);
+    if (*(unsigned int *)OS_CONTEXT_PC(context) == AFTER_BREAKPOINT_INST)
+        arch_handle_after_breakpoint(context);
+    else
+        handle_breakpoint(context);
 }
 
 
