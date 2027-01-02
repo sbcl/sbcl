@@ -134,7 +134,8 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
         set_context_reg(context, rd, pc + sign_extend(orig_inst & 0xfffff000, 32));
         break;
     default:
-        execute_copy(context, orig_inst, C_EBREAK | trap_AfterBreakpoint << 16);
+        execute_copy(context, orig_inst, C_EBREAK | trap_AfterBreakpoint << 16,
+                     next_pc);
         return;
     }
     OS_CONTEXT_PC(context) = next_pc;

@@ -38,7 +38,7 @@ changes relative to sbcl 2.7.0:
   * bug fix: breakpoints are now thread-safe on all platforms which support
     threads. (lp#1837306)
   * bug fix: a thread at a breakpoint can be interrupted by a function that hits
-    another breakpoint on arm, arm64, loongarch64, mips and riscv.
+    another breakpoint on arm, arm64, loongarch64, mips, riscv and sparc.
   * bug fix: SIGTERM no longer gets lost sporadically (always on safepoint
     builds) when a system thread receives it. when a system thread receives
     it.

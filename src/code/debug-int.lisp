@@ -3898,12 +3898,7 @@
         ;; machine, so we just leave it up to the C code.
         (with-pinned-objects (component)
           (breakpoint-do-displaced-inst signal-context
-                                        (breakpoint-data-instruction data)))
-        ;; Some platforms have no usable sigreturn() call.  If your
-        ;; implementation of arch_do_displaced_inst() _does_
-        ;; sigreturn(), it's polite to warn here
-        #+(and sparc solaris)
-        (error "BREAKPOINT-DO-DISPLACED-INST returned?")))))
+                                        (breakpoint-data-instruction data)))))))
 
 ;;; This holds breakpoint-datas while invoking the breakpoint hooks
 ;;; associated with that particular component and location. While they

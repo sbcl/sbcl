@@ -167,12 +167,11 @@ next_insn_addr(os_context_t *context, unsigned int inst)
     case 0x17: /* bgtzl */
         tgt = s1 > 0 ? taken : not_taken;
         break;
-    case 0x10:
     case 0x11:
-    case 0x12:
-        /* CP0/CP1/CP2 branches. FIXME: this is their delay slot,
-           which is still where a breakpoint after them is reached
-           either way. */
+        if (r1 == 0x08) { /* bc1f, bc1t */
+            unsigned int condition = os_context_fp_control(context) >> 23 & 1;
+            tgt = condition == (r2 & 1) ? taken : not_taken;
+        }
         break;
     }
     return tgt;
@@ -228,23 +227,6 @@ arch_install_breakpoint(void *pc)
     return insn;
 }
 
-static inline unsigned int
-arch_install_after_breakpoint(void *pc)
-{
-    unsigned int *ptr = (unsigned int *)pc;
-    unsigned int insn;
-
-    /* Don't install over a branch/jump with delay slot. */
-    if (arch_insn_with_bdelay_p(*ptr))
-        ptr++;
-
-    insn = *ptr;
-    *ptr = (trap_AfterBreakpoint << 6) | 0xd;
-    os_flush_icache((os_vm_address_t)ptr, INSN_LEN);
-
-    return insn;
-}
-
 void
 arch_remove_breakpoint(void *pc, unsigned int orig_inst)
 {
@@ -258,58 +240,22 @@ arch_remove_breakpoint(void *pc, unsigned int orig_inst)
     os_flush_icache((os_vm_address_t)ptr, INSN_LEN);
 }
 
-/* Perform the instruction that we overwrote with a breakpoint. As we
-   don't have a single-step facility, this means we have to:
-   - put the instruction back
-   - put a second breakpoint at the following instruction,
-     set after_breakpoint and continue execution.
+#include "displaced-inst.inc"
 
-   When the second breakpoint is hit (very shortly thereafter, we hope)
-   sigtrap_handler gets called again, but follows the AfterBreakpoint
-   arm, which
-   - puts a bpt back in the first breakpoint place (running across a
-     breakpoint shouldn't cause it to be uninstalled)
-   - replaces the second bpt with the instruction it was meant to be
-   - carries on
-
-   Clear? */
-
-static unsigned int *skipped_break_addr, displaced_after_inst;
-static sigset_t orig_sigmask;
-
+/* The pc of a breakpoint in a delay slot is that of the branch. */
 void
 arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
 {
-    unsigned int *pc = (unsigned int *)(unsigned)OS_CONTEXT_PC(context);
-    unsigned int *next_pc;
+    unsigned int inst = *(unsigned int *)(unsigned)OS_CONTEXT_PC(context);
 
-    /* No handler may run into the second breakpoint. */
-    block_blockable_signals(0);
-    orig_sigmask = *os_context_sigmask_addr(context);
-    sigaddset_blockable(os_context_sigmask_addr(context));
-
-    /* Put the original instruction back. */
-    arch_remove_breakpoint(pc, orig_inst);
-    skipped_break_addr = pc;
-
-    /* Figure out where it goes. */
-    next_pc = (unsigned int *)next_insn_addr(context, *pc);
-    displaced_after_inst = arch_install_after_breakpoint(next_pc);
+    execute_copy(context, orig_inst, (trap_AfterBreakpoint << 6) | 0xd,
+                 next_insn_addr(context, inst));
 }
 
 void
 arch_handle_breakpoint(os_context_t *context)
 {
     handle_breakpoint(context);
-}
-
-void
-arch_handle_after_breakpoint(os_context_t *context)
-{
-    arch_install_breakpoint(skipped_break_addr);
-    arch_remove_breakpoint((unsigned int *)(unsigned)OS_CONTEXT_PC(context),
-                           displaced_after_inst);
-    *os_context_sigmask_addr(context) = orig_sigmask;
 }
 
 

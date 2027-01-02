@@ -260,7 +260,8 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
         next_pc += 1;
     }
     else {
-        execute_copy(context, orig_inst, ARM64_ENCODE_TRAP(trap_AfterBreakpoint));
+        execute_copy(context, orig_inst, ARM64_ENCODE_TRAP(trap_AfterBreakpoint),
+                     (uword_t)(pc + 1));
         return;
     }
 

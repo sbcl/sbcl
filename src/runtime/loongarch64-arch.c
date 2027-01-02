@@ -144,7 +144,8 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
             set_context_reg(context, rd, pc + sign_extend(si20 << 18, 38));
             break;
         default:
-            execute_copy(context, orig_inst, BREAK_INST | trap_AfterBreakpoint);
+            execute_copy(context, orig_inst, BREAK_INST | trap_AfterBreakpoint,
+                         next_pc);
             return;
         }
     }

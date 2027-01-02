@@ -54,16 +54,7 @@ extern lispobj funcall2(lispobj function, lispobj arg0, lispobj arg1);
 extern lispobj funcall3(lispobj function, lispobj arg0, lispobj arg1,
                         lispobj arg2);
 
-#if !(defined LISP_FEATURE_MIPS || defined LISP_FEATURE_SPARC)
 extern bool arch_finish_displaced_inst(os_context_t *context, int signal);
-#else
-static inline bool
-arch_finish_displaced_inst(os_context_t __attribute__((unused)) *context,
-                           int __attribute__((unused)) signal)
-{
-    return 0;
-}
-#endif
 
 extern void arch_handle_breakpoint(os_context_t* context);
 #ifdef trap_AfterBreakpoint

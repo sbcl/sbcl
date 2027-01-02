@@ -278,20 +278,31 @@
            (sb-thread:join-thread thread))
       (mapc #'sb-di:delete-breakpoint breakpoints))))
 
+;;; Call BRANCHES-ON-TYPE while a timer interrupts and calls it too.
+(defun interrupt-branches-on-type ()
+  (let* ((interrupts 0)
+         (timer (make-timer (lambda ()
+                              (assert (eq (branches-on-type '(1)) :cons))
+                              (incf interrupts)))))
+    (schedule-timer timer 0.001 :repeat-interval 0.001)
+    (unwind-protect
+         (loop while (< interrupts 200)
+               do (assert (eq (branches-on-type 1) :fixnum)))
+      (unschedule-timer timer))))
+
 (with-test (:name (:breakpoint :interrupted :timer)
             :skipped-on :sb-thread)
-  (call-with-breakpoints
-   'branches-on-type
-   (lambda ()
-     (let* ((interrupts 0)
-            (timer (make-timer (lambda ()
-                                 (assert (eq (branches-on-type '(1)) :cons))
-                                 (incf interrupts)))))
-       (schedule-timer timer 0.001 :repeat-interval 0.001)
-       (unwind-protect
-            (loop while (< interrupts 200)
-                  do (assert (eq (branches-on-type 1) :fixnum)))
-         (unschedule-timer timer))))))
+  (call-with-breakpoints 'branches-on-type #'interrupt-branches-on-type))
+
+(with-test (:name (:breakpoint :interrupted :timer :other-breakpoint)
+            :skipped-on :sb-thread)
+  (let ((breakpoints '()))
+    (sb-di:do-debug-fun-blocks (block (sb-di:fun-debug-fun #'branches-on-type))
+      (sb-di:do-debug-block-locations (location block)
+        (push (sb-di:make-breakpoint (constantly nil) location) breakpoints)))
+    (mapc #'sb-di:activate-breakpoint breakpoints)
+    (unwind-protect (interrupt-branches-on-type)
+      (mapc #'sb-di:delete-breakpoint breakpoints))))
 
 (with-test (:name (:breakpoint :hit-again))
   (let ((hits 0))

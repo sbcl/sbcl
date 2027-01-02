@@ -74,42 +74,35 @@ void arch_remove_breakpoint(void *pc, unsigned int orig_inst)
     os_flush_icache((os_vm_address_t) pc, sizeof(unsigned int));
 }
 
-/*
- * Perform the instruction that we overwrote with a breakpoint.  As we
- * don't have a single-step facility, this means we have to:
- * - put the instruction back
- * - put a second breakpoint at the following instruction,
- *   set after_breakpoint and continue execution.
- *
- * When the second breakpoint is hit (very shortly thereafter, we hope)
- * sigtrap_handler gets called again, but follows the AfterBreakpoint
- * arm, which
- * - puts a bpt back in the first breakpoint place (running across a
- *   breakpoint shouldn't cause it to be uninstalled)
- * - replaces the second bpt with the instruction it was meant to be
- * - carries on
- *
- * Clear?
- */
-static unsigned int *skipped_break_addr, displaced_after_inst;
+#include "displaced-inst.inc"
 
 void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
 {
-    unsigned int *pc = (unsigned int *)OS_CONTEXT_PC(context);
-    unsigned int *npc = (unsigned int *)(*os_context_npc_addr(context));
+    uword_t pc = OS_CONTEXT_PC(context);
+    uword_t next_pc = *os_context_npc_addr(context);
+    uword_t target;
+    int link;
 
-  /*  orig_sigmask = context->sigmask;
-      sigemptyset(&context->sigmask); */
-  /* FIXME!!! */
-  /* FILLBLOCKSET(&context->uc_sigmask);*/
-
-    *pc = orig_inst;
-    os_flush_icache((os_vm_address_t) pc, sizeof(unsigned int));
-    skipped_break_addr = pc;
-    displaced_after_inst = *npc;
-    *npc = trap_AfterBreakpoint;
-    os_flush_icache((os_vm_address_t) npc, sizeof(unsigned int));
-
+    if (orig_inst >> 30 == 1) { /* CALL */
+        link = 15;
+        target = pc + (orig_inst << 2);
+    }
+    else if ((orig_inst & 0xC1F80000) == 0x81C00000) { /* JMPL */
+        link = (orig_inst >> 25) & 0x1f;
+        target = *os_context_register_addr(context, (orig_inst >> 14) & 0x1f);
+        if (orig_inst & (1 << 13))
+            target += (int)(orig_inst << 19) >> 19;
+        else
+            target += *os_context_register_addr(context, orig_inst & 0x1f);
+    }
+    else {
+        /* Branches too: none in compiled code annuls its delay slot. */
+        execute_copy(context, orig_inst, trap_AfterBreakpoint, next_pc);
+        return;
+    }
+    *os_context_register_addr(context, link) = pc;
+    OS_CONTEXT_PC(context) = next_pc;
+    *os_context_npc_addr(context) = target;
 }
 
 static int is_btst_reg_self(unsigned int inst)
@@ -147,18 +140,6 @@ arch_handle_breakpoint(os_context_t *context)
 {
     handle_breakpoint(context);
 }
-
-void
-arch_handle_after_breakpoint(os_context_t *context)
-{
-    *skipped_break_addr = trap_Breakpoint;
-    os_flush_icache((os_vm_address_t)skipped_break_addr, sizeof(unsigned int));
-    skipped_break_addr = NULL;
-    *(unsigned long *)OS_CONTEXT_PC(context) = displaced_after_inst;
-    /* context->sigmask = orig_sigmask; */
-    os_flush_icache((os_vm_address_t)OS_CONTEXT_PC(context), sizeof(unsigned int));
-}
-
 
 static void handle_allocation_trap(os_context_t *context, unsigned int *pc)
 {
@@ -225,9 +206,11 @@ static void sigill_handler(int signal, siginfo_t *siginfo,
     if (siginfo->si_code == ILL_ILLOPC) {
         int trap;
         unsigned int inst;
-        unsigned int* pc = (unsigned int*) siginfo->si_addr;
+        unsigned int* pc = (unsigned int*) OS_CONTEXT_PC(context);
+        struct displaced_inst *copy = get_sb_vm_thread()->breakpoint_misc;
 
-        if (!gc_managed_heap_space_p((lispobj)pc)) {
+        if (!gc_managed_heap_space_p((lispobj)pc)
+            && !(copy && pc == &copy->trap)) {
           save_context_for_ldb(context);
           lose("Illegal instruction not in lisp: %p [%x]\n", pc, *pc);
         }

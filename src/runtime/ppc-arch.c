@@ -148,7 +148,8 @@ arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
     else if (op == 19 && sub_op == 528) /* to Count Register  XL-form */
         next_pc = *os_context_ctr_addr(context) & ~(uword_t)3;
     else {
-        execute_copy(context, orig_inst, TRAP_INSTRUCTION(trap_AfterBreakpoint));
+        execute_copy(context, orig_inst, TRAP_INSTRUCTION(trap_AfterBreakpoint),
+                     pc + 4);
         return;
     }
 

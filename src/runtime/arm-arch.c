@@ -190,7 +190,7 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
             *os_context_register_addr(context, rd) = value;
     }
     else {
-        execute_copy(context, orig_inst, AFTER_BREAKPOINT_INST);
+        execute_copy(context, orig_inst, AFTER_BREAKPOINT_INST, next_pc);
         return;
     }
 
