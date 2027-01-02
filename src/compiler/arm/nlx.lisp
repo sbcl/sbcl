@@ -225,7 +225,6 @@
     ;; Get the block saved in UNWIND
     (inst ldr block (@ csp-tn (* -4 n-word-bytes)))))
 
-;;; Doesn't handle NSP and is disabled.
 #+unwind-to-frame-and-call-vop
 (define-vop (unwind-to-frame-and-call)
   (:args (ofp :scs (descriptor-reg))
@@ -233,7 +232,7 @@
          (function :scs (descriptor-reg) :to :load :target saved-function)
          (bsp :scs (control-stack))
          (catch-block :scs (control-stack)))
-  (:arg-types system-area-pointer system-area-pointer t)
+  (:arg-types system-area-pointer system-area-pointer t t t)
   (:temporary (:sc unsigned-reg) temp)
   (:temporary (:sc descriptor-reg :offset r8-offset) saved-function)
   (:temporary (:sc unsigned-reg :offset r0-offset) block)
@@ -266,10 +265,6 @@
       (load-stack-tn temp catch-block)
       (storew temp block unwind-block-current-catch-slot)
 
-      ;; Don't need to save code at unwind-block-code-slot since
-      ;; it's not going to be used and will be overwritten after the
-      ;; function call
-
       (inst compute-lra lip lip entry-label)
       (storew lip block catch-block-entry-pc-slot)
 
@@ -285,4 +280,5 @@
       (move lexenv saved-function)
 
       (loadw saved-function lexenv closure-fun-slot fun-pointer-lowtag)
+      (loadw lr-tn cfp-tn lra-save-offset)
       (lisp-jump saved-function))))

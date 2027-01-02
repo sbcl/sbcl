@@ -2112,7 +2112,7 @@
    (integer -6176139011 -222)))
 
 (with-test (:name :ignore-delays
-            :fails-on (or :arm :riscv :loongarch64 :ppc :ppc64 :mips :sparc))
+            :fails-on (or :riscv :loongarch64 :ppc :ppc64 :mips :sparc))
   (assert-type
    (lambda (x)
      (declare (optimize debug))

@@ -1309,8 +1309,7 @@
       (* n (! (1- n)))))
 
 (with-test (:name (:debugger :list-locations)
-            ;; there's an extra location on arm for some reason.
-            :fails-on (or :arm :loongarch64 :riscv :ppc :ppc64 :sparc :mips))
+            :fails-on (or :loongarch64 :riscv :ppc :ppc64 :sparc :mips))
   (test-debugger
    "ll #'!
     debugger-test-done!"
@@ -1745,7 +1744,7 @@
     (add-one x)))
 
 (with-test (:name (:debugger :step*-local-function)
-            :skipped-on (not (or :arm64 :x86 :x86-64 :ppc64)))
+            :skipped-on (not (or :arm :arm64 :x86 :x86-64 :ppc64)))
   (test-debugger
    "step* 1
     si
