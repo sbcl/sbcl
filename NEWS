@@ -14,7 +14,7 @@ changes relative to sbcl 2.7.0:
   * bug fix: with :SB-SAFEPOINT on Unix, a non-local exit from an interruption
     no longer causes memory corruption or loses later interrupts.
   * bug fix: with :SB-SAFEPOINT on Unix, interrupting or terminating a thread
-    that hasn't started yet no longer gets lost.
+    that hasn't started yet, or during a GC, no longer gets lost.
   * bug fix: with :SB-SAFEPOINT on Unix, SIGURG in a foreign thread is passed on
     to a Lisp thread instead of ending the process.
   * bug fix: SB-EXT:SEARCH-ROOTS no longer crashes with :SB-SAFEPOINT.

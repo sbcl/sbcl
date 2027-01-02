@@ -216,6 +216,29 @@
                                   :abort))))
         (affinity "sched_setaffinity" cpus)))))
 
+(with-test (:name (interrupt-thread :during-gc)
+            :skipped-on (or :interpreter :win32))
+  (let* ((stop nil)
+         (count 0)
+         (sleeper (make-thread (lambda () (loop (sleep 1000)))))
+         (collector (make-thread (lambda ()
+                                   (loop until stop
+                                         do (gc)
+                                            (sleep 0.0005))))))
+    (unwind-protect
+         (loop for i from 1 to 3000
+               for deadline = (+ (get-internal-real-time)
+                                 (* 10 internal-time-units-per-second))
+               do (loop repeat (random 20000))
+                  (interrupt-thread sleeper (lambda () (incf count)))
+                  (loop until (= count i)
+                        do (assert (< (get-internal-real-time) deadline))
+                           (thread-yield)))
+      (setq stop t)
+      (join-thread collector)
+      (terminate-thread sleeper)
+      (join-thread sleeper :default nil))))
+
 (defvar *runningp* nil)
 
 (with-test (:name (interrupt-thread :no-nesting))

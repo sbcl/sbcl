@@ -920,6 +920,10 @@ static void wake_thread_impl(struct thread_instance *lispthread)
     block_deferrable_signals(&oldset);
 
     WITH_GC_STATE_LOCK {
+        /* Wait for the end of a GC, as if it had stopped this thread. It doesn't
+         * stop a thread in foreign code, which needs the signal to notice
+         * THRUPTION_PENDING. */
+        if (!thread_blocks_gc(self)) gc_state_wait(GC_NONE);
         if (gc_state.phase == GC_NONE) {
             odxprint(safepoints, "wake_thread_posix: invoking");
             gc_advance(GC_INVOKED,GC_NONE);
@@ -952,6 +956,7 @@ static void wake_thread_impl(struct thread_instance *lispthread)
             }
             gc_advance(GC_NONE,GC_INVOKED);
         } else {
+            /* This is inside WITHOUT-GCING, which the GC waits for. */
             odxprint(safepoints, "wake_thread_posix: passive");
             write_TLS(THRUPTION_PENDING, LISP_T, thread);
         }
