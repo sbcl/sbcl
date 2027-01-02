@@ -57,32 +57,10 @@
         ((eql (arena-link arena) 0)) ; never used - do nothing
         (t
          (aver (not (eq (arena-hidden arena) t)))
-         (let ((hidable (if (eql (arena-hidden arena) 0) 0 1))
-               (growth-amount (arena-growth-amount arena)))
-           (with-alien ((detached (array unsigned 2)))
-             (let ((addr (get-lisp-obj-address arena))
-                   (sap (alien-sap detached)))
-               (without-interrupts
-                 ;; Detach extension and huge-object chains with GC inhibited so
-                 ;; gc_scavenge_arenas() cannot observe freed blocks (under STW signals,
-                 ;; nonstop-foreign-call, or safepoints). Freeing runs below outside
-                 ;; pseudo-atomic/without-gcing to avoid C allocator lock inversion with GC.
-                 #+(or x86 x86-64)
-                 (with-pseudo-atomic-foreign-calls
-                   (alien-funcall (extern-alien "arena_detach_memblks"
-                                                (function void unsigned system-area-pointer))
-                                  addr sap))
-                 #-(or x86 x86-64)
-                 (without-gcing
-                   (alien-funcall (extern-alien "arena_detach_memblks"
-                                                (function void unsigned system-area-pointer))
-                                  addr sap))
-                 (let ((ext (sap-ref-word sap 0))
-                       (huge (sap-ref-word sap n-word-bytes)))
-                   (unless (and (zerop ext) (zerop huge))
-                     (alien-funcall (extern-alien "arena_free_memblks"
-                                                  (function void unsigned unsigned unsigned int))
-                                    ext huge growth-amount hidable)))))))
+         (#+(or x86 x86-64) with-pseudo-atomic-foreign-calls
+          #-(or x86 x86-64) without-gcing
+          (alien-funcall (extern-alien "arena_release_memblks" (function void unsigned))
+                         (get-lisp-obj-address arena)))
          (setf (arena-exhausted arena) nil)
          (setf (arena-bytes-wasted arena) 0)
          (incf (arena-token arena))))
@@ -113,9 +91,11 @@ one or more times, not to exceed MAX-EXTENSIONS times"
         (index (with-system-mutex (*arena-lock*) (incf *arena-index-generator*)))
         (arena (truly-the arena
                 (%make-lisp-obj
-                 (alien-funcall (extern-alien "sbcl_new_arena"
-                                              (function unsigned unsigned int))
-                                size (if hidable 1 0))))))
+                 ;; Don't stop for GC while holding a lock in malloc
+                 (without-gcing
+                  (alien-funcall (extern-alien "sbcl_new_arena"
+                                               (function unsigned unsigned int))
+                                 size (if hidable 1 0)))))))
     (%set-instance-layout arena (load-time-value (find-layout 'arena) t))
     (setf (arena-size-limit arena) size-limit
           (arena-growth-amount arena) growth-amount
