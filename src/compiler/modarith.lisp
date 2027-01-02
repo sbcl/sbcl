@@ -197,19 +197,16 @@
                 When the destination of LVAR will definitely cut LVAR's value
                 to width (i.e. it's a logand or mask-signed-field with constant
                 other argument), do nothing. Otherwise, splice LOGAND/M-S-F in."
-               (unless (cond ((and (vop-existsp :named sb-vm::logand-word-mask)
-                                   ;; logand-word-mask works without inserting additional cuts
-                                   (cmatch ((lvar-dest lvar) :transform nil)
-                                     ((logand (:type unsigned-byte a) b)
-                                      (when (lvar-from-lvar-p b lvar)
-                                        (csubtypep (lvar-type a) type))))))
-
-                             (t
-                              (cmatch ((lvar-dest lvar) :transform nil)
-                                ((logand * (:constant c unsigned-byte))
-                                 (ctypep c type))
-                                ((mask-signed-field (:constant c) *)
-                                 (and signedp (<= c width))))))
+               (unless (or (cmatch ((lvar-dest lvar) :transform nil)
+                             ;; logand-word-mask works without inserting additional cuts
+                             ((logand (:type unsigned-byte a) b)
+                              (when (lvar-from-lvar-p b lvar)
+                                (csubtypep (lvar-type a) type))))
+                           (cmatch ((lvar-dest lvar) :transform nil)
+                             ((logand * (:constant c unsigned-byte))
+                              (ctypep c type))
+                             ((mask-signed-field (:constant c) *)
+                              (and signedp (<= c width)))))
                  (filter-lvar lvar
                               (if signedp
                                   (lambda (dummy)
@@ -506,7 +503,6 @@
                              (ldb (byte width 0) -1)))
               (cut (logand c full-mask)))
          (cond ((and
-                (vop-existsp :named sb-vm::logand-word-mask)
                 ;; cut-to-width will it again
                 (/= cut most-positive-word)
                 (= cut full-mask))

@@ -8,6 +8,8 @@ changes relative to sbcl 2.7.0:
     loongarch and sparc. All platforms are now supported.
   * optimization: alien callables are now 2x faster on all backends, and 10x
     faster on 32-bit x86.
+  * optimization: LOGAND of an integer and a word, and with it ODDP, EVENP and
+    LOGTEST of integers, is now open-coded on all platforms.
   * optimization: iterating through a &REST argument, for example with DOLIST,
     LOOP or MAPC, no longer allocates the list if nothing else needs it.
   * bug fix: building with :SB-SAFEPOINT works again on x86-64 Unix platforms.

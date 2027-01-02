@@ -183,6 +183,33 @@
   (:generator 1
     (move r x)))
 
+(define-vop (logand-word-mask/integer-unsigned)
+  (:translate logand)
+  (:args (x :scs (descriptor-reg))
+         (mask :scs (unsigned-reg) :to :save))
+  (:arg-types t unsigned-num)
+  (:results (r :scs (unsigned-reg)))
+  (:result-types unsigned-num)
+  (:generator 10
+    (inst andcc r x fixnum-tag-mask)
+    (inst b :eq DONE)
+    (inst sra r x n-fixnum-tag-bits)
+    (loadw r x bignum-digits-offset other-pointer-lowtag)
+    DONE
+    (unless (eql mask most-positive-word)
+      (inst and r mask))))
+
+(define-vop (logand-word-mask/unsigned-integer logand-word-mask/integer-unsigned)
+  (:args (mask :scs (unsigned-reg) :to :save)
+         (x :scs (descriptor-reg)))
+  (:arg-types unsigned-num t))
+
+(define-vop (logand-word-mask logand-word-mask/integer-unsigned)
+  (:args (x :scs (descriptor-reg)))
+  (:info mask)
+  (:arg-types t (:constant (or (unsigned-byte 12) (eql #.most-positive-word))))
+  (:variant-cost 9))
+
 ;;; Truncate
 
 ;; This doesn't work for some reason.

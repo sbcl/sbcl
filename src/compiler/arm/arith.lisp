@@ -246,6 +246,34 @@
   (:generator 1
     (move r x)))
 
+(define-vop (logand-word-mask/integer-unsigned)
+  (:translate logand)
+  (:args (x :scs (descriptor-reg))
+         (mask :scs (unsigned-reg) :to :save))
+  (:arg-types t unsigned-num)
+  (:results (r :scs (unsigned-reg)))
+  (:result-types unsigned-num)
+  (:generator 10
+    (inst tst x fixnum-tag-mask)
+    (inst mov :eq r (asr x n-fixnum-tag-bits))
+    (loadw r x bignum-digits-offset other-pointer-lowtag :ne)
+    (cond ((eql mask most-positive-word))
+          ((integerp mask)
+           (composite-immediate-instruction bic r r mask :invert-y t :single-op-op and))
+          (t
+           (inst and r r mask)))))
+
+(define-vop (logand-word-mask/unsigned-integer logand-word-mask/integer-unsigned)
+  (:args (mask :scs (unsigned-reg) :to :save)
+         (x :scs (descriptor-reg)))
+  (:arg-types unsigned-num t))
+
+(define-vop (logand-word-mask logand-word-mask/integer-unsigned)
+  (:args (x :scs (descriptor-reg)))
+  (:info mask)
+  (:arg-types t (:constant word))
+  (:variant-cost 9))
+
 (define-source-transform logeqv (&rest args)
   (if (oddp (length args))
       `(logxor ,@args)

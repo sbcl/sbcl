@@ -156,6 +156,37 @@
   (:generator 1
     (move r x)))
 
+(define-vop (logand-word-mask/integer-unsigned)
+  (:translate logand)
+  (:args (x :scs (descriptor-reg))
+         (mask :scs (unsigned-reg) :to :save))
+  (:arg-types t unsigned-num)
+  (:temporary (:scs (non-descriptor-reg)) temp)
+  (:results (r :scs (unsigned-reg)))
+  (:result-types unsigned-num)
+  (:generator 10
+    (inst s_andi temp x fixnum-tag-mask)
+    (inst srai.d r x n-fixnum-tag-bits)
+    (inst beq temp zero-tn DONE)
+    (loadw r x bignum-digits-offset other-pointer-lowtag)
+    DONE
+    (cond ((eql mask most-positive-word))
+          ((integerp mask)
+           (inst s_andi r r mask))
+          (t
+           (inst and r r mask)))))
+
+(define-vop (logand-word-mask/unsigned-integer logand-word-mask/integer-unsigned)
+  (:args (mask :scs (unsigned-reg) :to :save)
+         (x :scs (descriptor-reg)))
+  (:arg-types unsigned-num t))
+
+(define-vop (logand-word-mask logand-word-mask/integer-unsigned)
+  (:args (x :scs (descriptor-reg)))
+  (:info mask)
+  (:arg-types t (:constant (or (unsigned-byte 11) (eql #.most-positive-word))))
+  (:variant-cost 9))
+
 (define-source-transform logeqv (&rest args)
   (if (oddp (length args))
       `(logxor ,@args)
@@ -577,6 +608,23 @@
   (:result-types unsigned-num)
   (:generator 1
     (inst s_xori r x -1)))
+
+(define-vop (mask-signed-field-fixnum)
+  (:translate sb-c::mask-signed-field)
+  (:args (x :scs (descriptor-reg) :target r))
+  (:arg-types (:constant (eql #.n-fixnum-bits)) t)
+  (:temporary (:scs (non-descriptor-reg)) temp)
+  (:results (r :scs (any-reg)))
+  (:result-types tagged-num)
+  (:info width)
+  (:ignore width)
+  (:generator 5
+    (move r x)
+    (inst s_andi temp r fixnum-tag-mask)
+    (inst beq temp zero-tn DONE)
+    (loadw temp r bignum-digits-offset other-pointer-lowtag)
+    (inst slli.d r temp n-fixnum-tag-bits)
+    DONE))
 
 (define-vop (mulhi)
   (:translate %multiply-high)
