@@ -18,6 +18,8 @@ changes relative to sbcl 2.7.0:
   * bug fix: with :SB-SAFEPOINT on Unix, SIGURG in a foreign thread is passed on
     to a Lisp thread instead of ending the process.
   * bug fix: SB-EXT:SEARCH-ROOTS no longer crashes with :SB-SAFEPOINT.
+  * bug fix: with :SB-SAFEPOINT on Unix, running out of heap signals an error
+    instead of ending the process.
   * bug fix: creating and freeing alien callables is now thread-safe.
   * bug fix: lowering SB-EXT:BYTES-CONSED-BETWEEN-GCS after raising it no
     longer signals a TYPE-ERROR.
