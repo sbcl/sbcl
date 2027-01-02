@@ -1490,6 +1490,7 @@ lisp_fun_linkage_space: .zero ~:*~D
             "alloc_funinstance"
             "allocation_tracker_counted"
             "allocation_tracker_sized"
+            "funcall0"
             #+sb-thread "callback_in_foreign_thread")))
 
 (defun patch-asm-codeblob (core &aux (spacemap (core-spacemap core)))
