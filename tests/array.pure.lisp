@@ -604,8 +604,7 @@
         (make-array 1 :element-type type :initial-element 0))
     (('(or (eql -16) unsigned-byte)) #(0) :test #'equalp)))
 
-(with-test (:name :check-bound-signed-bound-notes
-            :fails-on (not (or :x86-64 :x86 :arm64 :riscv :loongarch64)))
+(with-test (:name :check-bound-signed-bound-notes)
   (checked-compile-and-assert
       (:allow-notes nil)
       `(lambda (x y)
