@@ -46,6 +46,8 @@ changes relative to sbcl 2.7.0:
     fails while other threads compile.
   * bug fix: the compiler no longer fails on some local functions with &REST
     arguments that are both called and passed as arguments.
+  * bug fix: exhausting a small control stack no longer crashes the runtime. A
+    --control-stack-size with too little room for the guard pages is increased.
 
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and

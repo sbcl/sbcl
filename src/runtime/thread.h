@@ -354,7 +354,7 @@ extern int sb_GetTID();
 #define THREAD_JIT_WP(x)
 #endif
 
-extern struct thread *alloc_thread_struct(void*, unsigned int);
+extern struct thread *alloc_thread_struct(struct thread *, unsigned int);
 extern void free_thread_struct(struct thread *);
 extern bool is_in_stack_space(lispobj);
 extern void scrub_control_stack(void);
@@ -396,6 +396,14 @@ extern int thread_mv_cell_count(struct thread*);
 #define CONTROL_STACK_RETURN_GUARD_PAGE(th) \
     (CONTROL_STACK_GUARD_PAGE(th) - STACK_GUARD_SIZE)
 
+#endif
+
+/* All the guard pages have to be on the stack. The return guard page must not
+ * cover what the C library keeps at the start of a thread's stack, either. */
+#ifdef LISP_FEATURE_C_STACK_IS_CONTROL_STACK
+#define MIN_CONTROL_STACK_SIZE (os_reported_page_size + 2*STACK_GUARD_SIZE + 16384)
+#else
+#define MIN_CONTROL_STACK_SIZE (os_reported_page_size + 2*STACK_GUARD_SIZE)
 #endif
 
 #define ALIEN_STACK_HARD_GUARD_PAGE(th)         \

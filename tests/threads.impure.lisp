@@ -32,7 +32,9 @@
                      (sb-vm::current-thread-offset-sap sb-vm::thread-control-stack-end-slot))))))
       (setf (extern-alien "thread_control_stack_size" unsigned-int) old-size)
       (let ((result (join-thread thr)))
-        (assert (<= (sap- (cadr result) (car result)) new-size))))))
+        ;; It can be larger to have room for the guard pages.
+        (assert (<= (sap- (cadr result) (car result))
+                    (max new-size (* 3 sb-c:+backend-page-bytes+))))))))
 
 (with-test (:name (:threads :trivia))
   (assert (eq *current-thread*

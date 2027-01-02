@@ -1976,15 +1976,12 @@ session."
     (aver (= err 0))
     thread))
 
-;; We're going to join one finished thread if it exists, and potentially reuse its memory,
-;; if that memory is the size we want right now. The way to know if it's the right size
-;; is that control_stack_size + OS-allocated address = binding stack address stored
-;; in the thread. Refer to alloc_thread_struct() for a helpful picture.
+;; We're going to join one finished thread if it exists, and potentially reuse its memory.
 ;;
 ;; The returned value depends on whether the caller wants to unconditionally dispose
 ;; a struct, or try to reuse memory of a joined thread.
-;; * If DISPOSE is NIL, then the result is a SAP to memory that we can reuse
-;;   for a thread struct, or NIL if we can't reuse memory.
+;; * If DISPOSE is NIL, then the result is a SAP to a thread struct whose memory
+;;   alloc_thread_struct() can reuse, or NIL if we did not join a thread.
 ;; * If DISPOSE is T, then the return value is T if we did join a thread,
 ;;   or NIL if we did not. The purpose of DISPOSE=T is to free as many underlying
 ;;   threads as possible. Caller will cease looping only when this returns NIL.
@@ -1997,13 +1994,10 @@ session."
     (setf (thread-startup-info thread) 0)
     ;; Clean up *ALL-THREADS*
     (delete-from-all-threads (sap-int c-thread))
-    (let ((os-address (thread-ref c-thread :os-address)))
-      (cond ((or dispose (/= (sap- (thread-ref c-thread :binding-stack-start) os-address)
-                             (extern-alien "thread_control_stack_size" unsigned-int)))
-             (free-thread-struct c-thread)
-             dispose)
-            (t ; Return the originally mapped address
-             os-address)))))
+    (cond (dispose
+           (free-thread-struct c-thread)
+           t)
+          (t c-thread))))
 
 ;;; Helper for SB-POSIX:FORK so that the child starts with no joinable threads.
 ;;; It might work to just set *JOINABLE-THREADS* to NIL in the child, but it's better to prune

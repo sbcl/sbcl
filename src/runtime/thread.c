@@ -728,11 +728,7 @@ static struct thread* get_recyclebin_item()
         recyclebin_threads = result->next;
     }
     ignore_value(mutex_release(&recyclebin_lock));
-    if (result && THREAD_CONTROL_STACK_SIZE(result) != thread_control_stack_size) {
-        free_thread_struct(result);
-        return 0;
-    }
-    return result ? result->os_address : 0;
+    return result;
 }
 static void put_recyclebin_item(struct thread* th)
 {
@@ -766,8 +762,7 @@ static void attach_os_thread(init_thread_data *scribble)
 #ifndef LISP_FEATURE_WIN32 // native threads have no signal maskk
     block_deferrable_signals(&scribble->oldset);
 #endif
-    void* recycled_memory = get_recyclebin_item();
-    struct thread *th = alloc_thread_struct(recycled_memory, thread_control_stack_size);
+    struct thread *th = alloc_thread_struct(get_recyclebin_item(), thread_control_stack_size);
 
 #if HAVE_GC_STW_SIGNAL
     /* new-lisp-thread-trampoline doesn't like when the GC signal is blocked */

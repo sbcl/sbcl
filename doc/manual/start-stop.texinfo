@@ -307,7 +307,8 @@ Thus, @code{8}, @code{8mb}, and @code{8mib} all mean 8 * 2^20 bytes.
 
 Size of control stack reserved for each thread. The @code{<size>}
 argument has the same format as in @code{--dynamic-space-size}. The
-default is 2MB.
+default is 2MB. A size with too little room for the guard pages is
+increased.
 
 @item @code{--tls-limit <positive integer>}
 

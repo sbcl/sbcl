@@ -990,6 +990,8 @@ dynamic_init(int argc, char **argv, char **envp)
     dynamic_space_size &= ~(sword_t)(GENCGC_PAGE_BYTES-1);
 #endif
     thread_control_stack_size &= ~(sword_t)(CONTROL_STACK_ALIGNMENT_BYTES-1);
+    if (thread_control_stack_size < MIN_CONTROL_STACK_SIZE)
+        thread_control_stack_size = MIN_CONTROL_STACK_SIZE;
 
     /* If no core file was specified, look for one. */
     core = options.core;

@@ -100,6 +100,7 @@ case-insensitively, and the default unit is megabytes. Thus, '8',
 .B \-\-control-stack-size <size>
 Size of control stack reserved for each thread. The '<size>' argument
 has the same format as in '--dynamic-space-size'. The default is 2MB.
+A size with too little room for the guard pages is increased.
 .TP 3
 .B \-\-tls-limit <positive integer>
 Maximum number of thread-local symbols in threaded builds. Default

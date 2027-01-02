@@ -698,12 +698,22 @@ NO_SANITIZE_KCFI void gc_heap_exhausted_error_or_lose (sword_t available, sword_
  */
 
 struct thread *
-alloc_thread_struct(void* spaces, unsigned int control_stack_size) {
+alloc_thread_struct(struct thread* old, unsigned int control_stack_size) {
     /* Allocate the thread structure in one fell swoop as there is no way to recover
      * from failing to obtain contiguous memory. */
     gc_assert(IS_ALIGNED(control_stack_size, os_reported_page_size));
     gc_assert(IS_ALIGNED(BINDING_STACK_SIZE, os_reported_page_size));
     gc_assert(IS_ALIGNED(ALIEN_STACK_SIZE, os_reported_page_size));
+    // Size 0 is for a thread that runs on some other stack
+    if (control_stack_size && control_stack_size < MIN_CONTROL_STACK_SIZE)
+        control_stack_size = MIN_CONTROL_STACK_SIZE;
+    void* spaces = 0;
+    if (old) {
+        if (THREAD_CONTROL_STACK_SIZE(old) == control_stack_size)
+            spaces = old->os_address;
+        else
+            free_thread_struct(old);
+    }
     bool is_recycled = 0;
     if (spaces) {
         // If reusing memory from a previously exited thread, start by removing

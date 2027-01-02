@@ -60,6 +60,34 @@
                       (declare (ignore c))
                       :exhausted))))))))
 
+#+sb-thread
+(with-test (:name (:exhaust :small-stack)
+            :broken-on (and :win32 :arm64))
+  (let ((old-size (extern-alien "thread_control_stack_size" unsigned-int)))
+    (dolist (size '(65536 131072))
+      (setf (extern-alien "thread_control_stack_size" unsigned-int) size)
+      (let ((thread (sb-thread:make-thread
+                     (lambda ()
+                       (loop repeat 3
+                             always (handler-case (recurse)
+                                      (storage-condition () t)))))))
+        (setf (extern-alien "thread_control_stack_size" unsigned-int) old-size)
+        (assert (sb-thread:join-thread thread))))))
+
+(with-test (:name (:exhaust :small-stack :main-thread)
+            :broken-on (and :win32 :arm64))
+  (let ((process
+         (run-program *runtime-pathname*
+                      (list "--core" (native-namestring *core-pathname*)
+                            "--control-stack-size" "64KB"
+                            "--no-sysinit" "--no-userinit" "--disable-debugger"
+                            "--eval" "(defun recurse () (recurse) (recurse))"
+                            "--eval" "(when (loop repeat 3
+                                            always (handler-case (recurse)
+                                                     (storage-condition () t)))
+                                        (exit :code 42))"))))
+    (assert (= (process-exit-code process) 42))))
+
 ;;; Check that non-local control transfers restore the stack
 ;;; exhaustion checking after unwinding -- and that previous test
 ;;; didn't break it.
