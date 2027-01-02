@@ -7976,6 +7976,23 @@
           (t
            (give-up-ir1-transform)))))
 
+;;; Without an assembly routine that handles fixnums this would be a full call.
+(unless-vop-existsp (:named sb-vm::generic-<)
+  (unless-vop-existsp (:named sb-vm::<-integer-fixnum)
+    (make-defs ((($fun $bignum-test)
+                 (< not)
+                 (> identity)))
+      (deftransform $fun ((x y) (integer fixnum) * :node node :important nil)
+        (when (word-sized-lvar-p x)
+          (give-up-ir1-transform))
+        (delay-ir1-transform node :ir1-phases)
+        '(if (fixnump x)
+             ($fun (truly-the fixnum x) y)
+             (let ((x (truly-the bignum x)))
+               ($bignum-test
+                (sb-bignum:%digit-0-or-plusp
+                 (sb-bignum:%bignum-ref x (1- (sb-bignum:%bignum-length x)))))))))))
+
 ;;; (< (- x 1) y) -> (<= x y)
 (make-defs ((($fun $offset-x $offset-y)
              (< -1 1)

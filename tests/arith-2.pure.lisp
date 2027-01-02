@@ -851,8 +851,7 @@
    ((400 2) (condition 'type-error))
    ((300 0) 303)))
 
-(with-test (:name :truncate-unknown-integer
-            :fails-on (or :arm :riscv :loongarch64))
+(with-test (:name :truncate-unknown-integer)
   (assert (not (ctu:ir1-named-calls `(lambda (x)
                                        (declare (integer x))
                                        (values (the (signed-byte 25) (floor x 2)))))))
