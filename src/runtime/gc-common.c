@@ -2162,6 +2162,7 @@ valid_tagged_pointer_p(lispobj pointer)
      * function does not accept interior pointers. (Simple-fun pointers are
      * interior to the containing code, but are properly tagged pointers
      * to the base of the function to which they point) */
+#ifndef LISP_FEATURE_MARK_REGION_GC // its pages can have holes
     page_index_t page = find_page_index((void*)pointer);
     if (page >= 0 &&
         (page_table[page].type & PAGE_TYPE_MASK) == PAGE_TYPE_BOXED) {
@@ -2173,6 +2174,7 @@ valid_tagged_pointer_p(lispobj pointer)
                             LOWTAG_FOR_WIDETAG(*native_pointer(pointer) & WIDETAG_MASK))
                == pointer;
     }
+#endif
     lispobj *start = search_all_gc_spaces((void*)pointer);
     if (start != NULL)
         return properly_tagged_descriptor_p((void*)pointer, start);

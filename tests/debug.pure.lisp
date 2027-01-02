@@ -95,3 +95,19 @@
 (compile 'randomly-probe-pure-boxed-objects)
 (with-test (:name :fast-valid-tagged-pointer-p)
   (randomly-probe-pure-boxed-objects))
+
+(with-test (:name (sb-di::valid-tagged-pointer-p :page-with-holes))
+  (let ((objects (loop for i below 200000 collect (make-array 5 :initial-element i))))
+    (flet ((thin-out (n)
+             (setq objects (loop for object in objects
+                                 for i from 0
+                                 when (zerop (mod i n)) collect object))
+             (gc :full t)))
+      ;; The first GC moves the survivors together.
+      (thin-out 23)
+      (thin-out 10)
+      (dolist (object objects)
+        (sb-sys:with-pinned-objects (object)
+          (assert (= (sb-di::valid-tagged-pointer-p
+                      (sb-sys:int-sap (sb-kernel:get-lisp-obj-address object)))
+                     1)))))))

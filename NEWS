@@ -30,6 +30,8 @@ changes relative to sbcl 2.7.0:
     created or are handling a breakpoint.
   * bug fix: on Windows for x86-64, backtraces from a condition handler include
     the function that signaled the error and its callers.
+  * bug fix: with :MARK-REGION-GC, the debugger no longer confuses some valid objects
+    with invalid ones.
   * bug fix: creating and freeing alien callables is now thread-safe.
   * bug fix: lowering SB-EXT:BYTES-CONSED-BETWEEN-GCS after raising it no
     longer signals a TYPE-ERROR.
