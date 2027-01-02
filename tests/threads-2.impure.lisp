@@ -190,6 +190,19 @@
     (terminate-thread child)
     (wait-for-threads (list child))))
 
+(with-test (:name (interrupt-thread :just-started))
+  (let ((stop nil)
+        (interrupted (make-semaphore)))
+    (dotimes (i 50)
+      (setq stop nil)
+      (let ((thread (make-thread (lambda ()
+                                   (loop until stop do (opaque-identity 1))))))
+        (interrupt-thread thread (lambda () (signal-semaphore interrupted)))
+        (let ((result (wait-on-semaphore interrupted :timeout 10)))
+          (setq stop t)
+          (join-thread thread)
+          (assert result))))))
+
 ;;; With only one CPU, MAKE-THREAD returns before the new thread runs
 #+linux
 (with-test (:name (interrupt-thread :before-start))

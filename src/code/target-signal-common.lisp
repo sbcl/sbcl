@@ -117,7 +117,11 @@
                           (t (int-sap 0)))
                     (cond ((system-area-pointer-p old) old)
                           (old (vector-sap old))
-                          (t (int-sap 0))))))
+                          (t (int-sap 0))))
+     ;; The mask is emulated, so unblocking doesn't deliver anything.
+     #+(and win32 sb-safepoint)
+     (when *thruption-pending*
+       (receive-pending-interrupt))))
 
 ;;; With safepoints, a thread receives only SIGURG (for INTERRUPT-THREAD),
 ;;; SIGPROF (because why not), and SIGPIPE (because it's synchronous and not
