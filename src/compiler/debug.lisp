@@ -1545,7 +1545,7 @@
                      ((ctype-p x)
                       (type-specifier x))
                      (t x))))
-        (format t "   ~a~a ~a ~a~%" (if (eq kind* 'equality)
+        (format t "   ~a~a ~s ~s~%" (if (eq kind* 'equality)
                                         (format nil "~a ~a~@[ ~a~]" kind* (equality-constraint-operator constraint)
                                                 (when (/= (equality-constraint-amount constraint) 0)
                                                   (equality-constraint-amount constraint)))

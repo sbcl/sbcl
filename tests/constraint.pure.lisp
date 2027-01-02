@@ -3077,3 +3077,11 @@
         (unless (sb-kernel:closurep x) (return))
         (if c (print 1))
         (print 2))))))
+
+(with-test (:name :inherit-equality-constraints-excluding)
+  (checked-compile
+   `(lambda (s)
+      (declare (simple-vector s))
+      (labels ((lp (p q)
+                 (lp (concatenate 'simple-vector q '#(1)) p)))
+        (lp s (concatenate 'simple-vector s '#(1)))))))

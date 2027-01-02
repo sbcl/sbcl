@@ -400,8 +400,8 @@
                   (values (constraint-x con) (replace-var (constraint-y con) var)))
             (unless (member-if (lambda (c)
                                  (and (not (eq var c))
-                                      (or (eq c (constraint-var x))
-                                          (eq c (constraint-var y)))))
+                                      (or (eq c (constraint-var (constraint-x con)))
+                                          (eq c (constraint-var (constraint-y con))))))
                                exclude)
               (conset-add-equality-constraint target (equality-constraint-operator con)
                                               x y
