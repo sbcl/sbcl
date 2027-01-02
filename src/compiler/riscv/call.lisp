@@ -234,7 +234,7 @@
                   (inst subi nargs-tn nargs-tn decrement)
                   (setf decrement (fixnumize 1))
                   (inst blt nargs-tn zero-tn NONE)
-                  (loadw move-temp ocfp-tn i)
+                  (load-frame-word move-temp ocfp-tn i 'default-unknown-values nil)
                   (inst j DEFAULTED)
                   NONE
                   (move (sc-case tn
@@ -803,7 +803,7 @@
                     ;; restore the frame pointer and clear as much of
                     ;; the control stack as possible.
                     (move cfp-tn old-fp)
-                    (inst addi csp-tn val-ptr (* nvals n-word-bytes))
+                    (add-imm csp-tn val-ptr (* nvals n-word-bytes) 'return tmp-tn)
                     ;; pre-default any argument register that need it.
                     (when (< nvals register-arg-count)
                       (dolist (reg (subseq (list ,@a) nvals))
@@ -906,7 +906,7 @@
              (move csp-tn dest)
              (inst beq nargs-tn zero-tn done))
             (t
-             (inst subi count nargs-tn (fixnumize fixed))
+             (add-imm count nargs-tn (- (fixnumize fixed)) 'copy-more-arg extra-temp)
              (let ((skip (gen-label)))
                (inst blt zero-tn count skip)
                (move csp-tn result)
@@ -955,8 +955,7 @@
                ;; need to copy the list from the start in order to close
                ;; the gap.
                (inst bge result dest done)
-               ;; Unlike above, this LOADW can't have IMM that is too large
-               (loadw temp result (- delta))
+               (load-frame-word temp result (- delta) 'copy-more-arg extra-temp)
                (storew temp result 0)
                (inst addi result result n-word-bytes)
                (inst j loop)
@@ -1001,7 +1000,7 @@
           (t
            (inst li index-temp (fixnumize index))
            (inst bge index-temp count done)))
-    (loadw value object index)
+    (load-frame-word value object index 'more-arg-or-nil nil)
     done))
 
 ;;; Turn more arg (context, count) into a list.
@@ -1080,7 +1079,7 @@
   (:result-types t tagged-num)
   (:note "more-arg-context")
   (:generator 5
-    (inst subi count supplied (fixnumize fixed))
+    (add-imm count supplied (- (fixnumize fixed)) 'more-arg-context tmp-tn)
     (with-fixnum-as-word-index (count temp)
       (inst sub context csp-tn count))))
 

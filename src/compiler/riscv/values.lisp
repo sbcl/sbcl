@@ -64,17 +64,17 @@
   (:temporary (:scs (descriptor-reg)) temp)
   (:generator 20
     (move start csp-tn)
-    (inst addi csp-tn csp-tn (* nvals n-word-bytes))
+    (add-imm csp-tn csp-tn (* nvals n-word-bytes) 'push-values tmp-tn)
     (do ((val vals (tn-ref-across val))
          (i 0 (1+ i)))
         ((null val))
       (let ((tn (tn-ref-tn val)))
         (sc-case tn
           ((descriptor-reg any-reg)
-           (storew tn start i))
+           (store-frame-word tn start i 'push-values tmp-tn))
           (control-stack
            (load-stack-tn temp tn)
-           (storew temp start i)))))
+           (store-frame-word temp start i 'push-values tmp-tn)))))
     (inst li count (fixnumize nvals))))
 
 ;;; Push a list of values on the stack, returning Start and Count as used in

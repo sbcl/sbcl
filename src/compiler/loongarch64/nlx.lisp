@@ -153,13 +153,13 @@
                   (assemble ()
                     (move tn null-tn)
                     (inst blt count zero-tn LESS-THAN)
-                    (loadw tn start i)
+                    (load-frame-word tn start i 'nlx-entry nil)
                     LESS-THAN))
                  (control-stack
                   (assemble ()
                     (move move-temp null-tn)
                     (inst blt count zero-tn LESS-THAN)
-                    (loadw move-temp start i)
+                    (load-frame-word move-temp start i 'nlx-entry nil)
                     LESS-THAN
                     (store-stack-tn tn move-temp))))))))
     (load-stack-tn csp-tn sp)))

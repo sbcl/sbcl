@@ -5692,8 +5692,7 @@
 
 ;;; The same for the control stack.
 (with-test (:name :large-control-stack-frame
-            :skipped-on :tls-based-mv-return ; fewer values
-            :fails-on (or :loongarch64 :riscv))
+            :skipped-on :tls-based-mv-return) ; fewer values
   (let* ((n 1100)
          (xs (loop repeat n collect (gensym)))
          (all (loop for i below n collect i))
