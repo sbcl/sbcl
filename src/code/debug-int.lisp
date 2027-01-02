@@ -736,11 +736,27 @@
     (setf (frame-number frame) number)))
 
 #+(or x86 x86-64)
+(progn
+;;; The frame pointer of the innermost interrupted frame below FP
+(defun find-interrupted-fp (fp)
+  (loop for index from (1- *free-interrupt-context-index*) downto 0
+        for cfp = (int-sap (context-register (nth-interrupt-context index)
+                                             sb-vm::cfp-offset))
+        when (and (sap> cfp fp) (control-stack-pointer-valid-p cfp))
+        return cfp))
+
+;;; Foreign code needn't maintain frame pointers, so find the next Lisp frame
+;;; without following them.
 (defun find-saved-frame-down (fp up-frame)
-  (multiple-value-bind (saved-fp saved-pc)
-      (find-saved-fp-and-pc fp)
-    (when saved-fp
-      (compute-calling-frame saved-fp saved-pc up-frame t))))
+  (let ((interrupted-fp (find-interrupted-fp fp)))
+    (multiple-value-bind (saved-fp saved-pc)
+        (find-saved-fp-and-pc fp)
+      (cond ((and interrupted-fp
+                  (or (not saved-fp) (sap< interrupted-fp saved-fp)))
+             (compute-calling-frame interrupted-fp (int-sap 0) up-frame))
+            (saved-fp
+             (compute-calling-frame saved-fp saved-pc up-frame t))))))
+)
 
 #+c-stack-is-control-stack
 (progn
@@ -882,7 +898,10 @@
                    (let ((fp (frame-pointer frame)))
                      (when (control-stack-pointer-valid-p fp)
                        (multiple-value-bind (ok ra ofp) (x86-call-context fp)
-                         (if ok
+                         (if (and ok
+                                  (let ((interrupted-fp (find-interrupted-fp fp)))
+                                    (or (not interrupted-fp)
+                                        (sap<= ofp interrupted-fp))))
                              (compute-calling-frame ofp ra frame)
                              (find-saved-frame-down fp frame)))))))))
         down)))

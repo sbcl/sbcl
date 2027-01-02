@@ -28,6 +28,8 @@ changes relative to sbcl 2.7.0:
     another thread hits a breakpoint or signals an error at the same time.
   * bug fix: on Windows, INTERRUPT-THREAD works for threads that have just been
     created or are handling a breakpoint.
+  * bug fix: on Windows for x86-64, backtraces from a condition handler include
+    the function that signaled the error and its callers.
   * bug fix: creating and freeing alien callables is now thread-safe.
   * bug fix: lowering SB-EXT:BYTES-CONSED-BETWEEN-GCS after raising it no
     longer signals a TYPE-ERROR.

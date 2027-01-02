@@ -3078,10 +3078,7 @@
     (assert (equal (run-stops '(5) '(((y 5)) ((y 5))))
                    '((5 5))))))
 
-(with-test (:name (:debugger :variables :copy :error)
-            :fails-on (and (or :win32
-                               :darwin) ;; doesn't always fail
-                           :x86-64))
+(with-test (:name (:debugger :variables :copy :error))
   (with-variables-test (:strict (3) :lax (1 2))
       (lambda (x)
         (declare (optimize (debug :debug)))
@@ -4284,10 +4281,7 @@
     (assert (eq (run-stops '(5) '((:error (x 5) (y 6))))
                 :error))))
 
-(with-test (:name (:debugger :variables :error :bounds)
-            :fails-on (and (:or :win32
-                                :darwin) ;; doesn't always fail
-                           :x86-64))
+(with-test (:name (:debugger :variables :error :bounds))
   (with-variables-test (:strict (3) :lax (1 2))
       (lambda (v i)
         (declare (optimize (debug :debug)))
