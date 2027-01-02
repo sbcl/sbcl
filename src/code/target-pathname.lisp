@@ -193,7 +193,10 @@
                            (>= (length pathname-directory) prefix-len)
                            (compare-component (subseq pathname-directory
                                                       0 prefix-len)
-                                              defaults-directory))
+                                              defaults-directory)
+                           ;; A home directory can't be relative.
+                           (not (typep (nth prefix-len pathname-directory)
+                                       '(or (eql :home) (cons (eql :home))))))
                       ;; Pathname starts with a prefix of default. So
                       ;; just use a relative directory from then on out.
                       (cons :relative (nthcdr prefix-len pathname-directory)))

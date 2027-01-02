@@ -53,6 +53,8 @@ changes relative to sbcl 2.7.0:
     COMPILATION-SPEED.
   * bug fix: the namestring of a pathname whose first directory component is a
     string starting with a tilde now reads back as the same pathname.
+  * bug fix: ENOUGH-NAMESTRING no longer signals an error for a pathname in a
+    home directory when the defaults are the root directory.
 
 changes in sbcl-2.7.0 relative to sbcl-2.6.11:
   * minor incompatible change: the SCALAR-P, UTF8-DECODE-FROM-OCTETS and

@@ -882,6 +882,21 @@
       (assert (equal enough (prepare "E~zot/f")))
       (assert (equal (merge-pathnames enough "/a/") #p"/a/~zot/f")))))
 
+(with-test (:name (enough-namestring :home))
+  (loop for (pathname defaults expected)
+        in '(("~/foo/f"    "/"      "~/foo/f")
+             ("~/f"        "/"      "~/f")
+             ("~zot/foo/f" "/"      "~zot/foo/f")
+             ("~/foo/f"    "/tmp/"  "~/foo/f")
+             ("~/foo/f"    "~/"     "foo/f")
+             ("~/foo/f"    "~zot/"  "~/foo/f")
+             ("~zot/foo/f" "~zot/"  "foo/f")
+             ("/foo/f"     "/"      "foo/f"))
+        for enough = (enough-namestring pathname defaults)
+        do (assert (equal enough expected))
+           (assert (equal (merge-pathnames enough defaults)
+                          (pathname pathname)))))
+
 (with-test (:name (native-namestring :tilde))
   (flet ((test (directory expected)
            (assert (equal (native-namestring
