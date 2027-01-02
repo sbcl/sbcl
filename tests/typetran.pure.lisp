@@ -130,3 +130,12 @@
          (typep x 'simple-array))
     (((make-array '(1 1))) t)
     (((make-array '(1 1) :adjustable t)) nil)))
+
+(with-test (:name :delay-instance-typep)
+  (assert-type
+   (lambda (x y)
+     (when (typep x 'fixnum)
+       (let ((v x))
+         (when (consp x) (setq v y))
+         (streamp v))))
+   null))

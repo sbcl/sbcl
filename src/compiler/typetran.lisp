@@ -1700,7 +1700,7 @@
        `(%instancep object))
       (t
        ;; Delay the type transform to give type propagation a chance.
-       (delay-ir1-transform node :constraint)
+       (delay-ir1-transform node :ir1-phases)
        (transform-instance-typep class)))))
 
 ;;; Notice that there are some instance types for which it is almost impossible
@@ -1746,13 +1746,17 @@
       ((name (classoid-name classoid))
        (layout (let ((res (info :type :compiler-layout name)))
                  (when (and res (not (layout-invalid res))) res)))
-       ((lowtag lowtag-test slot-reader)
+       ((lowtag lowtag-test slot-reader lowtag-type)
         (cond ((csubtypep classoid (specifier-type 'funcallable-instance))
                (values sb-vm:fun-pointer-lowtag
-                       '(function-with-layout-p object) '(%fun-layout object)))
+                       '(function-with-layout-p (truly-the funcallable-instance object))
+                       '(%fun-layout (truly-the funcallable-instance object))
+                       'funcallable-instance))
               ((csubtypep classoid (specifier-type 'instance))
                (values sb-vm:instance-pointer-lowtag
-                       '(%instancep object) '(%instance-layout object)))))
+                       '(%instancep (truly-the instance object))
+                       '(%instance-layout (truly-the instance object))
+                       'instance))))
        (depthoid (if layout (layout-depthoid layout) -1))
        (type (make-symbol "TYPE")))
     (declare (ignorable layout))
@@ -1763,7 +1767,8 @@
             (if (vop-existsp :translate structure-typep)
                 `(structure-typep object ,layout)
                 `(and (%instancep object)
-                      (logtest (,get-flags (%instance-layout object)) ,it))))
+                      (logtest (,get-flags (%instance-layout (truly-the instance object)))
+                               ,it))))
 
           ;; Next easiest: Sealed and no subtypes. Typically for DEFSTRUCT only.
           ;; Even if you don't seal a DEFCLASS, we're allowed to assume that things
@@ -1782,15 +1787,15 @@
                  (lowtag-test
                   `(and ,lowtag-test
                         ,(if (vop-existsp :translate layout-eq)
-                             `(layout-eq object ,layout ,lowtag)
+                             `(layout-eq (truly-the ,lowtag-type object) ,layout ,lowtag)
                              `(eq ,slot-reader ,layout))))
                  (t
                   ;; `(eq ,layout
                   ;;      (if-vop-existsp (:translate %instanceoid-layout)
                   ;;        (%instanceoid-layout object)
                   ;;        ;; Slightly quicker than LAYOUT-OF. See also %PCL-INSTANCE-P
-                  ;;        (cond ((%instancep object) (%instance-layout object))
-                  ;;              ((funcallable-instance-p object) (%fun-layout object))
+                  ;;        (cond ((%instancep object) (%instance-layout (truly-the instance object)))
+                  ;;              ((funcallable-instance-p object) (%fun-layout (truly-the funcallable-instance object)))
                   ;;              (t ,(find-layout 't)))))
                   (bug "Unexpected metatype for ~S" layout))))
 
@@ -1807,8 +1812,8 @@
                `(structure-typep object ,layout)
                `(and (%instancep object)
                      ,(if (<= depthoid sb-kernel::layout-id-vector-fixed-capacity)
-                          `(%structure-is-a (%instance-layout object) ,layout)
-                          `(let ((,type (%instance-layout object)))
+                          `(%structure-is-a (%instance-layout (truly-the instance object)) ,layout)
+                          `(let ((,type (%instance-layout (truly-the instance object))))
                              (and (layout-depthoid-ge ,type ,depthoid)
                                   (%structure-is-a ,type ,layout)))))))
 
@@ -1838,14 +1843,16 @@
                   (if-vop-existsp (:translate %instanceoid-layout)
                     `(let ((,type (%instanceoid-layout object))) ,@guts)
                     `(block typep
-                       (let ((,type (cond ((%instancep object) (%instance-layout object))
-                                          ((funcallable-instance-p object) (%fun-layout object))
+                       (let ((,type (cond ((%instancep object)
+                                           (%instance-layout (truly-the instance object)))
+                                          ((funcallable-instance-p object)
+                                           (%fun-layout (truly-the funcallable-instance object)))
                                           (t (return-from typep nil)))))
                          ,@guts))))))
 
           (t
-            `(classoid-cell-typep ',(find-classoid-cell name :create t)
-                                  object))))))
+           `(classoid-cell-typep ',(find-classoid-cell name :create t)
+                                 object))))))
 
 ;;; Transform to backend predicates without delaying, they have their
 ;;; own optimizers and are visible to constraints.
