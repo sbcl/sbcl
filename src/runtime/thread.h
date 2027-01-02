@@ -294,8 +294,10 @@ void push_gcing_safety(struct gcing_safety *into)
 {
     struct thread* th = get_sb_vm_thread();
     asm volatile ("");
-    into->csp_around_foreign_call = csp_around_foreign_call(th);
-    csp_around_foreign_call(th) = 0;
+    /* In Lisp it is 0 already. Writing it could trap to stop the thread, before
+     * fake_foreign_function_call has saved what the GC needs. */
+    if ((into->csp_around_foreign_call = csp_around_foreign_call(th)))
+        csp_around_foreign_call(th) = 0;
     asm volatile ("");
 }
 
@@ -304,7 +306,8 @@ void pop_gcing_safety(struct gcing_safety *from)
 {
     struct thread* th = get_sb_vm_thread();
     asm volatile ("");
-    csp_around_foreign_call(th) = from->csp_around_foreign_call;
+    if (from->csp_around_foreign_call)
+        csp_around_foreign_call(th) = from->csp_around_foreign_call;
     asm volatile ("");
 }
 
