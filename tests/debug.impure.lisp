@@ -225,6 +225,28 @@
      (assert (equal (mapcar #'branches-on-type '(1 (1) "1"))
                     '(:fixnum :cons :other))))))
 
+(defun value-of-1 (tables)
+  (and (consp tables) (values (gethash 1 (car tables)))))
+
+(with-test (:name (:breakpoint :backward-branch))
+  (let ((table (make-hash-table)))
+    (setf (gethash 1 table) :one)
+    (call-with-breakpoints
+     'value-of-1
+     (lambda ()
+       (assert (eq (value-of-1 (list table)) :one))
+       (assert (not (value-of-1 nil)))))))
+
+(defun calls-local-function (x)
+  (flet ((local (y) (list y)))
+    (declare (notinline local))
+    (append (local x) (local 2))))
+
+(with-test (:name (:breakpoint :local-call))
+  (call-with-breakpoints
+   'calls-local-function
+   (lambda () (assert (equal (calls-local-function 1) '(1 2))))))
+
 (defun set-car-if-true (cons value)
   (if value (setf (car cons) value))
   cons)

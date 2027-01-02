@@ -137,11 +137,11 @@ void arch_do_displaced_inst(os_context_t *context, unsigned int orig_inst)
     uword_t next_pc = (uword_t)(pc + 1);
     int rn = (orig_inst >> 16) & 0xF, rd = (orig_inst >> 12) & 0xF;
 
-    if ((orig_inst & 0x0F000000) == 0x0A000000) {
+    if ((orig_inst & 0x0E000000) == 0x0A000000) {
         /* Branch and branch with link. */
         if (condition_holds(context, orig_inst >> 28))
             next_pc = (uword_t)pc + 8
-                + (sword_t)((orig_inst & 0x00FFFFFF) << 2);
+                + ((sword_t)(orig_inst << 8) >> 6);
         if (orig_inst & 0x01000000) /* BL */
             *os_context_register_addr(context, reg_LR) = (uword_t)(pc + 1);
     }
