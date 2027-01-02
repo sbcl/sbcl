@@ -1345,3 +1345,17 @@
                  (min 1.0d-100
                       (the (float -1.0 1.0) f)))
                (or (single-float -1.0 0.0) (double-float -1.0d0 1.0d-100))))
+
+(with-test (:name :not-member)
+  (assert (eq (specifier-type '(or (not (member nil :a)) (member :a)))
+              (specifier-type '(not null))))
+  (assert (eq (specifier-type '(and (not (member :a)) (not (member :b))))
+              (specifier-type '(not (member :a :b)))))
+  (assert (eq (specifier-type '(or (not (member :b :a)) (not (member :a foo))))
+              (specifier-type '(not (member :a)))))
+  (assert (eq (specifier-type '(and (not keyword) (member :a :b nil)))
+              (specifier-type 'null)))
+  (assert (eq (specifier-type '(or (not keyword) (member :a :b nil)))
+              (specifier-type '(or (not keyword) (member :a :b)))))
+  (assert (eq (specifier-type '(or (not (member :a nil)) (member f nil)))
+              (specifier-type '(not (member :a))))))

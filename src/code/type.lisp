@@ -2667,6 +2667,10 @@ expansion happened."
                                    (type-intersection not1 (make-negation-type maybe)))))))))))
          (or (try not1 not2 type1)
              (try not2 not1 type2))))
+      ((and (member-type-p not1)
+            (member-type-p not2))
+       (type-negation (make-member-type (xset-union (member-type-xset not1)
+                                                    (member-type-xset not2)))))
       ;; Why no analagous clause to the disjoint in the SIMPLE-UNION2
       ;; method, below?  The clause would read
       ;;
@@ -2733,6 +2737,10 @@ expansion happened."
   (let ((not1 (negation-type-type type1))
         (not2 (negation-type-type type2)))
     (cond
+      ((and (member-type-p not1)
+            (member-type-p not2))
+       (type-negation (make-member-type (xset-intersection (member-type-xset not1)
+                                                           (member-type-xset not2)))))
       ((csubtypep not1 not2) type1)
       ((csubtypep not2 not1) type2)
       ((let ((int (type-intersection not1 not2)))
@@ -2770,7 +2778,27 @@ expansion happened."
         (loop for type in t1s
               when (and (negation-type-p type)
                         (not (types-equal-or-intersect (negation-type-type type) not-type2)))
-              return (type-union type2 (%type-intersection (remove type t1s)))))))))
+              return (type-union type2 (%type-intersection (remove type t1s))))))
+     ((and (member-type-p not-type2)
+           (eq type1 (specifier-type '(satisfies keywordp))))
+      (let ((new-xset (alloc-xset)))
+        (map-xset (lambda (p)
+                    (unless (keywordp p)
+                      (add-to-xset p new-xset)))
+                  (member-type-xset not-type2))
+        (make-member-type new-xset)))
+     ((and (member-type-p type1)
+           (eq not-type2 (specifier-type '(satisfies keywordp))))
+      (let ((new-xset (alloc-xset))
+            deleted)
+        (map-xset (lambda (p)
+                    (if (keywordp p)
+                        (add-to-xset p new-xset)
+                        (setf deleted t)))
+                  (member-type-xset type1))
+        (when deleted
+          (type-union type2
+                      (make-member-type new-xset))))))))
 
 (define-type-method (negation :simple-=) (type1 type2)
   (type= (negation-type-type type1) (negation-type-type type2)))
@@ -4246,12 +4274,21 @@ expansion happened."
                (type-intersection type1 member))
           member))))
 
-;;; We don't need a :COMPLEX-UNION2, since the only interesting case is
-;;; a union type, and the member/union interaction is handled by the
-;;; union type method.
 (define-type-method (member :simple-union2) (type1 type2)
   (make-member-type (xset-union (member-type-xset type1)
                                 (member-type-xset type2))))
+
+(define-type-method (member :complex-union2) (type1 type2)
+  (cond ((and (negation-type-p type1)
+              (member-type-p (negation-type-type type1)))
+         (let ((not-xset (member-type-xset (negation-type-type type1)))
+               (xset (member-type-xset type2))
+               (new-xset (alloc-xset)))
+           (map-xset (lambda (p)
+                       (unless (xset-member-p p xset)
+                         (add-to-xset p new-xset)))
+                     not-xset)
+           (type-negation (make-member-type new-xset))))))
 
 (define-type-method (member :complex-=) (type1 type2)
   (if (type-enumerable type1)
