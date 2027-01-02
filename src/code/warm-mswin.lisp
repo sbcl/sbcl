@@ -259,7 +259,22 @@ true to stop searching)." *console-control-spec*)
                        wait-for-multiple-objects-or-signal)
     dword
   (handles (* handle))
-  (count dword))
+  (count dword)
+  (milliseconds dword))
+
+;;; Wait for one of the COUNT HANDLES or a signal, but not past the
+;;; current deadline. Calling this again signals the deadline.
+(defun wait-for-handles (handles count)
+  (multiple-value-bind (sec usec) (decode-timeout nil)
+    (wait-for-multiple-objects-or-signal
+     handles count
+     (if sec
+         (min (+ (* sec 1000) (ceiling usec 1000)) #xfffffffe)
+         #xffffffff)))) ; INFINITE
+
+(define-alien-routine ("CancelIoEx" cancel-io) lispbool
+  (handle handle)
+  (overlapped (* t)))
 
 (defstruct io-copier
   pipe
@@ -287,6 +302,11 @@ true to stop searching)." *console-control-spec*)
     result))
 
 (defun free-copier (copier)
+  ;; A pending read would still write to the memory freed below.
+  (when (and (io-copier-overlapped copier)
+             (cancel-io (io-copier-pipe copier) (io-copier-overlapped copier)))
+    (get-overlapped-result (io-copier-pipe copier)
+                           (io-copier-overlapped copier) t))
   (close-handle (io-copier-pipe copier))
   (when (io-copier-event copier)
     (close-handle (io-copier-event copier)))
@@ -368,9 +388,8 @@ true to stop searching)." *console-control-spec*)
                                                 (pending-or-error "GetOverlappedResult" last-error)))))))))
                         (loop for copier across copiers
                            do (try-read copier))
-                        (loop for event = (wait-for-multiple-objects-or-signal (cast events
-                                                                                     (* handle))
-                                                                               (1+ count))
+                        (loop for event = (wait-for-handles (cast events (* handle))
+                                                            (1+ count))
                            do
                              (cond ((= event wait-timeout))
                                    ((< event count)
@@ -383,8 +402,8 @@ true to stop searching)." *console-control-spec*)
                                     (win32-error "WaitForMultipleObjects")))))))
                (mapc #'free-copier copiers)))
             (t
-             (do ()
-                 ((= 0
-                     (wait-object-or-signal handle))))))
+             (with-alien ((handles (array handle 2)))
+               (setf (deref handles 0) handle)
+               (loop until (= 0 (wait-for-handles (cast handles (* handle)) 1))))))
       (sb-impl::get-processes-status-changes)))
   process)

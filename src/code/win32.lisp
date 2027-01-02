@@ -196,10 +196,6 @@
                        (zerop (os-wait-for-wtimer timer)))))
           (os-close-wtimer timer))))))
 
-(define-alien-routine ("win32_wait_object_or_signal" wait-object-or-signal)
-    dword
-  (handle handle))
-
 (define-alien-routine ("LocalFree" local-free) void
   (lptr (* t)))
 

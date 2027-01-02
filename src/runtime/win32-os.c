@@ -1960,7 +1960,7 @@ char *os_get_runtime_executable_path()
 }
 
 
-DWORD
+static DWORD
 win32_wait_object_or_signal(HANDLE waitFor)
 {
     struct thread *self = get_sb_vm_thread();
@@ -1970,12 +1970,13 @@ win32_wait_object_or_signal(HANDLE waitFor)
 }
 
 DWORD
-win32_wait_for_multiple_objects_or_signal(HANDLE *handles, DWORD count)
+win32_wait_for_multiple_objects_or_signal(HANDLE *handles, DWORD count,
+                                          DWORD milliseconds)
 {
     struct thread *self = get_sb_vm_thread();
     handles[count] = thread_private_events(self,1);
     return
-        WaitForMultipleObjects(count + 1, handles, FALSE, INFINITE);
+        WaitForMultipleObjects(count + 1, handles, FALSE, milliseconds);
 }
 
 /*
