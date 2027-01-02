@@ -3206,3 +3206,14 @@
               ((rational 0) x))
      (expt x (/ 1 y)))
    (single-float 0.0)))
+(with-test (:name :/-same-arg)
+  (assert-type
+   (lambda (x)
+     (declare ((float -10.0 10.0) x))
+     (/ x x))
+   float)
+  (assert-type
+   (lambda (x)
+     (declare ((float -10.0 10.0) x))
+     (fceiling x x))
+   (values float float &optional)))

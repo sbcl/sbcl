@@ -2245,7 +2245,8 @@
                 (y-integerp (eq (numeric-type-class y) 'integer))
                 (result
                   (if same-arg
-                      (if (bounded-numeric-type-p x) ;; no nans
+                      (if (and (bounded-numeric-type-p x) ;; no nans
+                               (not (types-equal-or-intersect x (specifier-type '(float 0.0 0.0)))))
                           (make-interval :low 1 :high 1)
                           (make-interval))
                       (interval-div x-interval y-interval
@@ -2643,7 +2644,9 @@
          (type-intersection
           (numeric-contagion num div)
           (if (and float
-                   (not (or (bounded-numeric-type-p num)
+                   (not (or (and (bounded-numeric-type-p num)
+                                 (not (types-equal-or-intersect num
+                                                                (specifier-type '(float 0.0 0.0)))))
                             (rational-type-p num))))
               (specifier-type '(or float (eql 0)))
               (specifier-type '(member 0d0 0f0 0)))))
@@ -2831,7 +2834,9 @@
               (cond ((and same
                           (if float
                               (and (or (rational-type-p number-type)
-                                       (bounded-numeric-type-p number-type))
+                                       (and (bounded-numeric-type-p number-type)
+                                            (not (types-equal-or-intersect number-type
+                                                                           (specifier-type '(float 0.0 0.0))))))
                                    (make-numeric-type float 1 1))
                               (specifier-type '(eql 1)))))
                     ((truncate-zero-quot-type number-type divisor-type float))
@@ -2866,7 +2871,9 @@
               (cond ((and same
                           (or (not float)
                               (rational-type-p number-type)
-                              (bounded-numeric-type-p number-type))
+                              (and (bounded-numeric-type-p number-type)
+                                   (not (types-equal-or-intersect number-type
+                                                                  (specifier-type '(float 0.0 0.0))))))
                           (type-intersection
                            (numeric-contagion number-type divisor-type)
                            (specifier-type '(member 0d0 0f0 0)))))
