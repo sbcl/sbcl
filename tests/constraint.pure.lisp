@@ -3056,3 +3056,24 @@
     ((1 '(a)) 2)
     ((2 7) 8)
     ((2 'a) '(a 1) :test #'equal)))
+
+(with-test (:name :opaque-types)
+  (checked-compile
+   '(lambda (x w c)
+     (declare (type (satisfies compiled-function-p) w))
+     (when (equal x w)
+       (loop
+        (if c
+            (unless (keywordp x) (return))
+            (when (symbolp x) (return)))
+        (unless (typep x '(not (member :a))) (return))
+        (unless (print x) (return))))))
+  (checked-compile
+   '(lambda (x c)
+     (when (sb-kernel:closurep x)
+       (loop
+        (when (sb-kernel:closurep x)
+          (unless (functionp x) (return)))
+        (unless (sb-kernel:closurep x) (return))
+        (if c (print 1))
+        (print 2))))))

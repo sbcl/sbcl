@@ -831,7 +831,9 @@
                   (basic-combination-fun use)))
            (args (basic-combination-args use))
            (ptype (gethash name *backend-predicate-types*)))
-      (when ptype
+      (when (and ptype
+                 (or (not (opaque-type-p ptype))
+                     (eq ptype (specifier-type 'keyword))))
         (add 'typep (first args) ptype)))))
 
 ;;; Add test constraints to the consequent and alternative blocks of
@@ -855,7 +857,7 @@
                  (when lvar
                    (constraint-propagate-back lvar fun y constraints consequent-constraints alternative-constraints)))
                (add-no-complement (fun x y not-p &optional lvar)
-                 (when x
+                 (when (and x y)
                    (add-test-constraint quick-p
                                         fun x y not-p
                                         constraints
@@ -918,7 +920,7 @@
                              ;; unnatural asymmetry of the tests.
                              (cond ((not var1)
                                     (when var2
-                                      (add-no-complement 'typep var2 (lvar-type arg1) nil)))
+                                      (add-no-complement 'typep var2 (type-for-constraints-p (lvar-type arg1)) nil)))
                                    (var2
                                     (if (or (eq name 'eql)
                                             (eq-comparable-type-p (lvar-type arg2)))
@@ -931,7 +933,7 @@
                                           (add 'eql var1 constant nil arg1)
                                           (add-no-complement 'eql var1 constant nil arg1))))
                                    (t
-                                    (add-no-complement 'typep var1 (lvar-type arg2) nil)))))
+                                    (add-no-complement 'typep var1 (type-for-constraints-p (lvar-type arg2)) nil)))))
                           ((< >)
                            (when (= (length args) 2)
                              (let* ((arg1 (first args))
