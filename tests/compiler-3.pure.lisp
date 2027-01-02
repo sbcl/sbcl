@@ -199,8 +199,7 @@
         (setq v 32768)
         (ldb (byte 32 0) (+ a v))))))
 
-(with-test (:name :round-transform-too-early
-            :fails-on :sparc)
+(with-test (:name :round-transform-too-early)
   (checked-compile
    `(lambda (f)
       (declare (optimize speed))
