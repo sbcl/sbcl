@@ -224,8 +224,7 @@
   (let ((h (make-hash-table :weakness :key)))
     (with-locked-hash-table (h) (setf (gethash 'foo h) 1))))
 
-(with-test (:name :hash-table-iterator-no-notes
-                  :fails-on (:or :arm :ppc :ppc64 :loongarch64 :riscv :sparc :mips))
+(with-test (:name :hash-table-iterator-no-notes)
   (let ((f
          (checked-compile
           '(lambda (h)

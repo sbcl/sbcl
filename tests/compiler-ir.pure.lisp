@@ -833,8 +833,7 @@
                                  (lambda (x) (1+ x)))
                             n))))))
 
-(with-test (:name :truncate-signed-word-error
-            :fails-on (or :ppc64 (and :riscv :64-bit) :loongarch64))
+(with-test (:name :truncate-signed-word-error)
   (assert (not (find 'sb-vm::move-from-signed
                      (ir2-vops '(lambda (x d)
                                  (declare ((signed-byte 64) x d))

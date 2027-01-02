@@ -187,6 +187,16 @@
                           (lambda (x) (member x union-types :test #'type=))
                           types)))))
 
+;;; Without these the word would have to be boxed.
+(unless-vop-existsp ((:translate word) fixnump)
+  (deftransform fixnump ((x) (word) * :node node :important nil)
+    (delay-ir1-transform node :ir1-phases)
+    `(eql (ash x ,(- sb-vm:n-positive-fixnum-bits)) 0)))
+(unless-vop-existsp ((:translate sb-vm:signed-word) fixnump)
+  (deftransform fixnump ((x) (sb-vm:signed-word) * :node node :important nil)
+    (delay-ir1-transform node :ir1-phases)
+    `(= (mask-signed-field ,sb-vm:n-fixnum-bits x) x)))
+
 (unless-vop-existsp (:translate keywordp)
 (define-source-transform keywordp (x)
   `(let ((object ,x))
