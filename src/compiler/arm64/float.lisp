@@ -950,7 +950,7 @@
          (cond ((location= real r)
                 (inst str imag
                       (@ nfp (load-store-offset (+ (* offset n-word-bytes) 4)))))
-               ((ldp-stp-offset-p offset 32)
+               ((ldp-stp-offset-p (* offset n-word-bytes) 32)
                 (inst stp real imag (@ nfp (* offset n-word-bytes))))
                (t
                 (storew real nfp offset)
@@ -980,7 +980,7 @@
              (offset (tn-offset r)))
          (cond ((location= real r)
                 (storew imag nfp (1+ offset)))
-               ((ldp-stp-offset-p offset 64)
+               ((ldp-stp-offset-p (* offset n-word-bytes) 64)
                 (inst stp real imag (@ nfp (* offset n-word-bytes))))
                (t
                 (storew real nfp offset)

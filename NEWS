@@ -36,6 +36,8 @@ changes relative to sbcl 2.7.0:
     no longer uses instructions that 32-bit ppc lacks.
   * bug fix: one use of an undefined type no longer gets the compiler to warn
     about it several times.
+  * bug fix: functions with many complex float variables no longer fail to compile
+    on arm64.
   * bug fix: WITH-ALIEN on ppc64 no longer allocates eight times more stack space
     than it actually needs.
   * bug fix: SB-ROTATE-BYTE:ROTATE-BYTE returns the right value for a fixnum

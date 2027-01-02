@@ -5667,6 +5667,31 @@
       (assert (loop for x across v for i from 0
                     always (= x (1+ i)))))))
 
+;;; Parts of numbers that stay in a big frame.
+(with-test (:name (:large-number-stack-frame :complex)
+            :fails-on (or :arm :sparc))
+  (dolist (part '(single-float double-float))
+    (let* ((n 270)
+           (xs (loop repeat n collect (gensym)))
+           (type `(complex ,part))
+           (fun (checked-compile
+                 `(lambda (v w f)
+                    (declare (type (simple-array ,part (*)) v w) (function f))
+                    (let ,(loop for x in xs for i from 0
+                                collect `(,x (complex (aref v ,i) (aref w ,i))))
+                      (declare (type ,type ,@xs))
+                      (funcall f)
+                      ,@(loop for x in xs for i from 0
+                              collect `(setf (aref v ,i) (imagpart ,x)
+                                             (aref w ,i) (realpart ,x)))))))
+           (v (make-array n :element-type part
+                            :initial-contents (loop for i below n
+                                                    collect (coerce i part))))
+           (w (map `(vector ,part) #'- v)))
+      (funcall fun v w (lambda () (fill v (coerce 7 part)) (fill w (coerce 7 part))))
+      (assert (loop for x across v for y across w for i from 0
+                    always (and (= x (- i)) (= y i)))))))
+
 ;;; The first binding of each symbol allocates its TLS index.
 (with-test (:name :first-binding-keeps-values)
   (let* ((n 8)
