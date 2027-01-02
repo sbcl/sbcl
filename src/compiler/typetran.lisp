@@ -1749,12 +1749,12 @@
        ((lowtag lowtag-test slot-reader lowtag-type)
         (cond ((csubtypep classoid (specifier-type 'funcallable-instance))
                (values sb-vm:fun-pointer-lowtag
-                       '(function-with-layout-p (truly-the funcallable-instance object))
-                       '(%fun-layout (truly-the funcallable-instance object))
-                       'funcallable-instance))
+                       '(function-with-layout-p object)
+                       '(%fun-layout (truly-the function object))
+                       'function))
               ((csubtypep classoid (specifier-type 'instance))
                (values sb-vm:instance-pointer-lowtag
-                       '(%instancep (truly-the instance object))
+                       '(%instancep object)
                        '(%instance-layout (truly-the instance object))
                        'instance))))
        (depthoid (if layout (layout-depthoid layout) -1))
